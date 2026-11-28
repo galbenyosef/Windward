@@ -7,8 +7,7 @@ const PRESETS = {
 };
 
 const WAVES = [
-  // Primary swell ~1.45 m — 1.65 + shoal still covered standing eye on foreshore.
-  [1.00, 0.02, 1.45, 48, 0.72],
+  [1.00, 0.02, 1.5, 48, 0.72],
   [1.00, 0.02, 0.42, 24, 0.85],
   [0.996, 0.09, 0.1, 68, 0.28],
   [0.996, -0.09, 0.06, 33, 0.18],
@@ -1795,7 +1794,7 @@ function waveY(world, x, z, time) {
       const kh2 = Math.min(kUse * D * 2, 10);
       const cgFrac = 0.5 * (1 + kh2 / Math.max(Math.sinh(kh2), 1e-3));
       const cgRel = Math.max(Math.sqrt(th) * cgFrac, 0.08) / 0.5;
-      const grow = Math.min(1.28, Math.max(1, Math.sqrt(1 / Math.min(cgRel, 1))));
+      const grow = Math.min(1.4, Math.max(1, Math.sqrt(1 / Math.min(cgRel, 1))));
       As *= 1 + (grow - 1) * smooth01(1.95, 0.15, Math.min(kUse * D, 6));
     }
     // Helio/Rockstar depth amp cap — match GPU seaAt / shore couple.
@@ -5389,8 +5388,8 @@ async function main() {
           const wantWreck = qstr.get('shark') === 'wreck';
           let nth = 0;
           for (const s of fishLife.schools) {
-            if (s.sp !== 12) continue;
-            if (!!s.wreck === wantWreck) { qstr.set('fish', '12'); qstr.set('nth', String(nth)); break; }
+            if (s.sp !== 16) continue;
+            if (!!s.wreck === wantWreck) { qstr.set('fish', '16'); qstr.set('nth', String(nth)); break; }
             nth++;
           }
         }

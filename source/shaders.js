@@ -1069,7 +1069,7 @@ struct GeoV {
     col = mix(col, applyFog(skyReflect(reflect(-Vw, nw)), in.world), sat(frWet * washWet * 0.72));
     let sun = 0.52 + 0.65 * max(dot(n, F.sunDir), 0.0);
     let foamTint = mix(vec3<f32>(0.74, 0.78, 0.76), vec3<f32>(0.93, 0.95, 0.93), washFoam);
-    col = mix(col, foamTint * F.day.rgb * sun, washFoam * 0.36);
+    col = mix(col, foamTint * F.day.rgb * sun, washFoam * 0.42);
   }
   return vec4<f32>(col, 1.0);
 }
@@ -1910,18 +1910,14 @@ fn crestPack(across: f32, band: f32) -> f32 {
   return n2(vec2<f32>(across * 0.017 + band * 5.1, F.time * 0.031));
 }
 
-// Amplitude grows as group velocity falls (cg / cg_deep). Never shrinks the
-// offshore swell, and the cap is what stops a bar from spiking.
 fn shoalAmp(kUse: f32, th: f32, depth: f32) -> f32 {
   let kh = min(kUse * depth, 6.0);
   let kh2 = min(kh * 2.0, 10.0);
   let cgFrac = 0.5 * (1.0 + kh2 / max(sinh(kh2), 1e-3));
   let cgRel = max(sqrt(th) * cgFrac, 0.08) / 0.5;
-  // Restrained shoal growth — match coupleAmp; prior 1.45 still wall-high nearshore.
-  let grow = clamp(sqrt(1.0 / min(cgRel, 1.0)), 1.0, 1.28);
+  let grow = clamp(sqrt(1.0 / min(cgRel, 1.0)), 1.0, 1.4);
   return mix(1.0, grow, smoothstep(1.95, 0.15, kh));
 }
-// Helio/Rockstar: centimetre film cannot carry metre crests (Green's-law hard cap).
 fn depthAmpCap(As: f32, depth: f32) -> f32 {
   return min(As, 0.42 * depth + 0.14);
 }
@@ -1934,8 +1930,6 @@ fn seaAt(xz: vec2<f32>, scale: f32, depth: f32) -> Sea {
   var jxz = 0.0;
   var brk = 0.0;
   let D = max(depth, 0.25);
-  // Heightfield damp can mute the surf/lagoon; keep a nearshore floor so shoaling
-  // and hinge lips still have amplitude to work with.
   let scaleUse = max(scale, 0.7 * smoothstep(5.0, 0.6, D));
   let dist = length(F.camPos.xz - xz);
   let ampK = max(F.ctrl.x, 0.0);
@@ -2286,7 +2280,6 @@ struct WaterV {
   // Breaker ribbon live weight (0 on ocean/shore sheets). Drives alpha + whitewater.
   @location(3) live: f32,
 }
-// Shared break event from seaAt + shore: one signal for ribbon lip, whitewater, spray, SWE dump cues.
 struct BrkEvt {
   live: f32,
   curl: f32,
@@ -2513,15 +2506,9 @@ fn seaLod(dist: f32, depth: f32) -> vec2<f32> {
   return o;
 }
 
-// Identity UV — sim grid owns spacing; do not warp to hide instability.
 fn shoreWarp(uv: vec2<f32>) -> vec2<f32> {
   return uv;
 }
-// ONE coastal free surface on the shore sheet (GTA VI / Rockstar shoreline layer):
-//   seaward rim — seaAt (phase-matched to ocean);
-//   foreshore / wash — SWE η = bed + h owns geometry;
-//   blend from bed/h/wet only — never foam/brk ownership (that popped seams).
-//   XZ locked to sim grid inland of rim — tip throw = jagged facets.
 @vertex fn vsShore(@location(0) uv: vec2<f32>) -> WaterV {
   let suv = shoreWarp(uv);
   let fi = suv.x * max(SH.nx - 1.0, 1.0);
@@ -2532,16 +2519,11 @@ fn shoreWarp(uv: vec2<f32>) -> vec2<f32> {
   let bedUse = select(field0.x, sh.bed, sh.inside > 0.5);
   let toSand = smoothstep(-0.32, 0.02, bedUse);
   let shoreOffV = fj / max(SH.nz - 1.0, 1.0);
-  // Soft rim handoff; interior prefers sheet once any depth/wet exists (Helio film).
   let pastRim = 1.0 - smoothstep(0.68, 0.95, shoreOffV);
-  // NO foam in ownership — foam flicker was a waterline shape-pop source.
   let hasSheet = smoothstep(0.0015, 0.045, sh.h + sh.wet * 0.025);
-  // Continuous fluid ownership — bed + depth/wet only (no brk/foam flip).
   let fluidW = sat(max(toSand, pastRim * mix(0.62, 1.0, hasSheet))) * sh.inside;
-  // Grid-locked XZ: residual tip throw was the jagged-poly source on the waterline.
   var xz = xz0;
   var y = select(field0.x, sh.eta, sh.inside > 0.5);
-  // Sample seaAt whenever the sheet is not fully fluid-owned (continuous rim height only).
   if (sh.inside > 0.5 && fluidW < 0.985) {
     let depth0 = max(-bedUse, 0.2);
     let s = seaAt(xz0, field0.y, depth0);
@@ -2553,29 +2535,24 @@ fn shoreWarp(uv: vec2<f32>) -> vec2<f32> {
     let wwSh = waveWeights(distSh, footSh, footLongSh, field0.y);
     let geomSh = smoothstep(mix(1100.0, 2600.0, sat(elevSh / 200.0)), 140.0, distSh);
     let lodSh = seaLod(distSh, depth0);
-    // Height-only ocean→shore lerp (Rockstar CGDC15). XZ never displaced on sheet.
     var ySea = s.disp.y * mix(0.2, 1.0, geomSh) * mix(0.35, 1.0, wwSh.x) * lodSh.x;
     ySea += shapeField(xz0).x * wwSh.y * lodSh.y * (1.0 - fluidW);
-    // Helio: dry ground → flat film at bed; wet → SWE η. Soft, no hard max facets.
-    let film = smoothstep(0.12, 0.01, sh.h);
-    let yFilm = mix(sh.eta, bedUse + sat(sh.h) * 0.02, film * toSand);
+    let film = smoothstep(0.12, 0.01, sh.h) * (1.0 - sat(-dot(sh.vel, SH.sea) + sh.h * 2.5) * 0.75);
+    let yFilm = mix(sh.eta, bedUse + sat(sh.h) * 0.03, film * toSand);
     y = mix(ySea, yFilm, fluidW);
   } else if (sh.inside > 0.5) {
-    let film = smoothstep(0.12, 0.01, sh.h);
-    y = mix(sh.eta, bedUse + sat(sh.h) * 0.02, film * toSand);
+    let film = smoothstep(0.12, 0.01, sh.h) * (1.0 - sat(-dot(sh.vel, SH.sea) + sh.h * 2.5) * 0.75);
+    y = mix(sh.eta, bedUse + sat(sh.h) * 0.03, film * toSand);
   }
-  // Continuous dry edge: never sink below bed. Keep a thin wet film readable so the
-  // waterline is a soft η→bed handoff (Helio contact film), not a hard polygon cut.
   if (sh.inside > 0.5) {
-    let dryEdge = smoothstep(-0.04, 0.12, bedUse) * (1.0 - smoothstep(0.001, 0.028, sh.h));
-    y = mix(y, bedUse + 0.004 * sh.wet, dryEdge * 0.55);
+    let dryEdge = smoothstep(-0.04, 0.12, bedUse) * (1.0 - smoothstep(0.001, 0.03, sh.h));
+    y = mix(y, bedUse + 0.005 * sh.wet, dryEdge * 0.45);
     y = max(y, bedUse);
   }
-  // Run-up / backwash silhouette from SWE velocity — stronger tongue read on sand.
-  if (sh.inside > 0.5 && toSand > 0.12) {
-    let runK = smoothstep(0.12, 0.8, toSand) * smoothstep(0.002, 0.07, sh.h + sh.wet * 0.02);
-    y -= sat(dot(sh.vel, SH.sea)) * runK * 0.014;
-    y += sat(-dot(sh.vel, SH.sea)) * runK * 0.02 * smoothstep(0.01, 0.1, sh.h);
+  if (sh.inside > 0.5 && toSand > 0.1) {
+    let runK = smoothstep(0.1, 0.8, toSand) * smoothstep(0.002, 0.08, sh.h + sh.wet * 0.02);
+    y -= sat(dot(sh.vel, SH.sea)) * runK * 0.02;
+    y += sat(-dot(sh.vel, SH.sea)) * runK * 0.055 * smoothstep(0.01, 0.1, sh.h);
   }
   var o: WaterV;
   o.world = vec3<f32>(xz.x, y, xz.y);
@@ -2586,9 +2563,6 @@ fn shoreWarp(uv: vec2<f32>) -> vec2<f32> {
   return o;
 }
 
-// Localized breaker ribbon: alongshore × cross-section. Multi-valued overhang lives here —
-// FFT/Gerstner sheets stay single-valued. Only draws where breakerEvt.live is high.
-// Crest track follows break-belt depth so the lip rides the shared event, not a fixed fj.
 @vertex fn vsBreaker(@location(0) uv: vec2<f32>) -> WaterV {
   let alongT = uv.x;
   let sec = uv.y;
@@ -2603,7 +2577,6 @@ fn shoreWarp(uv: vec2<f32>) -> vec2<f32> {
   let dLo = max(-sampleField(pLo).x, 0.2);
   let dMid = max(-sampleField(pMid).x, 0.2);
   let dHi = max(-sampleField(pHi).x, 0.2);
-  // Prefer ~0.7–2.2 m depth for plunging crest; fall inland as bed shallows.
   let sLo = smoothstep(2.6, 1.1, dLo) * smoothstep(0.35, 0.9, dLo);
   let sMid = smoothstep(2.6, 1.1, dMid) * smoothstep(0.35, 0.9, dMid);
   let sHi = smoothstep(2.6, 1.1, dHi) * smoothstep(0.35, 0.9, dHi);
@@ -2623,7 +2596,6 @@ fn shoreWarp(uv: vec2<f32>) -> vec2<f32> {
   let S = seaAt(homeM, field.y, ev.depth);
   let baseY = S.disp.y + shapeField(homeM).x * 0.35;
   let baseXZ = homeM + S.disp.xz;
-  // Cross-section: seaward root → steep face → overhanging lip → collapse dump shoreward.
   let face = smoothstep(0.0, 0.28, sec) * (1.0 - smoothstep(0.28, 0.55, sec));
   let lip = smoothstep(0.2, 0.5, sec) * (1.0 - smoothstep(0.5, 0.78, sec));
   let fall = smoothstep(0.6, 1.0, sec);
@@ -3454,10 +3426,9 @@ fn hidden(clip: vec4<f32>) -> bool {
     let dumpFoam = sat(evF.collapse * 1.35 + evF.curl * 0.2);
     foamDens = sat(foamDens * mix(0.25, 1.0, dumpFoam)
       + collapseFoam * in.live * dumpFoam * 1.35);
-  } else if (in.sheet > 0.5 && shoal > 0.2) {
-    // Sheet whitewater from collapse + SWE foam transport — not edge paint.
-    foamDens = sat(foamDens * mix(0.4, 1.0, sat(evF.collapse + sh0.foam))
-      + collapseFoam * max(evF.live * sat(evF.collapse), sat(sh0.foam) * 0.55) * 0.9);
+  } else if (in.sheet > 0.5 && shoal > 0.18) {
+    foamDens = sat(foamDens * mix(0.48, 1.08, sat(evF.collapse + sh0.foam))
+      + collapseFoam * max(evF.live, sat(sh0.foam)) * 1.05);
   }
   var foam = foamCover(in.xz0, foamDens, foot);
   var onSheet = 0.0;
@@ -3499,7 +3470,6 @@ fn hidden(clip: vec4<f32>) -> bool {
       * (0.35 + 0.65 * n2(in.xz0 * 3.4 + sh.vel * 0.2));
     foam = max(foam, rockWash * (0.45 + 0.7 * sh.foam));
   }
-  // Dry inland sheet: soft cut — keep a thin wet/foam tongue during retreat (not a knife edge).
   if (!isBreaker && in.sheet > 0.5 && sh.bed > -0.04 && sh.h < 0.004 && sh.foam < 0.03 && sh.wet < 0.15) { discard; }
 
   // Soft Snell / above-water cross — hard F.under>0.5 was the main above↔under pop.
@@ -3676,7 +3646,7 @@ fn hidden(clip: vec4<f32>) -> bool {
     sat(foam)
   ) * F.day.rgb * mix(0.5, 1.0, sunLit) * mix(0.6, 1.05, foamN);
   // Keep sheet foam lacey — heavy bleach read as a flat white shelf on the sand.
-  base = mix(base, foamCol, foam * mix(0.22, 0.4, onSheet));
+  base = mix(base, foamCol, foam * mix(0.28, 0.48, onSheet));
   if (sheetFilm > 0.02) {
     base = mix(base, mix(base, shalLit * 1.05, 0.35), sheetFilm * 0.4);
   }
@@ -3731,15 +3701,12 @@ fn hidden(clip: vec4<f32>) -> bool {
     let dmn = in.xz0 - SH.origin;
     let fi = dot(dmn, SH.along) / SH.dx;
     let border = smoothstep(1.0, 28.0, fi) * smoothstep(SH.nx - 1.0, SH.nx - 28.0, fi);
-    // Soft waterline — wet-film + multi-scale edge so η→sand is not a hard polygon cut.
-    let ragged = n2(in.xz0 * 1.6) * 0.08 + n2(in.xz0 * 4.2 + vec2<f32>(F.time * 0.04, 1.0)) * 0.05
+      let ragged = n2(in.xz0 * 1.6) * 0.08 + n2(in.xz0 * 4.2 + vec2<f32>(F.time * 0.04, 1.0)) * 0.05
       + n2(in.xz0 * 11.0 + vec2<f32>(0.0, F.time * 0.06)) * 0.025;
     let fade = smoothstep(-0.16 - ragged, 0.2 + ragged, sh.bed);
-    // Thin run-up / retreat film must stay readable — wet channel softens the contact line.
     let body = max(smoothstep(0.0015, 0.05, sh.h),
       smoothstep(0.05, 0.32, sh.foam) * 0.55 + smoothstep(0.12, 0.65, sh.wet) * 0.42);
     let filmA = sheetFilm * 0.55;
-    // Ownership soft weight — keep sheet translucent; foam must not force an opaque white shelf.
     let own = mix(0.28, 0.92, sat(sheetSoft));
     alpha = border * fade * own * sat(mix(body * 0.32 + filmA, 0.42, smoothstep(0.28, 0.82, foam)));
   } else {

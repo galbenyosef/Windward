@@ -1,11 +1,6 @@
-// Shallow water on its own grid, finer than the island mesh.
-// The seaward edge is driven by the swell. The beach is where that water runs up.
-
 const SHORE_NX = 320;
 const SHORE_NZ = 176;
 const SHORE_DX = 0.32;
-// Full-shore SPH/PBF carriers (jeantimex density/pressure/XSPH + moebis compression-only λ / vorticity).
-// Subordinate to the SWE η sheet — never a second free surface. N covers the entire alongshore belt.
 const SHORE_PART_N = 4096;
 const SHORE_SPH_H = 1.05;
 const SHORE_SPH_RHO0 = 9.2;
@@ -71,7 +66,6 @@ ${OCEAN_TAP_WGSL}
 fn oceanSample(xz: vec2<f32>) -> f32 {
   return oceanTap(shapeTex, rot2(xz) / 220.0).x;
 }
-// Noniv/web-ocean: real FFT Jacobian fold (texture .w) — break energy cue, not foam paint.
 fn fftFold(xz: vec2<f32>) -> f32 {
   let t = oceanTap(shapeTex, rot2(xz) / 220.0);
   return smoothstep(0.92, 0.35, t.w);
@@ -85,13 +79,9 @@ fn steepOf(i: i32) -> f32 {
 fn cellPos(ix: u32, iz: u32) -> vec2<f32> {
   return U.origin + U.along * (f32(ix) + 0.5) * U.dx + U.sea * (f32(iz) + 0.5) * U.dx;
 }
-// Depth-aware swell for the seaward coupling band. Same idea as seaAt's shoreK /
-// shoalAmp: hold frequency, shorten k, grow amplitude as group velocity falls.
-// The FFT tile stays deep-water; only these Gerstner drive terms feel the bed.
 fn coupleK(k: f32, depth: f32, band: f32) -> vec2<f32> {
   let kh0 = k * depth;
   let th0 = tanh(min(kh0, 8.0));
-  // Match seaAt shoreK: bunch earlier in mid-depth so the drive shortens with the crest.
   let bunch = smoothstep(2.05, 0.28, kh0) * (1.0 - smoothstep(3.5, 4.5, band));
   let kHold = k / max(th0, 0.32);
   let kUse = mix(k, min(kHold, k * 1.55), bunch);
@@ -103,15 +93,12 @@ fn coupleAmp(kUse: f32, th: f32, depth: f32) -> f32 {
   let kh2 = min(kh * 2.0, 10.0);
   let cgFrac = 0.5 * (1.0 + kh2 / max(sinh(kh2), 1e-3));
   let cgRel = max(sqrt(th) * cgFrac, 0.08) / 0.5;
-  // Restrained shoal growth — 1.45 still let bores climb walkable beach / cover eye.
-  let grow = clamp(sqrt(1.0 / min(cgRel, 1.0)), 1.0, 1.28);
+  let grow = clamp(sqrt(1.0 / min(cgRel, 1.0)), 1.0, 1.4);
   return mix(1.0, grow, smoothstep(1.95, 0.15, kh));
 }
-// Helio/Rockstar shore: hard amp vs depth so cm-deep film cannot carry metre crests.
 fn depthAmpCap(As: f32, depth: f32) -> f32 {
   return min(As, 0.42 * depth + 0.14);
 }
-// Rockstar DF / Helio travel-time proxy: crest phase follows shore-arrival, not open-ocean k·x alone.
 fn travelPhase(xz: vec2<f32>, depth: f32, omega: f32) -> f32 {
   let dSea = dot(xz - U.origin, U.sea);
   let c = max(sqrt(9.81 * max(depth, 0.08)), 0.45);
@@ -122,9 +109,7 @@ fn ocean(xz: vec2<f32>, depth: f32) -> vec3<f32> {
   var vel = vec2<f32>(0.0);
   let frq = max(U.frq, 0.2);
   let D = max(depth, 0.25);
-  // Keep kinematics aligned with seaAt so the wash is driven by the same swell family.
   let deepW = smoothstep(1.6, 7.5, D);
-  // Shore trains fade in as depth falls (Helio 5.3) — spectrum damp near land.
   let shoreTrain = smoothstep(0.05, 0.55, D) * (1.0 - smoothstep(4.5, 9.0, D));
   for (var i = 0; i < 4; i++) {
     let w = U.waves[i];
@@ -134,7 +119,6 @@ fn ocean(xz: vec2<f32>, depth: f32) -> vec3<f32> {
     let feel = 1.0 - smoothstep(len * 0.08, len * 0.45, D);
     var As = w.z * U.amp * (1.0 + feel * 0.55);
     let Q = min(steepOf(i) + feel * 0.45, 1.05);
-    // Keep more offshore swell energy so the rim drive reaches the surf belt.
     if (i < 2) { As *= mix(1.0, 0.42, deepW); }
     if (i == 0) { As *= 0.45 + 0.5 * sin(dot(dir0, xz) * 0.062 - U.time * 0.045); }
     if (i == 1) { As *= 0.5 + 0.45 * sin(dot(dir0, xz) * 0.09 + 1.3); }
@@ -151,26 +135,21 @@ fn ocean(xz: vec2<f32>, depth: f32) -> vec3<f32> {
     As = depthAmpCap(As, D);
     let steepShore = kUse * As * Q;
     if (steepShore > 0.78) { As *= 0.78 / steepShore; }
-    // Snell toward shore-normal as phase speed drops (Rockstar shore waves // to coast).
     var dir = dir0;
     if (i < 3 && k * D < 2.15) {
       let into = clamp(-dot(dir0, U.sea), 0.0, 1.0);
       let turn = clamp((1.0 - slow) * 1.2, 0.0, 1.0) * shoreTrain;
       dir = normalize(mix(dir0, -U.sea * max(into, 0.08) + U.along * dot(dir0, U.along), turn));
     }
-    // Noniv capillary dispersion on short bands: ω² = gk + σk³ (seamless mid/short handoff).
     let cap = select(0.0, 7.4e-5 * kUse * kUse * kUse, i >= 2);
     let omega = sqrt(9.81 * kUse + cap) * U.spd * slow;
-    // Helio T-field phase: crests wrap alongshore; open-ocean phase fades near beach.
     let phOpen = kUse * dot(dir, xz);
     let phShore = travelPhase(xz, D, omega) + kUse * dot(U.along, xz) * (0.08 + 0.12 * f32(i));
     let phase = mix(phOpen, phShore, shoreTrain * select(0.55, 0.85, i < 2)) - omega * U.time;
     let s = sin(phase);
     eta += As * s;
-    // Orbital + progressive shoreward flux so the bore carries mass inland.
-    vel += dir * Q * As * s * omega * 1.22;
-    // Shoreward mass bias on the rising face (GTA VI wash onto beach).
-    vel += (-U.sea) * Q * As * max(s, 0.0) * omega * 0.38 * shoreTrain;
+    vel += dir * Q * As * s * omega * 1.38;
+    vel += (-U.sea) * Q * As * max(s, 0.0) * omega * 0.72 * shoreTrain;
   }
   let r = vec2<f32>(xz.x * 0.82 - xz.y * 0.57, xz.x * 0.57 + xz.y * 0.82);
   eta += oceanSample(r * (220.0 / 151.0)) * 0.42 * mix(1.0, 0.35, shoreTrain);
@@ -248,7 +227,6 @@ fn bil4(tex: texture_2d<f32>, xz: vec2<f32>) -> vec4<f32> {
 }
 fn sampleSheet(xz: vec2<f32>) -> vec4<f32> { return bil4(srcS, xz); }
 fn sampleBed(xz: vec2<f32>) -> f32 { return bil4(bedTex, xz).x; }
-// Bed/rock: kill penetrating normal speed + friction (rocks are bedTex mounds).
 fn collideBed(xz: ptr<function, vec2<f32>>, vel: ptr<function, vec2<f32>>, h: f32) {
   let e = U.dx;
   let b = sampleBed(*xz);
@@ -317,7 +295,6 @@ fn shoreStep(@builtin(global_invocation_id) id: vec3<u32>) {
   let invDx = 1.0 / U.dx;
   let dt = U.dt;
 
-  // Closed wall outside the grid. The seaward band is replaced by the coupling below.
   var fR = vec3<f32>(0.0, g2 * h * h, 0.0);
   var fL = fR;
   var fU = fR;
@@ -344,14 +321,12 @@ fn shoreStep(@builtin(global_invocation_id) id: vec3<u32>) {
   }
 
   var hN = h - dt * invDx * (fR.x - fL.x + fU.x - fD.x);
-  // Positivity: never allow negative depth; storm ceiling kept modest nearshore.
-  hN = clamp(hN, 0.0, 1.55);
+  hN = clamp(hN, 0.0, 1.8);
   let srcA = g2 * (sRx * sRx - sLy * sLy);
   let srcS = g2 * (sUx * sUx - sDy * sDy);
   var pA = h * dot(vel, A) + dt * invDx * (-(fR.y - fL.y) - (fU.z - fD.z) + srcA);
   var pS = h * dot(vel, S) + dt * invDx * (-(fU.y - fD.y) - (fR.z - fL.z) + srcS);
 
-  // Foam travels with the volume flux. Upwind, so a dry cell can receive it.
   let ffR = select(fR.x * r.w, fR.x * foam, fR.x >= 0.0);
   let ffL = select(fL.x * foam, fL.x * l.w, fL.x >= 0.0);
   let ffU = select(fU.x * up.w, fU.x * foam, fU.x >= 0.0);
@@ -359,7 +334,6 @@ fn shoreStep(@builtin(global_invocation_id) id: vec3<u32>) {
   var hf = h * foam - dt * invDx * (ffR - ffL + ffU - ffD);
   hf = max(hf, 0.0);
 
-  // Desingularized velocity: freeze dry cells; avoid 1/h blow-ups on the film.
   let hDry = 0.0025;
   if (hN < hDry) {
     vel = vec2<f32>(0.0);
@@ -371,7 +345,6 @@ fn shoreStep(@builtin(global_invocation_id) id: vec3<u32>) {
     vel = A * (pA * hN / denom) + S * (pS * hN / denom);
   }
 
-  // jeantimex/fluid → SWE: XSPH + PIC/FLIP fluidity + near-pressure (grid + sparse particle belt).
   if (hN >= hDry) {
     let wL = smoothstep(0.0015, 0.045, max(l.x, 0.0));
     let wR = smoothstep(0.0015, 0.045, max(r.x, 0.0));
@@ -409,21 +382,16 @@ fn shoreStep(@builtin(global_invocation_id) id: vec3<u32>) {
   let shallow = smoothstep(1.8, 0.2, max(-b, 0.0));
   var brk = smoothstep(0.04, 0.2, steep) * smoothstep(0.65, 1.25, Fr) * shallow;
   brk = max(brk, smoothstep(0.35, 1.4, -div) * shallow * smoothstep(0.02, 0.1, hN));
-  // On a steep foreshore, supercritical run-up collapses sooner (surge→collapse handoff).
   let bedDrop = abs(bu - bd) * invDx * 0.5;
   brk = max(brk, smoothstep(0.55, 1.35, Fr) * smoothstep(0.08, 0.45, bedDrop) * shallow * 0.55);
-  // Dissipate supercritical momentum. The bore speed is the local wave speed, not a constant.
   vel *= exp(-brk * 1.65 * dt);
 
-  // Depth-aware Manning-like friction: stronger on walkable beach so run-up dies
-  // before covering standing eye height; mid-surf stays mild so wash tongues arrive.
-  let Cf = 0.0038 + 0.068 * smoothstep(-0.22, 0.16, b) + 0.048 * smoothstep(0.14, 0.01, hN);
+  let Cf = 0.0032 + 0.048 * smoothstep(-0.22, 0.16, b) + 0.032 * smoothstep(0.14, 0.01, hN);
   let sp2 = length(vel);
   if (sp2 > 0.02 && hN > 0.004) {
     vel *= 1.0 / (1.0 + dt * Cf * sp2 / max(hN, 0.02));
   }
-  if (length(vel) > 5.2) { vel *= 5.2 / length(vel); }
-  // Bed/rock sheet collision (bedTex mounds): normal + friction, no clip-through.
+  if (length(vel) > 6.4) { vel *= 6.4 / length(vel); }
   {
     let n2 = vec2<f32>((br - bl) * invDx * 0.5, (bu - bd) * invDx * 0.5);
     let nLen = length(n2);
@@ -431,29 +399,25 @@ fn shoreStep(@builtin(global_invocation_id) id: vec3<u32>) {
     if (solid > 0.02) {
       let nHat = n2 / max(nLen, 1e-4);
       let vn = dot(vel, nHat);
-      if (vn < 0.0) { vel -= nHat * vn * (1.0 + 0.4 * solid); }
-      vel *= max(1.0 - (0.22 + 0.45 * solid) * solid, 0.2);
-      if (b > -0.05 && hN > 0.01) {
-        vel += nHat * (0.15 + 0.55 * solid) * max(-vn, 0.0);
-        hN = mix(hN, min(hN, 0.14), solid * smoothstep(-0.05, 0.2, b));
+      if (vn < 0.0) { vel -= nHat * vn * (1.0 + 0.55 * solid); }
+      vel *= max(1.0 - (0.16 + 0.35 * solid) * solid, 0.28);
+      if (b > -0.08 && hN > 0.008) {
+        let hit = max(-vn, 0.0);
+        vel += (nHat - U.sea * 0.5) * (0.25 + 0.55 * solid) * hit;
+        hN = min(hN + 0.03 * solid * hit, 0.26);
       }
     }
   }
-  // Bound film depth on dry / barely-wet beach — walkable sand keeps eye above η.
-  // Allow a slightly taller swash tongue than #70 so wash reads, still below eye.
   let off = f32(z) / max(U.nz - 1.0, 1.0);
-  if (b > -0.12 && hN > 0.16) {
-    let hCap = mix(0.16, 0.07, smoothstep(-0.12, 0.18, b));
-    hN = mix(hN, min(hN, hCap), smoothstep(-0.12, 0.1, b));
+  if (b > -0.12 && hN > 0.26) {
+    let hCap = mix(0.28, 0.12, smoothstep(-0.12, 0.22, b));
+    hN = mix(hN, min(hN, hCap), smoothstep(-0.12, 0.14, b) * 0.85);
   }
-  // Extra inland kill: once past the foreshore, shed height before dune climb.
-  let inlandK = smoothstep(0.38, 0.1, off) * smoothstep(-0.12, 0.22, b);
+  let inlandK = smoothstep(0.22, 0.04, off) * smoothstep(-0.02, 0.28, b);
   if (inlandK > 0.01) {
-    hN *= 1.0 - 0.48 * inlandK;
-    vel *= 1.0 - 0.35 * inlandK;
+    hN *= 1.0 - 0.22 * inlandK;
+    vel *= 1.0 - 0.16 * inlandK;
   }
-  // Continuous free-surface: mild film Laplacian (Helio flat contact film) — kills
-  // cell-to-cell η sawteeth without raising mesh density or painting foam.
   if (hN >= hDry && hN < 0.22) {
     let hAvg = 0.25 * (max(l.x, 0.0) + max(r.x, 0.0) + max(dwn.x, 0.0) + max(up.x, 0.0));
     let smoothK = smoothstep(0.2, 0.03, hN) * (0.35 + 0.45 * smoothstep(-0.25, 0.08, b));
@@ -463,7 +427,6 @@ fn shoreStep(@builtin(global_invocation_id) id: vec3<u32>) {
   var foamN = 0.0;
   if (hN > 0.006) { foamN = clamp(hf / hN, 0.0, 1.25); }
   let lost = sp * (1.0 - exp(-brk * 1.6 * dt));
-  // Alongshore peaks of the front get the foam, so the break is not one straight line.
   let front = abs(etaU - etaD);
   let lU = at(ip.x - 1, ip.y + 1);
   let lD = at(ip.x - 1, ip.y - 1);
@@ -487,7 +450,6 @@ fn shoreStep(@builtin(global_invocation_id) id: vec3<u32>) {
   let dilute = smoothstep(0.28, 0.035, foamN);
   let retreat = clamp(dot(vel, S) / max(sp, 0.15), 0.0, 1.0);
   foamN *= exp(-dt * (0.16 + 3.4 * max(div, 0.0) + 1.2 * abs(shear) + dilute * 1.15 + retreat * 0.55));
-  // Noniv semi-Lagrangian downwind drift of break energy (scalar transport, not foam paint).
   {
     let windD = rot2(vec2<f32>(1.0, 0.0));
     let back = cellPos(x, z) - windD * (dt * 0.4);
@@ -508,40 +470,30 @@ fn shoreStep(@builtin(global_invocation_id) id: vec3<u32>) {
   ground *= exp(-dt * 0.032);
   if (hN > 0.08) { ground *= exp(-dt * 0.28); }
 
-  // Authoritative coastal handoff: Dirichlet on a seaward rim spanning full alongshore.
-  // Rockstar ocean→shore lerp: displacements + normals owned by SWE inland of rim.
-  // Mild couple only — prior crest× / vel× dump still over-ran walkable beach.
-  let wRow = smoothstep(0.84, 0.985, off);
-  let wDepth = smoothstep(0.05, -0.55, b);
+  let wRow = smoothstep(0.72, 0.98, off);
+  let wDepth = smoothstep(0.12, -0.55, b);
   let w = wRow * wDepth;
-  if (w > 0.001 && b < 0.25) {
+  if (w > 0.001 && b < 0.28) {
     let posC = cellPos(x, z);
     let depthDrive = max(-b, 0.25);
     let sea = ocean(posC, depthDrive);
-    // Shared free-surface η ≈ sea.x; almost no crest amplify on the rim.
-    let crestGate = smoothstep(0.01, 0.12, sea.x);
+    let crestGate = smoothstep(0.0, 0.1, sea.x);
     let waveH = max(abs(sea.x) * 2.0, 0.02);
-    let depthLim = smoothstep(0.4, 0.75, waveH / max(depthDrive, 0.2));
+    let depthLim = smoothstep(0.35, 0.7, waveH / max(depthDrive, 0.2));
     let coupleSteep = abs(sea.x) * length(sea.yz) / max(depthDrive, 0.3);
-    let steepLim = smoothstep(0.08, 0.36, coupleSteep);
-    // Noniv Jacobian fold from FFT slopes — same open-sea fold family into shore couple.
+    let steepLim = smoothstep(0.06, 0.32, coupleSteep);
     let fold = fftFold(posC);
-    let brkEvt = max(max(depthLim, steepLim), fold * 0.8) * smoothstep(2.8, 0.2, depthDrive) * crestGate;
-    // Depth-capped couple height (Helio a ≤ 0.42d+0.14 family via ocean()).
-    let hO = max(sea.x * (1.0 + 0.05 * brkEvt) - b, 0.0);
+    let brkEvt = max(max(depthLim, steepLim), fold * 0.85) * smoothstep(2.8, 0.2, depthDrive) * crestGate;
+    let hO = max(sea.x * (1.0 + 0.2 * brkEvt) - b, 0.0);
     hN = mix(hN, hO, w);
-    vel = mix(vel, sea.yz * (1.0 + 0.08 * brkEvt), w);
-    // Foam seed when the drive crest trips — transported by SWE, not painted.
-    foamN = mix(foamN, max(foamN, brkEvt * 0.85), w * 0.55 * clamp(brkEvt + 0.1, 0.0, 1.0));
+    vel = mix(vel, sea.yz * (1.0 + 0.35 * brkEvt), w);
+    foamN = mix(foamN, max(foamN, brkEvt * 0.9), w * 0.6 * clamp(brkEvt + 0.1, 0.0, 1.0));
   }
-  // Alongshore ends are closed walls (flux already zero outside). Do not destroy
-  // mass with a fade — only damp foam that would otherwise pile on the rim.
   if (x < 4u || x + 4u >= NX) {
     let edge = select(f32(x) / 4.0, f32(NX - 1u - x) / 4.0, x + 4u >= NX);
     foamN *= mix(0.35, 1.0, edge);
   }
 
-  // Full SPH gather (9-cell hash walk) → sheet. Carriers subordinate; η stays SWE-owned.
   {
     let belt = smoothstep(0.05, 0.18, off) * (1.0 - smoothstep(0.8, 0.95, off))
       * smoothstep(0.002, 0.04, hN) * smoothstep(0.28, -0.12, b);
@@ -575,7 +527,6 @@ fn shoreStep(@builtin(global_invocation_id) id: vec3<u32>) {
       }
       if (wP > 1e-5) {
         let filmG = smoothstep(0.14, 0.02, hN);
-        // FLIP/PIC fluidity (jeantimex) + mild density couple into sheet velocity (moebis continuity).
         let densGate = smoothstep(SPH_RHO0 * 0.45, SPH_RHO0 * 1.15, massP / wP);
         vel = mix(vel, pull / wP, mix(0.3, 0.72, smoothstep(0.025, 0.14, hN))
           * (1.0 - 0.35 * filmG) * belt * (0.55 + 0.45 * densGate));
@@ -591,8 +542,6 @@ fn shoreStep(@builtin(global_invocation_id) id: vec3<u32>) {
   textureStore(dstW, ip, vec4<f32>(wet, b, ground, 0.0));
 }
 
-// --- Full SPH/PBF belt (jeantimex + moebis transferable) ---
-// Spatial hash via atomic linked lists (9-cell neighbor walks). Particles never draw η.
 @compute @workgroup_size(64)
 fn partClear(@builtin(global_invocation_id) id: vec3<u32>) {
   let i = id.x;
@@ -605,7 +554,6 @@ fn partClear(@builtin(global_invocation_id) id: vec3<u32>) {
 fn partHash(@builtin(global_invocation_id) id: vec3<u32>) {
   let i = id.x;
   if (i >= PN) { return; }
-  // Predict a half-step (jeantimex externalForces→predicted) for neighbor queries.
   let p = parts[i];
   let pred = p.xy + p.zw * (U.dt * 0.25);
   let key = hashCell(cellOf(pred));
@@ -655,7 +603,6 @@ fn partForce(@builtin(global_invocation_id) id: vec3<u32>) {
   let densI = dens[i];
   let density = densI.x;
   let nearD = densI.y;
-  // moebis/PBF free-surface: only correct compression (C>0); λ≈0 when under-dense.
   let press = max(density - SPH_RHO0, 0.0) * SPH_KP;
   let nearP = nearD * SPH_KN;
   let oc = cellOf(pos);
@@ -690,12 +637,10 @@ fn partForce(@builtin(global_invocation_id) id: vec3<u32>) {
                 let v = SPH_H - dst;
                 fP += dir * ((-v * K_DSP2) * (sp / nDens) + (-v * v * K_DSP3) * (sn / max(nNear, 1e-5)));
               }
-              // XSPH (jeantimex/moebis) + Müller Laplacian viscosity (matsuoka SPH force).
               let wPoly = (SPH_H2 - r2);
               let w6 = wPoly * wPoly * wPoly * K_POLY6;
               let lap = (SPH_H - dst) * K_DSP2;
               fV += (q.zw - vel) * (w6 + lap * 0.22 / nDens);
-              // Compact 2D vorticity confinement (moebis vorticity).
               let cross = (q.zw.x - vel.x) * dir.y - (q.zw.y - vel.y) * dir.x;
               omega = omega + cross * w6;
               gradW += dir * w6;
@@ -711,7 +656,6 @@ fn partForce(@builtin(global_invocation_id) id: vec3<u32>) {
     let gLen = length(gradW);
     if (gLen > 1e-5 && abs(omega) > 1e-5) {
       let nHat = gradW / gLen;
-      // Force restores swirl: N × ω (2D → perpendicular to density-color gradient).
       vel = vel + vec2<f32>(-nHat.y, nHat.x) * (omega * SPH_VORT * U.dt);
     }
   }
@@ -734,7 +678,6 @@ fn partStep(@builtin(global_invocation_id) id: vec3<u32>) {
   if (dead) {
     let seed = f32(i) * 0.017 + U.time * 0.31;
     let alongT = fract(sin(seed * 12.9898) * 43758.17);
-    // Full shoreline length × sea→film band (seamless with Dirichlet / wet-film handoff).
     let seaT = mix(0.1, 0.88, fract(sin(seed * 78.233) * 43758.17));
     let ix = u32(clamp(alongT * (f32(NX) - 2.0) + 1.0, 1.0, f32(NX) - 2.0));
     let iz = u32(clamp(seaT * (f32(NZ) - 2.0) + 1.0, 1.0, f32(NZ) - 2.0));
@@ -743,7 +686,6 @@ fn partStep(@builtin(global_invocation_id) id: vec3<u32>) {
   }
   let sheet = sampleSheet(xz);
   let h = max(sheet.x, 0.0);
-  // matsuoka MLS-MPM G2P idea: quadratic-ish 3×3 weighted gather from SWE (η still sheet-owned).
   var gV = sheet.yz;
   {
     let f = worldToCell(xz);
@@ -765,19 +707,17 @@ fn partStep(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     if (wSum > 1e-5) { gV = vSum / wSum; }
   }
-  // PIC/FLIP (jeantimex) + density-aware free-surface lean (matsuoka/MPM): under-dense → PIC.
   let densI = dens[i].x;
   let densFlip = smoothstep(SPH_RHO0 * 0.35, SPH_RHO0 * 1.05, densI);
   let fl = clamp((1.0 - smoothstep(0.14, 0.018, h) * 0.78) * densFlip, 0.1, 0.96);
   vel = mix(gV, vel, fl);
   vel += (gV - vel) * (0.4 * (1.0 - fl));
-  // Mild seaAt/SWE couple at seaward rim so particles inherit ocean drive without owning η.
-  let rim = smoothstep(0.82, 0.95, off0);
+  let rim = smoothstep(0.74, 0.96, off0);
   if (rim > 0.01) {
     let depthDrive = max(-bed0, 0.25);
     let sea = ocean(xz, depthDrive);
     let foldP = fftFold(xz);
-    vel = mix(vel, sea.yz * (1.0 + 0.08 * foldP), rim * 0.35);
+    vel = mix(vel, sea.yz * (1.0 + 0.18 * foldP), rim * 0.45);
   }
   xz += vel * dt;
   collideBed(&xz, &vel, h);
@@ -787,9 +727,8 @@ fn partStep(@builtin(global_invocation_id) id: vec3<u32>) {
     xz = cellPos(u32(clamp(f1.x, 1.0, f32(NX) - 2.0)), u32(clamp(f1.y, 1.0, f32(NZ) - 2.0)));
   }
   let bed1 = sampleBed(xz);
-  // Wet-film handoff + moebis-style adhesion damp on dry bed (sheet owns η).
-  if (bed1 > -0.08) { vel *= mix(0.88, 0.5, smoothstep(-0.08, 0.2, bed1)); }
-  if (h < 0.03) { vel *= 0.78; }
+  if (bed1 > -0.08) { vel *= mix(0.9, 0.55, smoothstep(-0.08, 0.2, bed1)); }
+  if (h < 0.03) { vel *= 0.82; }
   parts[i] = vec4<f32>(xz, vel);
 }
 
@@ -809,8 +748,6 @@ async function createShore(device, world, anchor, shapeView, rocks) {
   const nx = SHORE_NX, nz = SHORE_NZ, dx = SHORE_DX;
   const seaX = anchor.fx, seaZ = anchor.fz;
   const alongX = -seaZ, alongZ = seaX;
-  // Wash domain on foreshore — GTA VI-style run-up needs a few metres of sand;
-  // prior 18 m climbed the dune; 12 m was tight for continuous wash tongues.
   const inland = 13;
   const originX = anchor.x - alongX * nx * dx * 0.5 - seaX * inland;
   const originZ = anchor.z - alongZ * nx * dx * 0.5 - seaZ * inland;
@@ -821,14 +758,11 @@ async function createShore(device, world, anchor, shapeView, rocks) {
       const z = originZ + alongZ * (i + 0.5) * dx + seaZ * (j + 0.5) * dx;
       let h = fieldSample(world, x, z);
       const band = smooth01(1.15, 0.2, h) * smooth01(-1.1, -0.2, h);
-      // Mild foreshore grain only — heavy cusp ridges faceted the free-surface mesh.
-      // Alongshore wash variation comes from travel-time phase + SWE, not bed sawteeth.
       const cusp = (vnoise(x * 0.11, z * 0.11 + 3.0) - 0.5) * 0.22
         + (vnoise(x * 0.29, z * 0.29 + 8.0) - 0.5) * 0.1;
       const ridge = (vnoise(x * 0.55, z * 0.55) - 0.5) * 0.06;
       const grain = (vnoise(x * 1.9 + 4.0, z * 1.9) - 0.5) * 0.03;
       h += (cusp + ridge + grain) * band;
-      // Deeper than the surf zone, the cell is the ocean. The solver owns the wash.
       let drive = 0;
       if (h < -0.7) drive = 1;
       else if (h < -0.32) drive = (-0.32 - h) / 0.38;
@@ -838,8 +772,6 @@ async function createShore(device, world, anchor, shapeView, rocks) {
       bedData[o + 1] = drive;
     }
   }
-  // Stamp coastal rocks into the sim bed so the shallow-water sheet wraps, piles, and
-  // foams around them. Visual meshes stay separate; this is collision for the wash only.
   if (rocks && rocks.length) {
     const invAlong = 1 / (nx * dx), invSea = 1 / (nz * dx);
     for (let r = 0; r < rocks.length; r += 4) {
@@ -859,12 +791,10 @@ async function createShore(device, world, anchor, shapeView, rocks) {
           const dxr = x - rx, dzr = z - rz, d2 = dxr * dxr + dzr * dzr;
           if (d2 >= r2) continue;
           const t = 1 - d2 / r2;
-          // Smooth mound: peaks near rock crown, skirts into surrounding sand.
           const mound = peak * (t * t * (3 - 2 * t));
           const o = (j * nx + i) * 2;
           if (mound > bedData[o]) {
             bedData[o] = mound;
-            // Rocks are walls for the wash, not open-ocean drive cells.
             if (mound > -0.15) bedData[o + 1] = Math.min(bedData[o + 1], 0.15);
           }
         }
@@ -893,7 +823,6 @@ async function createShore(device, world, anchor, shapeView, rocks) {
 
   const partData = new Float32Array(SHORE_PART_N * 4);
   for (let i = 0; i < SHORE_PART_N; i++) {
-    // Seed across full alongshore × sea→film band (entire shoreline belt).
     const ix = 1 + ((i * 17) % (nx - 2));
     const band = Math.max(1, ((nz * 0.78) | 0));
     const iz = 1 + ((((i / 7) | 0) % band));
@@ -923,7 +852,6 @@ async function createShore(device, world, anchor, shapeView, rocks) {
   const info = await module.getCompilationInfo();
   const errs = info.messages.filter((m) => m.type === 'error');
   if (errs.length) throw new Error(errs.map((e) => e.lineNum + ':' + e.message).join('\n'));
-  // textures + uniform + shape + parts/dens/heads/next
   const layout = layoutOf(device, GPUShaderStage.COMPUTE, 'tottoutwwww');
   const pl = device.createPipelineLayout({ bindGroupLayouts: [layout] });
   const pipe = (name) => device.createComputePipeline({ layout: pl, compute: { module: module, entryPoint: name } });
@@ -962,8 +890,7 @@ async function createShore(device, world, anchor, shapeView, rocks) {
   function writeWaves(time, dt) {
     u[8] = time;
     u[9] = dt;
-    // Shore breakers track weather wind strength; couple ≤ seaAt (no amp boost).
-    u[10] = wp.amp * (typeof env !== 'undefined' ? env.sea : 1) * 0.98;
+      u[10] = wp.amp * (typeof env !== 'undefined' ? env.sea : 1) * 0.98;
     u[11] = wp.spd;
     u[12] = wp.dir;
     u[14] = Math.max(wp.frq, 0.2);
@@ -988,7 +915,6 @@ async function createShore(device, world, anchor, shapeView, rocks) {
     }
     p.end();
   }
-  // One SPH substep: clear → hash → density → pressure/XSPH/vorticity → PIC/FLIP integrate.
   function sphChain(bg) {
     return [
       [pipes.partClear, bg, 'part'],

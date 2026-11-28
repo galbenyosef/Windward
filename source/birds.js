@@ -40,6 +40,7 @@ const BIRD_SPECIES = [
     body: [0.18, 0.28, 0.42], belly: [0.72, 0.55, 0.35], tip: [0.08, 0.1, 0.14], beak: [0.12, 0.1, 0.08],
     span: 0.5, fork: 0.5, neck: 0.03, hunt: 1 }
 ];
+globalThis.__wwABS = (e) => { for (let i = 0; i < e.length; i++) BIRD_SPECIES.push(e[i]); };
 
 function birdWing(m, side, span, chord, sweep, col, lod) {
   const n = lod ? 2 : 5, base = m.pos.length / 3;
@@ -193,8 +194,8 @@ BirdLife.prototype.levels = function () {
   L[4] = day * dry * calm; // egret
   L[5] = day * dry * calm * (0.45 + 0.55 * dawn + 0.35 * dusk); // parrot
   L[6] = day * dry * calm * (0.5 + 0.8 * dawn); // flycatcher
-  L[7] = Math.max(day, dusk) * dry * (0.4 + 0.6 * dawn + 0.5 * dusk); // swallow
-  // Night: almost all roost; swallows/frigates thin out.
+  L[7] = Math.max(day, dusk) * dry * (0.4 + 0.6 * dawn + 0.5 * dusk);
+  for (let i = 8; i < L.length; i++) L[i] = day * dry * calm;
   if (dark > 0.7) for (let i = 0; i < L.length; i++) L[i] *= 1 - dark * 0.92;
 };
 
@@ -251,8 +252,8 @@ BirdLife.prototype.steer = function (a, tx, ty, tz, vmax, acc, dt) {
     while (turn > Math.PI) turn -= Math.PI * 2;
     while (turn < -Math.PI) turn += Math.PI * 2;
     a.yaw += turn * Math.min(1, dt * 5);
-    a.roll = Math.max(-0.7, Math.min(0.7, a.roll * 0.88 + turn * 1.4));
-    a.pitch = Math.atan2(a.vy, h + 0.5) * 0.65;
+    a.roll = Math.max(-0.95, Math.min(0.95, a.roll * 0.82 + turn * 2.1));
+    a.pitch = Math.atan2(a.vy, h + 0.5) * 0.72;
   }
   return d;
 };
@@ -312,18 +313,16 @@ BirdLife.prototype.updateFlocks = function (dt) {
 BirdLife.prototype.soar = function (a, dt, B) {
   this.flockForces(a, B, dt);
   const f = a.fk;
+  const pulse = 0.75 + 0.35 * Math.sin(this.time * 0.22 + f.cx * 0.01);
   const w = this.time * (0.15 + a.seed * 0.1) + a.seed * 40;
-  const tx = f.cx + Math.sin(w) * f.r * 0.7;
-  const tz = f.cz + Math.cos(w * 0.83) * f.r * 0.7;
-  const ty = f.cy + Math.sin(w * 1.3) * 2.5;
-  this.steer(a, tx, ty, tz, B.cruise, 4, dt);
+  this.steer(a, f.cx + Math.sin(w) * f.r * 0.7 * pulse, f.cy + Math.sin(w * 1.3) * 2.5, f.cz + Math.cos(w * 0.83) * f.r * 0.7 * pulse, B.cruise * (0.9 + 0.2 * pulse), 4, dt);
   const ground = this.ground(a.x, a.z);
   if (a.y < ground + 6) { a.y = ground + 6; if (a.vy < 0) a.vy = 0; }
-  // Flap–glide duty cycle from species glide ratio.
   const beat = Math.sin(this.time * B.flap * 0.35 + a.seed * 20);
   a.mode = beat > B.glide * 2 - 1 ? 0 : 1;
-  a.amp = a.mode === 0 ? 0.55 + 0.25 * Math.max(0, beat) : 0.08;
-  a.ph += dt * (a.mode === 0 ? B.flap : B.flap * 0.15);
+  a.amp = a.mode === 0 ? 0.55 + 0.25 * Math.max(0, beat) : 0.06 + 0.04 * Math.abs(a.roll);
+  a.ph += dt * (a.mode === 0 ? B.flap : B.flap * 0.12);
+  a.roll = Math.max(-0.9, Math.min(0.9, a.roll * 0.9 + Math.sin(w * 0.5) * 0.08));
   const drift = envWindAt(a.x, a.z) * 0.3;
   a.x += env.wx0 * drift * dt; a.z += env.wz0 * drift * dt;
 };
@@ -379,23 +378,20 @@ BirdLife.prototype.beachWalk = function (a, dt, B) {
 };
 
 BirdLife.prototype.wader = function (a, dt, B) {
-  // Egret: stand in shallows, occasional spear, relocate by flight.
-  const rnd = this.rnd;
-  a.t -= dt;
+  const rnd = this.rnd; a.t -= dt;
   if (a.st === 3 || a.st === 2) {
     a.y = Math.max(this.ground(a.x, a.z), -0.15) + 0.12;
-    a.mode = 2; a.amp = 0; a.pitch = 0.15 + 0.1 * Math.sin(this.time * 0.7 + a.seed);
-    a.roll = 0;
+    a.mode = 2; a.amp = 0; a.pitch = 0.15 + 0.1 * Math.sin(this.time * 0.7 + a.seed); a.roll = 0;
     if (a.t < 0) {
       if (rnd() < 0.55) {
-        a.st = 0; a.t = 4 + rnd() * 5;
-        a.tx = this.beach.x + (rnd() - 0.5) * 40; a.tz = this.beach.z + (rnd() - 0.5) * 30;
-        a.ty = 5 + rnd() * 8;
+        a.st = 0; a.t = 4 + rnd() * 5; a.mode = 0; a.amp = 0.9; a.vy = B.burst * 0.45;
+        a.tx = this.beach.x + (rnd() - 0.5) * 40; a.tz = this.beach.z + (rnd() - 0.5) * 30; a.ty = 5 + rnd() * 8;
       } else a.t = 3 + rnd() * 8;
     }
   } else {
-    a.mode = 0; a.amp = 0.55; a.ph += dt * B.flap;
-    if (this.steer(a, a.tx, a.ty, a.tz, B.cruise, 7, dt) < 0.6 || a.t < 0) {
+    const d = Math.hypot(a.tx - a.x, a.ty - a.y, a.tz - a.z);
+    a.mode = d < 1 ? 1 : 0; a.amp = d < 1 ? 0.2 : 0.55; a.ph += dt * B.flap;
+    if (this.steer(a, a.tx, a.ty, a.tz, B.cruise * (d < 2.5 ? 0.55 : 1), 7, dt) < 0.55 || a.t < 0) {
       a.st = 2; a.t = 5 + rnd() * 10; a.vx = a.vy = a.vz = 0;
       a.y = Math.max(this.ground(a.x, a.z), -0.15) + 0.12; a.mode = 2;
     }
@@ -418,7 +414,7 @@ BirdLife.prototype.forest = function (a, dt, B) {
     if (a.t < 0 || a.scare) {
       if (B.hunt && rnd() < 0.55) { a.st = 4; a.t = 2 + rnd() * 3; a.mode = 0; this.pickPrey(a); }
       else {
-        a.st = 0; a.t = 2 + rnd() * 4; a.mode = 0;
+        a.st = 0; a.t = 2 + rnd() * 4; a.mode = 0; a.amp = 0.9; a.vy = B.burst * 0.4;
         const T2 = this.trees;
         if (T2.length >= 4) {
           const j = ((rnd() * (T2.length / 4)) | 0) * 4;
@@ -426,18 +422,20 @@ BirdLife.prototype.forest = function (a, dt, B) {
         } else { a.tx = a.x + (rnd() - 0.5) * 20; a.tz = a.z + (rnd() - 0.5) * 20; a.ty = a.y + 2; }
       }
     }
-  } else if (a.st === 4) {
-    this.chasePrey(a, dt, B);
-  } else if (a.st === 5) {
+  } else if (a.st === 4) { this.chasePrey(a, dt, B); }
+  else if (a.st === 5) {
     a.mode = 0; a.amp = 0.35; a.ph += dt * B.flap * 0.5;
     a.vx *= Math.exp(-dt * 4); a.vy *= Math.exp(-dt * 4); a.vz *= Math.exp(-dt * 4);
     a.x += a.vx * dt; a.y += a.vy * dt; a.z += a.vz * dt;
     if (a.t < 0) { a.st = 3; a.t = 2 + rnd() * 6; a.mode = 3; }
   } else {
-    a.mode = 0; a.amp = 0.65; a.ph += dt * B.flap;
-    if (this.steer(a, a.tx, a.ty, a.tz, B.cruise, 9, dt) < 0.45 || a.t < 0) {
+    const d = Math.hypot(a.tx - a.x, a.ty - a.y, a.tz - a.z), land = d < 2.2;
+    a.mode = land && d < 0.9 ? 1 : 0; a.amp = land && d < 0.9 ? 0.15 : 0.65;
+    if (land) a.pitch = 0.35 + (1.2 - Math.min(d, 1.2)) * 0.35;
+    a.ph += dt * B.flap * (land && d < 0.9 ? 0.4 : 1);
+    if (this.steer(a, a.tx, a.ty, a.tz, B.cruise * (land ? 0.55 : 1), land ? 7 : 9, dt) < 0.45 || a.t < 0) {
       a.st = 3; a.t = 3 + rnd() * 12; a.mode = 3; a.vx = a.vy = a.vz = 0;
-      a.y = a.ty; a.x = a.tx; a.z = a.tz;
+      a.y = a.ty; a.x = a.tx; a.z = a.tz; a.pitch = 0.1; a.roll = 0;
     }
   }
 };
@@ -626,30 +624,12 @@ fn birdPlace(in: MeshIn) -> BirdAt {
   o.n = vec3<f32>(n.x * cy - n.z * sy, n.y, n.x * sy + n.z * cy);
   return o;
 }
-fn birdSkin(sp: i32, kind: f32, localY: f32, tip: f32) -> vec3<f32> {
-  var body = vec3<f32>(0.55);
-  var belly = vec3<f32>(0.85);
-  var wingtip = vec3<f32>(0.1);
-  var beak = vec3<f32>(0.5, 0.3, 0.1);
-  if (sp == 0) { body = vec3<f32>(0.08, 0.08, 0.09); belly = vec3<f32>(0.5, 0.48, 0.46); wingtip = vec3<f32>(0.04); beak = vec3<f32>(0.55, 0.22, 0.08); }
-  else if (sp == 1) { body = vec3<f32>(0.72, 0.7, 0.62); belly = vec3<f32>(0.88, 0.86, 0.8); wingtip = vec3<f32>(0.12); beak = vec3<f32>(0.55, 0.42, 0.12); }
-  else if (sp == 2) { body = vec3<f32>(0.86, 0.87, 0.88); belly = vec3<f32>(0.94); wingtip = vec3<f32>(0.12); beak = vec3<f32>(0.75, 0.35, 0.08); }
-  else if (sp == 3) { body = vec3<f32>(0.42, 0.38, 0.32); belly = vec3<f32>(0.78, 0.74, 0.66); wingtip = vec3<f32>(0.28, 0.26, 0.22); beak = vec3<f32>(0.35, 0.28, 0.18); }
-  else if (sp == 4) { body = vec3<f32>(0.92, 0.93, 0.94); belly = vec3<f32>(0.96); wingtip = vec3<f32>(0.55); beak = vec3<f32>(0.72, 0.55, 0.12); }
-  else if (sp == 5) { body = vec3<f32>(0.12, 0.55, 0.22); belly = vec3<f32>(0.85, 0.55, 0.08); wingtip = vec3<f32>(0.08, 0.35, 0.55); beak = vec3<f32>(0.75, 0.35, 0.05); }
-  else if (sp == 6) { body = vec3<f32>(0.28, 0.42, 0.22); belly = vec3<f32>(0.72, 0.7, 0.55); wingtip = vec3<f32>(0.18, 0.28, 0.14); beak = vec3<f32>(0.2, 0.18, 0.12); }
-  else { body = vec3<f32>(0.18, 0.28, 0.42); belly = vec3<f32>(0.72, 0.55, 0.35); wingtip = vec3<f32>(0.08, 0.1, 0.14); beak = vec3<f32>(0.12, 0.1, 0.08); }
-  if (kind > 1.5) { return beak; }
-  var c = mix(body, belly, sat(-localY * 4.0 + 0.35));
-  if (kind > 0.5) { c = mix(c, wingtip, smoothstep(0.55, 0.9, tip)); }
-  return c;
-}
 @vertex fn vsBird(in: MeshIn) -> BirdV {
   let at = birdPlace(in);
   var o: BirdV;
   o.world = at.p;
   o.nrm = at.n;
-  o.col = birdSkin(i32(in.i2.y + 0.5), in.n.w, in.p.y, in.uv.x);
+  o.col = in.c.rgb;
   o.kind = in.n.w;
   o.who = vec3<f32>(in.i2.y, in.i2.z, in.i1.x);
   o.clip = F.viewProj * vec4<f32>(at.p, 1.0);

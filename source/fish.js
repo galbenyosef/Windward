@@ -1088,6 +1088,7 @@ function FishLife(world, reef, q, stacks) {
     }
     if (pts.length > 2) school(11, (28 + rnd() * 36) * Math.min(f + 0.15, 1.35), pts[0], 2.6, pts, 0);
   }
+  if (globalThis.__wwSRT) globalThis.__wwSRT({ S: S, school: school, tour: tour, heads: heads, rnd: rnd, f: f });
   // The rocky side: chromis and a few grazers around the submerged stacks.
   for (let i = 0; i + 3 < stacks.length; i += 4) {
     const x = stacks[i], y = stacks[i + 1], z = stacks[i + 2], r = stacks[i + 3];
@@ -1480,7 +1481,7 @@ fn fishPlace(in: MeshIn) -> FishAt {
   }
   // A wave runs from the head to the tail, growing as it goes. A turn bends the whole body.
   let amp = in.i1.w;
-  let k = select(5.6, 4.2, i32(in.i2.y + 0.5) >= 12);
+  let k = select(5.6, 4.2, i32(in.i2.y + 0.5) >= 16);
   let ang = k * s - in.i1.z;
   let env = amp * (0.1 + 0.9 * s * s);
   let lat = env * sin(ang) + in.i2.x * s * s * 0.4;
@@ -1517,7 +1518,8 @@ fn fishPlace(in: MeshIn) -> FishAt {
 
 // Colour of the flank at u along the body (0 snout, 1 tail stalk) and v up it (-1 belly, 1 back).
 // rgb, and in a how much of a mirror the scales are.
-fn fishSkin(sp: i32, u: f32, v: f32, seed: f32) -> vec4<f32> {
+fn fishSkin(sp0: i32, u: f32, v: f32, seed: f32) -> vec4<f32> {
+  let sp = select(sp0, array<i32, 4>(3, 0, 2, 7)[min(sp0 - 12, 3)], sp0 >= 12 && sp0 <= 15);
   let back = smoothstep(0.1, 0.95, v);
   let belly = smoothstep(-0.1, -0.9, v);
   var c = vec3<f32>(0.5);

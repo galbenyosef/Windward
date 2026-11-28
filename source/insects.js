@@ -183,6 +183,8 @@ const BUGS = [
   { id: 'ant', site: 'litter', n: 96, len: 0.007, reach: 6, tints: [[0.22, 0.07, 0.03], [0.05, 0.04, 0.035]] },
   { id: 'firefly', site: 'shade', n: 80, len: 0.012, reach: 24, tints: [[1, 1, 1]] }
 ];
+globalThis.__wwAB = (e) => { for (let i = 0; i < e.length; i++) BUGS.push(e[i]); };
+globalThis.__wwBM = (fn) => fn(BUGS);
 // Two levels of detail each, in the order of BUGS; then the ant with its leaf.
 function bugMeshes() {
   const out = [];
@@ -447,6 +449,7 @@ BugLife.prototype.levels = function () {
   L[6] = Math.max(low, dark * 0.7, env.humid * 0.35) * calm * dry;
   L[7] = 0.5 + 0.5 * dry; L[8] = 1 - env.v[1] * 0.85;
   L[9] = dark * dry * calm * (0.7 + 0.3 * (1 - env.cover));
+  for (let i = 10; i < L.length; i++) L[i] = day * dry * calm * bright;
 };
 BugLife.prototype.update = function (dt, time, cx, cy, cz) {
   this.time = time; this.cx = cx; this.cy = cy; this.cz = cz;
@@ -683,7 +686,8 @@ BugLife.prototype.collect = function (out, vp, ex, ey, ez, pxw, ranges) {
     if (dist > B.reach) continue;
     const cw = vp[3] * x + vp[7] * y + vp[11] * z + vp[15], cx = vp[0] * x + vp[4] * y + vp[8] * z + vp[12], cv = vp[1] * x + vp[5] * y + vp[9] * z + vp[13];
     if (cw < -L || Math.abs(cx) > cw + L * 3 || Math.abs(cv) > cw + L * 3) continue;
-    a.slot = (a.sp === 8 && a.leaf ? 20 : a.sp * 2) + (L > dist * 0.02 ? 0 : 1);
+    const meshSp = (a.sp === 8 && a.leaf) ? 10 : (B.mesh != null ? B.mesh : a.sp);
+    a.slot = meshSp * 2 + (L > dist * 0.02 ? 0 : 1);
     // Too small to cover a pixel, it is drawn a few pixels long and that much fainter.
     a.big = Math.max(1, dist * pxw * 4 / L);
     counts[a.slot]++;
