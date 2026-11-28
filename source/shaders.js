@@ -597,12 +597,12 @@ fn sunShadow(p: vec3<f32>) -> f32 {
   let inside = smoothstep(0.0, 0.04, raw.x) * smoothstep(1.0, 0.96, raw.x)
              * smoothstep(0.0, 0.04, raw.y) * smoothstep(1.0, 0.96, raw.y);
   let far = mix(shadowAt(p), s * 0.2, inside);
-  // Close to the eye, the tight map. Soft penumbra matches sunlight past a frond.
+  let floorK = sat(1.0 - max(p.y - sampleField(p.xz).x, 0.0) * 2.2);
   let recvNear = F.sunDir * (0.012 / sy);
   let cn = F.nearVP * vec4<f32>(p + recvNear, 1.0);
   let un = clamp(vec2<f32>(cn.x * 0.5 + 0.5, 0.5 - cn.y * 0.5), vec2<f32>(0.001), vec2<f32>(0.999));
-  let zn = clamp(cn.z - 0.0008, 0.0, 1.0);
-  let tn = 3.6 / 2048.0;
+  let zn = clamp(cn.z - mix(0.0008, 0.00035, floorK), 0.0, 1.0);
+  let tn = mix(3.6, 1.6, floorK) / 2048.0;
   var sn = 0.0;
   for (var y = -1; y <= 1; y++) {
     for (var x = -1; x <= 1; x++) {
@@ -659,7 +659,7 @@ fn shade(world: vec3<f32>, nrm: vec3<f32>, albedo: vec3<f32>, leaf: f32, gloss: 
   // Contact AO near floor/bed; stronger in creases (not a second shadow map).
   let hAbove = max(world.y - fld.x, 0.0);
   let crease = sat(1.0 - n.y) * (1.0 - sat(hAbove * 0.85));
-  let contactAO = mix(0.68, 1.0, smoothstep(0.0, 1.2, hAbove))
+  let contactAO = mix(mix(0.68, 0.5, sat(leaf)), 1.0, smoothstep(0.0, mix(1.2, 0.55, sat(leaf)), hAbove))
     * mix(0.86, 1.0, sat(n.y * 0.55 + 0.45)) * (1.0 - crease * 0.18);
   let wet = max(F.wx.y * step(0.05, world.y) * (1.0 - underK()), sat(gloss) * (1.0 - underK()) * 0.85);
   let leafK = sat(leaf);
@@ -772,8 +772,6 @@ fn clusterField(p: vec2<f32>) -> f32 {
   let fine = n2(b * 0.11 + vec2<f32>(8.3, 0.0));
   return sat(broad * 0.48 + mid * 0.34 + fine * 0.22);
 }
-// Soft contact disks under land grass tufts and flower/shrub feet. Density is metres⁻¹;
-// returns 0..1 darkening weight (centre of a planted clump ≈ 1).
 fn plantContactDisks(p: vec2<f32>, density: f32) -> f32 {
   let q = p * density;
   let c = floor(q);
@@ -784,17 +782,12 @@ fn plantContactDisks(p: vec2<f32>, density: f32) -> f32 {
       let g = c + vec2<f32>(f32(i), f32(j));
       let h = hash22(g);
       let k = hash21(g + vec2<f32>(11.0, 5.0));
-      // Skip sparse cells so open sand stays bright between clumps.
-      if (k < 0.28) { continue; }
-      let d = length(g + 0.1 + 0.8 * h - q) / (0.34 + 0.62 * k);
-      if (d < best) {
-        best = d;
-        str = 0.6 + 0.4 * k;
-      }
+      if (k < 0.18) { continue; }
+      let d = length(g + 0.1 + 0.8 * h - q) / (0.42 + 0.72 * k);
+      if (d < best) { best = d; str = 0.72 + 0.28 * k; }
     }
   }
-  // Soft falloff with a darker core so contact reads under soft shadow-map filtering.
-  return sat(1.15 - best) * str * sat(1.35 - best * 0.85);
+  return sat(1.28 - best) * str * sat(1.55 - best * 0.72);
 }
 // Height the damp sand reaches. It wanders, in long scallops and short tongues.
 fn dampLine(xz: vec2<f32>) -> f32 {
@@ -1025,38 +1018,30 @@ struct GeoV {
       * (0.5 + 0.5 * n2(in.world.xz * 1.6 + vec2<f32>(F.time * 0.05, 0.0)));
     washFoam = foamCover(in.world.xz, leave * 0.95, footT);
   }
-  // Soft contact under ALL land grass, small plants and flowering shrubs — complements
-  // shadow-map casters (groundPL grass + mesh flowers) so sand still reads planted in soft light.
   if (in.world.y > 0.08 && in.world.y < 28.0 && slope < 0.62) {
     let gPatch = n2(in.world.xz * 0.028);
     let gFine = n2(in.world.xz * 0.09 + vec2<f32>(4.0, 0.0));
-    // Match grassDens bands: dune fringe (~0.2–1.35) and inland meadow (~1.05–28).
     let meadow = smoothstep(0.85, 1.55, in.world.y) * (1.0 - smoothstep(22.0, 30.0, in.world.y));
     let dune = smoothstep(0.1, 0.32, in.world.y) * (1.0 - smoothstep(1.15, 1.7, in.world.y));
-    let grassHere = sat(gPatch - 0.16) * (0.45 + 0.55 * gFine) * max(meadow, dune);
-    let shrub = smoothstep(0.4, 0.82, n2(in.world.xz * 0.045 + vec2<f32>(2.0, 0.0)))
+    let grassHere = sat(gPatch - 0.12) * (0.5 + 0.5 * gFine) * max(meadow, dune);
+    let shrub = smoothstep(0.35, 0.78, n2(in.world.xz * 0.045 + vec2<f32>(2.0, 0.0)))
       * smoothstep(0.2, 1.5, in.world.y) * (1.0 - smoothstep(7.0, 12.0, in.world.y));
-    // Flower belts (open sun behind beach / lagoon / forest edge) share shrub patch noise.
     let flowerBed = shrub * smoothstep(0.5, 2.2, in.world.y) * (1.0 - smoothstep(8.0, 11.0, in.world.y));
     let fernFloor = smoothstep(1.2, 3.0, in.world.y) * (1.0 - smoothstep(10.0, 16.0, in.world.y))
       * smoothstep(0.3, 0.7, n2(in.world.xz * 0.06 + vec2<f32>(6.0, 1.0)));
     let woodFloor = smoothstep(1.9, 4.4, in.world.y) * smoothstep(-0.62, -0.12, forestNoise(in.world.xz));
     let clumpAO = clusterField(in.world.xz);
     let mossAO = woodFloor * smoothstep(0.3, 0.7, clumpAO) * (0.5 + 0.5 * n2(in.world.xz * 1.2));
-    let vineAO = woodFloor * smoothstep(0.45, 0.8, clumpAO) * smoothstep(0.55, 0.85, n2(in.world.xz * 0.07 + vec2<f32>(3.0, 8.0)));
-    // Per-tuft / per-plant contact disks (tight under blades, wider under flower shrubs).
-    let grassDisk = plantContactDisks(in.world.xz, 1.9) * max(grassHere, dune * 0.85);
-    let grassDisk2 = plantContactDisks(in.world.xz * 1.35 + vec2<f32>(8.2, 2.1), 3.1) * grassHere;
-    let flowerDisk = plantContactDisks(in.world.xz * 0.72 + vec2<f32>(3.1, 7.4), 0.62) * max(flowerBed, shrub * 0.9);
-    let fernDisk = plantContactDisks(in.world.xz * 0.9 + vec2<f32>(1.7, 4.2), 0.95) * fernFloor;
+    let grassDisk = plantContactDisks(in.world.xz, 2.6) * max(grassHere, dune * 0.95);
+    let flowerDisk = plantContactDisks(in.world.xz * 0.72 + vec2<f32>(3.1, 7.4), 0.8) * max(flowerBed, shrub * 0.95);
+    let fernDisk = plantContactDisks(in.world.xz * 0.9 + vec2<f32>(1.7, 4.2), 1.0) * fernFloor;
     let plantAO = sat(
-      grassHere * 0.58 + grassDisk * 1.05 + grassDisk2 * 0.65
-      + shrub * 0.52 + flowerBed * 0.55 + flowerDisk * 0.95
-      + fernFloor * 0.48 + fernDisk * 0.75
-      + woodFloor * 0.38 + mossAO * 0.5 + vineAO * 0.3
-    ) * (0.78 + 0.22 * n2(in.world.xz * 1.7));
-    // Stronger near the eye so contact reads; far meadows keep a soft fill only.
-    alb *= 1.0 - plantAO * (0.7 * mix(0.62, 1.0, sat(1.55 - foot * 7.0)) + 0.26);
+      grassHere * 0.75 + grassDisk * 1.45
+      + shrub * 0.62 + flowerBed * 0.68 + flowerDisk * 1.15
+      + fernFloor * 0.58 + fernDisk * 0.95
+      + woodFloor * 0.4 + mossAO * 0.7
+    ) * (0.86 + 0.14 * n2(in.world.xz * 1.7));
+    alb *= 1.0 - plantAO * (0.84 * mix(0.7, 1.0, sat(1.65 - foot * 7.0)) + 0.3);
   }
   // Rain wets the ground everywhere, and it stays dark after the shower until it dries.
   let rainWet = F.wx.y * step(0.0, in.world.y) * (0.75 + 0.25 * n2(in.world.xz * 0.6));
@@ -1369,27 +1354,21 @@ fn crownBlocks(rest: vec3<f32>, seed: f32) -> bool {
   let crownLeaf = in.kind > 1.5 && in.kind < 2.5 && in.plantSc > 5.0;
   if ((hull || crownLeaf) && !crownBlocks(in.rest, in.seed)) { discard; }
 }
-// Grass and seaweed into shadow maps: lean only (no tread). Blades are widened for the
-// depth pass so a meadow actually darkens the sand under the soft near-map filter.
 @vertex fn vsShadowGrass(@location(0) p: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) inst: vec4<f32>) -> ShadowV {
   let sc = abs(inst.w);
   let weed = select(0.0, 1.0, inst.w < 0.0);
   let s = sin(inst.z); let c = cos(inst.z);
   let ground = sampleField(vec2<f32>(inst.x, inst.y)).x;
   var w: vec3<f32>;
-  // Contact disk (uv.y < 0): flat plate on the ground under land grass only — stamps sand
-  // in the depth map without drawing in the colour pass.
-  if (uv.y < 0.0 && weed < 0.5) {
-    let disk = 1.35;
+    if (uv.y < 0.0 && weed < 0.5) {
+    let disk = 2.0;
     let x = (p.x * c - p.z * s) * sc * disk;
     let z = (p.x * s + p.z * c) * sc * disk;
-    w = vec3<f32>(inst.x + x, ground + 0.01, inst.y + z) - F.sunDir * 0.04;
+    w = vec3<f32>(inst.x + x, ground + 0.006, inst.y + z) - F.sunDir * 0.028;
   } else {
-    // Widen blades ~2.4× in the shadow caster only (kept skinny in the colour pass).
-    // Extra fattening at the foot so each land tuft leaves a soft contact disk on sand.
-    var fat = select(2.7, 1.7, weed > 0.5);
+        var fat = select(3.3, 1.8, weed > 0.5);
     if (weed < 0.5) {
-      fat *= mix(2.1, 1.0, sat(uv.y * 1.55));
+      fat *= mix(2.65, 1.05, sat(uv.y * 1.35));
     }
     var lp = vec3<f32>(p.x * sc * fat, p.y * sc, p.z * sc * fat);
     let x = lp.x * c - lp.z * s;
@@ -1412,9 +1391,8 @@ fn crownBlocks(rest: vec3<f32>, seed: f32) -> bool {
       let bend = sin(F.time * 0.5 + inst.x * 0.031) * 0.5 * pow(max(uv.y, 0.0), 1.25) * 0.6;
       w.x += bend; w.z += bend * 0.35;
     }
-    // Light-axis slab + stronger push at the foot for contact under sparse beach tufts.
-    let footPush = select(0.0, (1.0 - sat(uv.y)) * 0.028, weed < 0.5);
-    w = w - F.sunDir * (0.014 * (1.0 - weed) + footPush);
+    let footPush = select(0.0, (1.0 - sat(uv.y)) * 0.04, weed < 0.5);
+    w = w - F.sunDir * (0.018 * (1.0 - weed) + footPush);
   }
   var o: ShadowV;
   o.clip = F.shadowVP * vec4<f32>(w, 1.0);
@@ -1679,15 +1657,12 @@ struct MeshOut {
     let graz = pow(sat(1.0 - abs(dot(n, Vv))), 4.2);
     col += alb * vec3<f32>(0.9, 1.0, 0.72) * graz * 0.035 * F.day.rgb;
   }
-  // Contact AO where land plants meet the ground: trunks/rocks, and also low leaves of
-  // shrubs, ferns and flowering plants (canopy leaflets sit high and stay untouched).
   let above = in.world.y - sampleField(in.world.xz).x;
-  if (in.world.y > -0.05 && above < 1.05) {
-    let reach = select(0.6, 1.05, leaf > 0.4);
-    let floorK = mix(0.52, 1.0, smoothstep(0.0, reach, above));
-    // Leaflets near the stem foot (uv.y low) darken more; tips stay brighter.
-    let bladeFoot = select(1.0, mix(0.72, 1.0, smoothstep(0.0, 0.45, sat(in.uv.y))), leaf > 0.4);
-    col *= mix(1.0, floorK * bladeFoot, select(1.0, 0.85, leaf > 0.4));
+  if (in.world.y > -0.05 && above < 1.1) {
+    let reach = select(0.65, 1.1, leaf > 0.4);
+    let floorK = mix(0.4, 1.0, smoothstep(0.0, reach, above));
+    let bladeFoot = select(1.0, mix(0.58, 1.0, smoothstep(0.0, 0.48, sat(in.uv.y))), leaf > 0.4);
+    col *= mix(1.0, floorK * bladeFoot, select(1.0, 0.9, leaf > 0.4));
   }
   return MeshOut(vec4<f32>(col, 1.0), mask);
 }
@@ -1798,10 +1773,9 @@ struct GrassV {
   // Grass is a dark thing in full sun: a blade reflects about a tenth of what falls on it.
   // The foot of the blade is darker still, so a tuft reads as planted, not floating.
   col *= 0.46 + 0.14 * n2(in.world.xz * 1.6 + in.uv.y) - rib * 0.08;
-  col *= mix(0.34, 1.0, smoothstep(0.0, 0.48, in.uv.y));
-  // Extra contact AO for land grass only (weed stays lit by the water column).
+  col *= mix(0.3, 1.0, smoothstep(0.0, 0.5, in.uv.y));
   if (in.kind < 0.5) {
-    col *= mix(0.38, 1.0, smoothstep(0.0, 0.72, max(in.world.y - ground, 0.0)));
+    col *= mix(0.26, 1.0, smoothstep(0.0, 0.8, max(in.world.y - ground, 0.0)));
   }
   return vec4<f32>(shade(in.world, in.nrm, col, 1.15, 0.0), 1.0);
 }

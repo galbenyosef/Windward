@@ -170,8 +170,6 @@ function lookYP(dx, dy, dz) {
 
 // Vertex kinds. The shader lights each one differently.
 const SOLID = 0, BARK = 1, LEAF = 2, CROWN = 3, ROCK = 4, WOOD = 9;
-// Soft-looking contact plate under small land plants / flowers — dark sand disk that
-// grounds the stem in the colour pass and casts into shadowMesh.
 function addPlantContactDisk(m, radius, col) {
   const n = 8, cy = 0.005, r = radius || 0.18;
   const c = col || [0.07, 0.06, 0.04];
@@ -636,7 +634,7 @@ function makeFern(seed) {
       }
     }
   }
-  addPlantContactDisk(m, tall ? 0.22 : 0.17, [0.05, 0.06, 0.035]);
+  addPlantContactDisk(m, tall ? 0.3 : 0.22, [0.04, 0.05, 0.03]);
   return m;
 }
 
@@ -717,7 +715,7 @@ function makeShrub(seed) {
         0.12 + rnd() * 0.14, 0.022 + rnd() * 0.025, col, 0.45 + rnd() * 0.2, (rnd() - 0.5) * 0.5);
     }
   }
-  addPlantContactDisk(m, dense ? 0.2 : 0.16, [0.06, 0.055, 0.035]);
+  addPlantContactDisk(m, dense ? 0.24 : 0.18, [0.05, 0.05, 0.03]);
   return m;
 }
 
@@ -1281,10 +1279,8 @@ function grassGeom() {
     }
     idx.push(base, base + 1, base + 3, base, base + 3, base + 2, base + 2, base + 3, base + 5, base + 2, base + 5, base + 4);
   }
-  // Flat contact disk at the foot (uv.y < 0): depth-only in shadowGrass so each real tuft
-  // stamps sand; fsGrass discards it so the colour pass stays blade-only.
-  {
-    const R = 0.26, n = 8, cy = 0.004;
+    {
+    const R = 0.4, n = 8, cy = 0.003;
     const center = pos.length / 3;
     pos.push(0, cy, 0); uv.push(0.5, -1);
     for (let i = 0; i < n; i++) {
@@ -1442,7 +1438,7 @@ Scatter.prototype.collect = function (out, at, vp, ex, ey, ez, reach, coarser, i
           const dy = y - ey;
           const dist = Math.hypot(distXZ, dy);
           if (dist - r < reachI) {
-            let ok = vp || !coarser || r > 0.22 || dist < reach * 0.72;
+            let ok = vp || !coarser || r > 0.12 || dist < reach * 0.78;
             if (vp) {
               const hr = Math.max(r, sc * 0.55);
               const cy = y + hr * 0.55;

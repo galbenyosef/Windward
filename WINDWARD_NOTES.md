@@ -145,8 +145,7 @@ Compact working notes. Update, do not grow.
 
 - Leaf shade (Jordan veg P0): dry leaves rougher (`*1.68`) with near-matte specular (`0.22` vs `1.85`); lower F0; leaf self-shadow in `shade()`; backlit chlorophyll transmission (muted). Leaflet grit/desat/gloss dialed matte. Crown hulls derive leaf/gloss from `leafCells` (thinner edges filter more light, near-zero gloss).
 - Wind: leaflet/frond/moss authoring floors sway; tip flutter + bark lean boosted in `meshPlace`.
-- Grass + flower shrubs + moss/vines cast into near and island shadow maps (`shadowGrass` early-compile; blades widened ~2.7× in the depth pass; shadow collect keeps r > 0.22). Contact disk + stronger terrain `plantAO` under grass/shrub/fern/moss/vine bands.
-- Grass: denser presets + 11-blade tufts (mixed tip taper) + denser satellites; stronger blade-foot contact darkening. Mesh plants: stronger ground contact AO.
+- Grass/flowers cast near+island shadows (`shadowGrass` ~3.4× fat + foot plates; collect r>0.12); stronger `plantAO` + contact disks + blade-foot AO.
 - Water: `seaBands` fine fade widened 28→260 m; chop fades on its own distance/footprint with band.x only softening; capillary and chopField keep ranges widened.
 - Shore rock clusters on the wet-sand strip left/right of the skiff (budget from `q.rocks`, seaward axis from `downhillYaw`), partially buried.
 - Dove/owl coo removed from singers (soft low notes read as a hoot). Ambient SFX is tropical only: warbler / trill / chirp cascade (≥~2.4 kHz) plus cicadas/crickets/insects — all synthesised, no samples.
