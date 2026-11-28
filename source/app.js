@@ -1,9 +1,9 @@
 const PRESETS = {
   // Shore density held (not raised for continuity). breaker: existing #52 ribbon mesh only.
   // textent ≈ span so the heightfield bed fills the open ocean; fsSky seaBedAt continues past the rim.
-  low:  { name: 'low',  hres: 384, span: 560, terrain: 240, textent: 548, water: 200, shore: 320, breaker: [64, 8],  grass: 1600, weed: 220, palms: 48,  broad: 36,  forest: 380,  rocks: 40, vines: 90,  moss: 140, stacks: 6,  birds: 5,  fish: 0.6, reef: 26, seagrass: 620,  shadow: 4, clouds: 1, sky: [1536, 384, 16, 256], drops: 5000, refl: 1, scale: 0.72, dpr: 1,    maxPx: 900000 },
-  med:  { name: 'med',  hres: 512, span: 560, terrain: 210, textent: 552, water: 248, shore: 384, breaker: [96, 10], grass: 4800, weed: 780, palms: 100, broad: 80,  forest: 950,  rocks: 70, vines: 260, moss: 420, stacks: 9,  birds: 8,  fish: 1,   reef: 40, seagrass: 1450, shadow: 6, clouds: 2, sky: [2048, 512, 16, 384], drops: 9000, refl: 1, scale: 0.9,  dpr: 1.25, maxPx: 1900000 },
-  high: { name: 'high', hres: 640, span: 560, terrain: 300, textent: 556, water: 288, shore: 448, breaker: [128, 12], grass: 9200, weed: 1400, palms: 160, broad: 130, forest: 1700, rocks: 100, vines: 480, moss: 700, stacks: 12, birds: 12, fish: 1.5, reef: 56, seagrass: 2400, shadow: 10, clouds: 3, sky: [2560, 640, 32, 512], drops: 14000, refl: 1, scale: 1,   dpr: 1.5,  maxPx: 3400000 }
+  low:  { name: 'low',  hres: 384, span: 560, terrain: 240, textent: 548, water: 200, shore: 320, breaker: [64, 8],  grass: 2200, weed: 220, palms: 48,  broad: 36,  forest: 380,  rocks: 40, vines: 90,  moss: 140, stacks: 6,  birds: 5,  fish: 0.6, reef: 26, seagrass: 620,  shadow: 4, clouds: 1, sky: [1536, 384, 16, 256], drops: 5000, refl: 1, scale: 0.72, dpr: 1,    maxPx: 900000 },
+  med:  { name: 'med',  hres: 512, span: 560, terrain: 210, textent: 552, water: 248, shore: 384, breaker: [96, 10], grass: 6200, weed: 780, palms: 100, broad: 80,  forest: 950,  rocks: 70, vines: 260, moss: 420, stacks: 9,  birds: 8,  fish: 1,   reef: 40, seagrass: 1450, shadow: 6, clouds: 2, sky: [2048, 512, 16, 384], drops: 9000, refl: 1, scale: 0.9,  dpr: 1.25, maxPx: 1900000 },
+  high: { name: 'high', hres: 640, span: 560, terrain: 300, textent: 556, water: 288, shore: 448, breaker: [128, 12], grass: 9999, weed: 1400, palms: 160, broad: 130, forest: 1700, rocks: 100, vines: 480, moss: 700, stacks: 12, birds: 12, fish: 1.5, reef: 56, seagrass: 2400, shadow: 10, clouds: 3, sky: [2560, 640, 32, 512], drops: 14000, refl: 1, scale: 1,   dpr: 1.5,  maxPx: 3400000 }
 };
 
 const WAVES = [
@@ -316,7 +316,7 @@ function addLeaflet(m, ox, oy, oz, dirx, diry, dirz, len, wid, col, sway, twist,
       // The blade's own direction here: it starts along dir and bends down.
       const bend = t * t * (0.55 + Math.abs(tw) * 0.5), ax = dirx, ay = diry - bend, az = dirz, al = Math.hypot(ax, ay, az) || 1;
       const ux = -ay * dirx / al, uy = Math.hypot(ax, az) / al + 0.2, uz = -ay * dirz / al, ul = Math.hypot(ux, uy, uz) || 1;
-      const c = t > 0.8 ? tipC : col, sw = sway * (0.18 + t * t * 1.2), fold = w * 0.3;
+      const c = t > 0.8 ? tipC : col, sw = Math.max(sway||0,0.06)*(0.18+t*t*1.2), fold = w * 0.3;
       const row = m.v(px, py, pz, ux / ul, uy / ul, uz / ul, c[0] * 1.1, c[1] * 1.1, c[2] * 1.1, sw, LEAF, 0, t);
       for (const side of [1, -1]) {
         m.v(px + sx * (w + tw * t * 0.3 * wid) * side, py + fold, pz + sz * (w + tw * t * 0.3 * wid) * side,
@@ -342,7 +342,7 @@ function addLeaflet(m, ox, oy, oz, dirx, diry, dirz, len, wid, col, sway, twist,
     const z = oz + dirz * len * t + sz * (w * side + twistOff) + dirz * fold * 0.15;
     const c = t > 0.68 ? tipC : col;
     const nx = dirx * 0.15 + sx * side * 0.35, nz = dirz * 0.15 + sz * side * 0.35;
-    return m.v(x, y, z, nx, 0.85 + 0.1 * (1 - Math.abs(side)), nz, c[0], c[1], c[2], sway * (0.18 + t * t * 1.2), LEAF, side, t);
+    return m.v(x, y, z, nx, 0.85 + 0.1 * (1 - Math.abs(side)), nz, c[0], c[1], c[2], Math.max(sway||0,0.06)*(0.18+t*t*1.2), LEAF, side, t);
   };
   const bL = vert(0.0, 1), bR = vert(0.0, -1);
   const mL = vert(0.38, 1), mR = vert(0.38, -1);
@@ -585,7 +585,7 @@ function makeFallenFrond(seed) {
     const col = [brown[0] * (0.85 + rnd() * 0.3), brown[1] * (0.9 + rnd() * 0.25), brown[2]];
     addLeaflet(m, A.p[0], A.p[1] + 0.01, A.p[2],
       A.T[0] * 0.2 + A.S[0] * side, -0.15 - rnd() * 0.2, A.T[2] * 0.2 + A.S[2] * side,
-      len, 0.018 + rnd() * 0.012, col, 0, (rnd() - 0.5) * 0.6);
+      len, 0.018 + rnd() * 0.012, col, 0.1, (rnd() - 0.5) * 0.6);
   }
   return m;
 }
@@ -812,7 +812,7 @@ function makeMossClump(seed) {
       const a = ang + (k - 1) * 0.4 + rnd() * 0.3;
       addLeaflet(m, ox, 0.002 + rnd() * 0.015, oz,
         Math.cos(a) * 0.35, 0.9 + rnd() * 0.45, Math.sin(a) * 0.35,
-        0.07 + rnd() * 0.09, 0.016 + rnd() * 0.016, col, 0.15 + rnd() * 0.2, (rnd() - 0.5) * 0.5);
+        0.05 + rnd() * 0.12, 0.01 + rnd() * 0.022, col, 0.22 + rnd() * 0.28, (rnd() - 0.5) * 0.5);
     }
   }
   return m;
@@ -1152,7 +1152,7 @@ function makeTree(seed, lod) {
           sa[2] * ca + sb[2] * sn + out[2] * 0.35
         ]);
         const face = unit([out[0] * 0.65, out[1] * 0.5 + 0.8, out[2] * 0.65]);
-        const len = (0.028 + 0.012 * r2l) * big;
+        const len = (0.028 + 0.018 * r2l) * big;
         const young = r3l > 0.88 ? 1 : 0;
         const col = [
           tone[0] * lightK * (0.86 + 0.4 * r2l) * (1 + 0.85 * young),
@@ -1161,7 +1161,7 @@ function makeTree(seed, lod) {
         ];
         leafAt(
           [o[0] + d[0] * 0.004, o[1] + d[1] * 0.004, o[2] + d[2] * 0.004],
-          d, face, out, len, len * (0.32 + 0.08 * r0l), col, sway0 + upK * 0.026, false, (r3l - 0.5) * 0.35);
+          d, face, out, len, len * (0.28 + 0.1 * r0l), col, sway0 + upK * 0.03, false, (r3l - 0.5) * 0.4);
       }
     }
     // Leaves that actually cut the sky: longer, dripping, on the shoulder of each pad.
@@ -1263,15 +1263,15 @@ function grassGeom() {
   const pos = [], uv = [], idx = [];
   // A tuft: nine narrow blades of unequal height standing round a small foot, each of two
   // lengths so that it curves over as it rises and bends, not tilts, in the wind.
-  for (let a = 0; a < 9; a++) {
+  for (let a = 0; a < 11; a++) {
     const ang = a * 2.399 + (a * 0.17) % 1.1;
     const c = Math.cos(ang), s = Math.sin(ang);
     const lean = 0.1 + (a % 5) * 0.07 + (a === 2 ? 0.14 : 0);
-    const h = 0.42 + (a % 4) * 0.16 + ((a * 3) % 5) * 0.06;
-    const w0 = 0.028 + (a % 3) * 0.012;
+    const h = 0.35 + (a % 5) * 0.12 + ((a * 3) % 5) * 0.06;
+    const w0 = 0.022 + (a % 4) * 0.01;
     const foot = 0.03 + (a % 4) * 0.035;
     const base = pos.length / 3;
-    for (const [t, wk] of [[0, 1], [0.5, 0.72], [1, 0.12]]) {
+    for (const [t, wk] of [[0, 1], [0.5, 0.72], [1, 0.08 + (a % 3) * 0.04]]) {
       const off = foot + lean * h * t * t;
       for (const side of [-1, 1]) {
         const px = side * w0 * wk;
@@ -1284,7 +1284,7 @@ function grassGeom() {
   // Flat contact disk at the foot (uv.y < 0): depth-only in shadowGrass so each real tuft
   // stamps sand; fsGrass discards it so the colour pass stays blade-only.
   {
-    const R = 0.22, n = 8, cy = 0.004;
+    const R = 0.26, n = 8, cy = 0.004;
     const center = pos.length / 3;
     pos.push(0, cy, 0); uv.push(0.5, -1);
     for (let i = 0; i < n; i++) {
@@ -1442,9 +1442,7 @@ Scatter.prototype.collect = function (out, at, vp, ex, ey, ez, reach, coarser, i
           const dy = y - ey;
           const dist = Math.hypot(distXZ, dy);
           if (dist - r < reachI) {
-            // Shadow maps (no view, coarser): keep flowers and low shrubs — their r is often
-            // under a metre after scale, and skipping them left blossom clumps unshadowed.
-            let ok = vp || !coarser || r > 0.55 || dist < reach * 0.55;
+            let ok = vp || !coarser || r > 0.22 || dist < reach * 0.72;
             if (vp) {
               const hr = Math.max(r, sc * 0.55);
               const cy = y + hr * 0.55;
@@ -3619,10 +3617,10 @@ async function main() {
     // Layered reclaim: moss pillows, root snarls, climbing + hanging vines on rocks/trees/skiff.
     {
       const og = seeded(772351);
-      const climbIds = [3, 8, 14, 21, 29].map((sd) => scatter.proto([makeClimbingVine(sd)], 2.2, [55]));
-      const hangIds = [4, 11, 18, 26].map((sd) => scatter.proto([makeHangingVine(sd)], 2.4, [60]));
-      const mossIds = protoSet([2, 6, 10, 15, 20, 25], makeMossClump, 0.85);
-      const rootIds = protoSet([5, 9, 16, 22], makeRootSnarl, 1.1);
+      const climbIds = [3, 8, 14, 21, 29].map((sd) => scatter.proto([makeClimbingVine(sd)], 2.4, [55]));
+      const hangIds = [4, 11, 18, 26].map((sd) => scatter.proto([makeHangingVine(sd)], 2.6, [60]));
+      const mossIds = protoSet([2, 6, 10, 15, 20, 25], makeMossClump, 1.15);
+      const rootIds = protoSet([5, 9, 16, 22], makeRootSnarl, 1.2);
       let vines = 0, mossN = 0, roots = 0;
       const vineBudget = q.vines | 0;
       const mossBudget = q.moss | 0;
@@ -3907,9 +3905,9 @@ async function main() {
       const gr = seeded(40507), sown = grassList.length;
       for (let i = 0; i < sown; i += 4) {
         const dens = grassDens(grassList[i], grassList[i + 1], fieldSample(world, grassList[i], grassList[i + 1]), fieldSlope(world, grassList[i], grassList[i + 1]));
-        grassList[i + 3] *= 0.55 + dens * 0.35 + gr() * 0.25;
+        grassList[i + 3] *= 0.55 + dens * 0.4 + gr() * 0.28;
         for (let k = 0; k < 2; k++) {
-          const a = gr() * 6.28, d = 0.15 + gr() * (0.6 + dens * 1.1), u = gr();
+          const a = gr() * 6.28, d = 0.15 + gr() * (0.65 + dens * 1.2), u = gr();
           const x = grassList[i] + Math.cos(a) * d, z = grassList[i + 1] + Math.sin(a) * d;
           const h = fieldSample(world, x, z), sl = fieldSlope(world, x, z);
           const d2 = grassDens(x, z, h, sl);

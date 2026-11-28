@@ -664,9 +664,9 @@ fn shade(world: vec3<f32>, nrm: vec3<f32>, albedo: vec3<f32>, leaf: f32, gloss: 
   let wet = max(F.wx.y * step(0.05, world.y) * (1.0 - underK()), sat(gloss) * (1.0 - underK()) * 0.85);
   let leafK = sat(leaf);
   // Leaves matte (rough↑ F0↓); wet sand/rock opens toward dielectric mirror.
-  let rough = clamp(mix(0.82, 0.38, sat(gloss)) * mix(1.0, 1.52, leafK) * mix(1.0, mix(0.52, 0.9, leafK), wet), 0.1, 0.97);
-  let F0 = mix(mix(vec3<f32>(0.04), vec3<f32>(0.085), sat(gloss)), vec3<f32>(0.02), leafK);
-  let wrap = mix(0.2, 0.55, leafK);
+  let rough = clamp(mix(0.82, 0.38, sat(gloss)) * mix(1.0, 1.68, leafK) * mix(1.0, mix(0.52, 0.94, leafK), wet), 0.12, 0.98);
+  let F0 = mix(mix(vec3<f32>(0.04), vec3<f32>(0.085), sat(gloss)), vec3<f32>(0.016), leafK);
+  let wrap = mix(0.2, 0.58, leafK);
   let sunDiff = sat((nl + wrap) / (1.0 + wrap));
   // Dual-bounce GI: warm sand bounce onto trunks/faces + sky-facing fill.
   let gndBounce = vec3<f32>(0.28, 0.22, 0.14) * F.day.rgb * max(-n.y, 0.0) * 0.42
@@ -676,7 +676,7 @@ fn shade(world: vec3<f32>, nrm: vec3<f32>, albedo: vec3<f32>, leaf: f32, gloss: 
     + skyIrr(n) * skyVis * 1.08
     + gndBounce * skyVis
     + boltOnSurf(world, n, 1.05) * mix(0.62, 1.0, skyVis)
-    + F.sunCol * vec3<f32>(0.28, 0.44, 0.12) * (0.14 * roof * max(L.y, 0.0) * cs)) * contactAO;
+    + F.sunCol * vec3<f32>(0.28, 0.44, 0.12) * (0.14 * roof * max(L.y, 0.0) * cs)) * contactAO * mix(1.0, mix(0.55, 0.94, sunDiff), leafK);
   // A crown gap (fsShadowMesh) prints on the floor. Only under the roof, only near
   // the ground, and only where the shadow map is actually open: open sand is unchanged.
   let onFloor = 1.0 - smoothstep(0.35, 2.6, world.y - fld.x);
@@ -737,16 +737,16 @@ fn shade(world: vec3<f32>, nrm: vec3<f32>, albedo: vec3<f32>, leaf: f32, gloss: 
   // Leaves take a softer highlight than bark or wet sand, so a crown does not read as wax.
   // Under water the highlight follows the refracted sun (Lw), same as diffuse.
   // Specular energy: wet surfaces catch a sharper sun lobe; leaves stay soft.
-  col += F.sunCol * microSpec(n, V, Lw, rough, F0) * sh * mix(2.15, 0.42, leafK);
-  col += skyDim(reflect(-V, n)) * Fs * skyVis * sat(n.y * 1.5 + 0.35) * mix(1.12, 0.24, leafK);
+  col += F.sunCol * microSpec(n, V, Lw, rough, F0) * sh * mix(2.15, 0.22, leafK);
+  col += skyDim(reflect(-V, n)) * Fs * skyVis * sat(n.y * 1.5 + 0.35) * mix(1.12, 0.14, leafK);
   // Transmission scales with leaf thickness proxy: thin tips glow more, thick bases less.
   // Keep grazing edge soft — heavy edge boost read as a blurry green halo on silhouettes.
-  let edge = pow(1.0 - ndv, 2.4);
-  let thin = mix(0.5, 1.25, clamp(leaf * 0.55, 0.0, 1.0));
+  let edge = pow(1.0 - ndv, 2.8);
+  let thin = mix(0.55, 1.4, clamp(leaf * 0.55, 0.0, 1.0));
   // Chlorophyll transmission: thin blades pass yellow-green, thick ones stay dark.
   // The shadowed floor is what you see looking up into a crown with the sun behind it.
-  let trans = max(-nl, 0.0) * leaf * (0.55 + 0.45 * edge) * thin;
-  col += alb * vec3<f32>(0.68, 1.34, 0.26) * F.sunCol * trans * mix(0.24, 0.88, sh);
+  let trans = max(-nl, 0.0) * leaf * (0.62 + 0.38 * edge) * thin;
+  col += alb * vec3<f32>(0.72, 1.18, 0.32) * F.sunCol * trans * mix(0.32, 0.92, sh);
   if (world.y > -0.15 && world.y < 1.1 && leaf < 0.5) {
     let shoreWet = 1.0 - sat(world.y / 0.7);
     col += F.sunCol * microSpec(n, V, Lw, 0.22, vec3<f32>(0.05)) * sh * shoreWet * 0.28;
@@ -1050,14 +1050,13 @@ struct GeoV {
     let flowerDisk = plantContactDisks(in.world.xz * 0.72 + vec2<f32>(3.1, 7.4), 0.62) * max(flowerBed, shrub * 0.9);
     let fernDisk = plantContactDisks(in.world.xz * 0.9 + vec2<f32>(1.7, 4.2), 0.95) * fernFloor;
     let plantAO = sat(
-      grassHere * 0.5 + grassDisk * 0.95 + grassDisk2 * 0.55
-      + shrub * 0.45 + flowerBed * 0.48 + flowerDisk * 0.85
-      + fernFloor * 0.4 + fernDisk * 0.65
-      + woodFloor * 0.3 + mossAO * 0.4 + vineAO * 0.22
+      grassHere * 0.58 + grassDisk * 1.05 + grassDisk2 * 0.65
+      + shrub * 0.52 + flowerBed * 0.55 + flowerDisk * 0.95
+      + fernFloor * 0.48 + fernDisk * 0.75
+      + woodFloor * 0.38 + mossAO * 0.5 + vineAO * 0.3
     ) * (0.78 + 0.22 * n2(in.world.xz * 1.7));
     // Stronger near the eye so contact reads; far meadows keep a soft fill only.
-    let nearPlant = mix(0.62, 1.0, sat(1.55 - foot * 7.0));
-    alb *= 1.0 - plantAO * (0.62 * nearPlant + 0.22);
+    alb *= 1.0 - plantAO * (0.7 * mix(0.62, 1.0, sat(1.55 - foot * 7.0)) + 0.26);
   }
   // Rain wets the ground everywhere, and it stays dark after the shower until it dries.
   let rainWet = F.wx.y * step(0.0, in.world.y) * (0.75 + 0.25 * n2(in.world.xz * 0.6));
@@ -1212,14 +1211,14 @@ fn meshPlaceLean(in: MeshIn) -> vec3<f32> {
   let k = i32(in.n.w + 0.5);
   var along = L.x;
   var across = L.y;
-  if (k == 1) { along *= 0.32; across *= 0.32; }
+  if (k == 1) { along *= 0.38; across *= 0.38; }
   let sw = in.c.w * select(0.55, 1.0, k == 2 || k == 3);
   var out = w + plantShift(vec2<f32>(along, across), sw);
   // Same tipSway as the lit pass (damped) — keeps frond shadows attached while crowns move.
   if (k == 2 || k == 3 || (k == 0 && in.c.w > 0.05)) {
     let tipK = select(sat(in.uv.y) * sat(in.uv.y), 0.65, k != 2);
     let h = min(max(out.y - in.i0.y, 0.0), 4.5) * (0.35 + 0.65 * sat(in.c.w * 6.0));
-    let tw = tipSway(in.i0.xz + vec2<f32>(L.w * 3.1, L.w * 1.7), h) * 0.72 * tipK;
+    let tw = tipSway(in.i0.xz + vec2<f32>(L.w * 3.1, L.w * 1.7), h) * 0.78 * tipK;
     out.x += tw.x; out.z += tw.y;
     out.y -= (abs(tw.x) + abs(tw.y)) * 0.1;
   }
@@ -1254,19 +1253,19 @@ fn meshPlace(in: MeshIn) -> vec3<f32> {
     // the plant, gently enough (a radian in 40 cm) that one blade is not stretched by it.
     // Without that every leaf of a plant fluttered in step.
     let tip = sat(in.uv.y);
-    let ph = F.time * (1.55 + 0.45 * v) + id * 19.0 + in.i2.w * 11.0 + in.uv.y * 2.4 + abs(in.uv.x) * 0.15
+    let ph = F.time * (1.65 + 0.5 * v) + id * 19.0 + in.i2.w * 11.0 + in.uv.y * 2.4 + abs(in.uv.x) * 0.15
       + dot(off, vec2<f32>(2.1, 1.6));
     // Tip flutter only. The crown's lean already moved this vertex with its bough;
     // a larger term lifted whole leaves off the twigs they belong to.
-    let fl = (sin(ph) + 0.32 * sin(ph * 2.15 + 1.1))
-      * (0.002 + 0.0036 * v) * tip * tip * nearW * select(1.0, 0.12, in.uv.y < -0.5);
+    let fl = (sin(ph) + 0.35 * sin(ph * 2.15 + 1.1))
+      * (0.0024 + 0.004 * v) * tip * tip * nearW * select(1.0, 0.12, in.uv.y < -0.5);
     along += fl;
-    across += fl * 0.45 * cos(ph * 0.68 + 0.5);
+    across += fl * 0.48 * cos(ph * 0.68 + 0.5);
   } else if (k == 3 && nearW > 0.02) {
-    along += sin(F.time * (1.2 + 0.35 * id) + id * 7.0) * 0.004 * v * nearW;
-    across += sin(F.time * (0.75 + 0.3 * id) + id * 5.0) * 0.0025 * v * nearW;
+    along += sin(F.time * (1.3 + 0.38 * id) + id * 7.0) * 0.005 * v * nearW;
+    across += sin(F.time * (0.8 + 0.32 * id) + id * 5.0) * 0.003 * v * nearW;
   } else if (k == 1) {
-    along *= 0.32; across *= 0.32;
+    along *= 0.38; across *= 0.38;
   }
   var out = w + plantShift(vec2<f32>(along, across), in.c.w);
   // Secondary tip motion: shared plant-space phase, capped height, tip-weighted for leaflets.
@@ -1274,7 +1273,7 @@ fn meshPlace(in: MeshIn) -> vec3<f32> {
     let tipK = select(sat(in.uv.y) * sat(in.uv.y), 0.65, k != 2);
     let h = min(max(out.y - in.i0.y, 0.0), 4.5) * (0.35 + 0.65 * sat(in.c.w * 6.0));
     let tw = tipSway(in.i0.xz + vec2<f32>(id * 3.1, id * 1.7), h)
-      * mix(0.28, 0.55, sat(v / 7.0)) * tipK * nearW;
+      * mix(0.3, 0.58, sat(v / 7.0)) * tipK * nearW;
     out.x += tw.x; out.z += tw.y;
     out.y -= (abs(tw.x) + abs(tw.y)) * 0.1;
   }
@@ -1388,9 +1387,9 @@ fn crownBlocks(rest: vec3<f32>, seed: f32) -> bool {
   } else {
     // Widen blades ~2.4× in the shadow caster only (kept skinny in the colour pass).
     // Extra fattening at the foot so each land tuft leaves a soft contact disk on sand.
-    var fat = select(2.4, 1.6, weed > 0.5);
+    var fat = select(2.7, 1.7, weed > 0.5);
     if (weed < 0.5) {
-      fat *= mix(1.9, 1.0, sat(uv.y * 1.65));
+      fat *= mix(2.1, 1.0, sat(uv.y * 1.55));
     }
     var lp = vec3<f32>(p.x * sc * fat, p.y * sc, p.z * sc * fat);
     let x = lp.x * c - lp.z * s;
@@ -1539,10 +1538,10 @@ struct MeshOut {
       alb = mix(alb, vec3<f32>(dot(alb, vec3<f32>(0.28, 0.58, 0.12))), 0.35) * 1.32;
     }
     let rib = smoothstep(0.26, 0.0, abs(in.uv.x));
-    alb = mix(alb, alb * 1.24 + vec3<f32>(0.014, 0.02, 0.0), rib * 0.5);
+    alb = mix(alb, alb * 1.18 + vec3<f32>(0.01, 0.016, 0.0), rib * 0.42);
     // Desaturate mature faces slightly; keep young tips warmer.
-    alb = mix(alb, vec3<f32>(dot(alb, vec3<f32>(0.3, 0.55, 0.15))), 0.26 + 0.12 * (1.0 - in.uv.y));
-    let grit = 0.8 + 0.15 * sin(in.uv.x * 11.0 + in.uv.y * 4.0) + 0.07 * sin(in.uv.y * 29.0);
+    alb = mix(alb, vec3<f32>(dot(alb, vec3<f32>(0.3, 0.55, 0.15))), 0.3 + 0.14 * (1.0 - in.uv.y));
+    let grit = 0.76 + 0.18 * sin(in.uv.x * 11.0 + in.uv.y * 4.0) + 0.09 * sin(in.uv.y * 29.0);
     alb *= grit;
     // Vein micro-normals: midrib V-fold + fine lateral ridges.
     let side = sign(in.uv.x + 1e-4);
@@ -1553,8 +1552,8 @@ struct MeshOut {
     let tip = sat(in.uv.y);
     let blotch = 0.72 + 0.55 * n2(in.rest.xz * 3.1 + in.uv * 2.4);
     let thick = mix(1.28, 0.42, tip) * mix(1.18, 0.78, rib) * blotch;
-    leaf = select(1.7, 0.42, upper) * (0.7 + 0.45 * tip) / max(thick, 0.35);
-    gloss = select(0.002, 0.005 + 0.01 * rib, upper) * (1.0 + 1.0 * F.wx.y) * thick;
+    leaf = select(1.9, 0.38, upper) * (0.65 + 0.55 * tip) / max(thick, 0.28);
+    gloss = select(0.001, 0.0025 + 0.004 * rib, upper) * (1.0 + 0.7 * F.wx.y) * thick;
     if (in.world.y < -0.1) { gloss *= 0.1; leaf *= 0.4; }
   } else {
     if (dot(n, Vv) < 0.0) { n = -n; }
@@ -1666,9 +1665,9 @@ struct MeshOut {
     if (anC.x > anC.y && anC.x > anC.z) { pqC = in.rest.zy; } else if (anC.z > anC.y) { pqC = in.rest.xy; }
     let cells = leafCells(pqC * 0.9 + 11.0);
     // cells.x near 0 at leaf centres (thicker), higher toward gaps (thinner).
-    let thinEdge = smoothstep(0.32, 0.55, cells.x);
-    crownLeaf = mix(0.38, 0.95, thinEdge) * (0.75 + 0.35 * cells.w);
-    crownGloss = 0.004 * (1.0 + 0.9 * F.wx.y) * mix(1.15, 0.55, thinEdge);
+    let thinEdge = smoothstep(0.28, 0.58, cells.x);
+    crownLeaf = mix(0.32, 1.05, thinEdge) * (0.7 + 0.4 * cells.w);
+    crownGloss = 0.002 * (1.0 + 0.7 * F.wx.y) * mix(1.05, 0.45, thinEdge);
   }
   var col = shade(in.world, n, alb, select(leaf, crownLeaf, kind == 3), select(gloss, crownGloss, kind == 3));
   if (kind == 3) {
@@ -1802,10 +1801,9 @@ struct GrassV {
   col *= mix(0.34, 1.0, smoothstep(0.0, 0.48, in.uv.y));
   // Extra contact AO for land grass only (weed stays lit by the water column).
   if (in.kind < 0.5) {
-    let hAbove = max(in.world.y - ground, 0.0);
-    col *= mix(0.5, 1.0, smoothstep(0.0, 0.62, hAbove));
+    col *= mix(0.38, 1.0, smoothstep(0.0, 0.72, max(in.world.y - ground, 0.0)));
   }
-  return vec4<f32>(shade(in.world, in.nrm, col, 1.05, 0.0), 1.0);
+  return vec4<f32>(shade(in.world, in.nrm, col, 1.15, 0.0), 1.0);
 }
 
 ${FISH_WGSL}
