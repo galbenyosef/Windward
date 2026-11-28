@@ -2586,22 +2586,30 @@ function bindSpaces() {
     document.body.classList.toggle('spaces-open');
   });
 }
-// T / Hour and R / Weather open pickers. Shift+T / Shift+R still step for capture workflows.
-function stepHour(back) { releaseSpace(); envNextStop(back); if (!qstr.has('shot')) env.run = true; showCaption(envLabel()); paintPickMenus(); }
+// T / Hour and R / Weather open pickers. Shift+T / Shift+R still step for capture.
+function stepHour(back) {
+  releaseSpace();
+  envNextStop(back);
+  envSnapHour(env.goal != null ? env.goal : env.hour);
+  showCaption(envLabel());
+  paintPickMenus();
+}
 function stepWeather(back) {
   releaseSpace();
   const names = Object.keys(WEATHER), i = names.indexOf(env.wx) + (back ? -1 : 1);
   env.auto = i < 0 || i >= names.length;
-  envSet(names[(i + names.length) % names.length], false);
-  env.hold = env.auto ? 240 : 1e9;
+  if (env.auto) {
+    env.hold = 240;
+  } else {
+    envSet(names[(i + names.length) % names.length], true);
+    env.hold = 1e9;
+  }
   showCaption(envLabel());
   paintPickMenus();
 }
 function pickHour(stopH) {
   releaseSpace();
-  env.goal = stopH;
-  env.astroDay = 0;
-  if (!qstr.has('shot')) env.run = true;
+  envSnapHour(stopH);
   // Leave the Hour menu open next to the chrome so another stop can be chosen.
   document.body.classList.remove('weather-open', 'places-open', 'spaces-open');
   document.body.classList.add('hour-open');
@@ -4787,6 +4795,8 @@ async function main() {
         // underK() in fsCloudVol — never flip cloudOwn / sky.reset() on dive (that flashed).
         cloudOwn = true;
         cloudOwnBake = true;
+        // Hour / weather snaps mark the sky dirty so weather map + volume match at once.
+        if (env.skyDirty) { env.skyDirty = false; sky.reset(); skyPace = Math.max(skyPace, 8); }
         // Float 265 is the tail after grassFade. Float 87 stays the sea-disk exponent.
         uf[265] = 1;
         sky.plan(uf, skyPace);

@@ -41,6 +41,7 @@ const env = {
   day: [1, 1, 1], airMass: 1, low: 0,
   // A cinematic space, while one is held: the hour and weather row it eases toward.
   spacePick: -1, pin: null, _cine: null,
+  skyDirty: false,
   // The sky. Heights in km. Each layer of air has carried its clouds its own distance.
   sky: { cum: 0.16, conv: 0.25, base: 1, top: 3, cirrus: 0.35, deck: 0, deckBase: 1.5, deckThick: 0.45, depth: 1.2, lean: [0, 0], evo: 0, rise: 0, high: [0, 0], deckOff: [0, 0], tower: [0, 0] }
 };
@@ -155,7 +156,25 @@ function envLight(cover) {
 function envSet(wx, snap) {
   if (!WEATHER[wx]) return;
   env.wx = wx; env.hold = 150 + Math.random() * 240;
-  if (snap) { env.v = WEATHER[wx].slice(1); env.wet = wx === 'after' ? 0.85 : env.v[1] > 0 ? 1 : 0; }
+  if (snap) {
+    env.v = WEATHER[wx].slice(1);
+    env.wet = wx === 'after' ? 0.85 : env.v[1] > 0 ? 1 : 0;
+    envApplySnap(0);
+  }
+}
+function envSnapHour(h) {
+  env.hour = ((h % 24) + 24) % 24;
+  env.goal = null; env.run = false; env.astroDay = 0;
+  envApplySnap(0);
+}
+// Sky + light now; skyDirty rebakes the panorama next frame.
+function envApplySnap(placeCover) {
+  const pc = placeCover || 0, v = env.v;
+  env.cover = Math.max(pc, v[0]);
+  env.speed = v[4]; env.gust = v[5];
+  env.sun = envSunAt(env.hour);
+  envSky(0, pc); envLight(env.cover);
+  env.expoSmooth = env.expo; env.skyDirty = true;
 }
 // A cinematic space is one hour and one weather row, eased in over a few seconds and then
 // held. The island is not rebuilt. Letting the hour or the weather go releases the hold,
@@ -201,6 +220,7 @@ function envCineSnap(spec) {
   env.spacePick = spec.id;
   if (spec.astroDay != null) env.astroDay = spec.astroDay;
   env.spaceId = spec.spaceId || 0;
+  envApplySnap(0);
 }
 function envCineRelease() {
   env._cine = null;
@@ -352,12 +372,13 @@ function envSky(dt, placeCover) {
   // The sun's heat is what lifts fair-weather cumulus: it thins and flattens toward evening,
   // and what is left by night is the shallow cloud the warm sea keeps going.
   const heat = smooth01(0.02, 0.42, env.sun ? env.sun[1] : 0.5);
-  k.cum = v[6] * (0.62 + 0.38 * heat); k.conv = v[8]; k.cirrus = v[9];
-  k.deck = Math.max(v[7], 0.9 * smooth01(0.35, 0.85, placeCover));
-  k.base = 1.15 - 0.7 * env.humid;
-  k.depth = (0.85 + 1.25 * k.conv) * (0.72 + 0.28 * heat);
-  k.deckBase = k.base + 0.7 * (1 - 0.45 * v[1]);
-  k.deckThick = 0.4 + 0.85 * v[1];
+  const cum = v[6], deck = v[7];
+  k.cum = cum * (0.62 + 0.38 * heat); k.conv = v[8]; k.cirrus = v[9];
+  k.deck = Math.max(deck, 0.9 * smooth01(0.35, 0.85, placeCover));
+  k.base = 1.15 - 0.7 * env.humid - 0.18 * v[1] + 0.12 * (1 - deck) * (1 - cum);
+  k.depth = (0.85 + 1.25 * k.conv) * (0.72 + 0.28 * heat) * (0.78 + 0.22 * Math.max(cum, k.conv));
+  k.deckBase = k.base + 0.55 + 0.35 * (1 - deck) - 0.35 * v[1];
+  k.deckThick = 0.28 + 0.55 * deck + 0.85 * v[1];
   // The floor leaves room for a mid layer on a fair day. Unstable air still
   // pushes the towers well above it; a thunderstorm is the tall case.
   k.top = k.base + Math.max(k.depth * 1.7, smooth01(0.22, 0.32, k.conv) * (4.2 + 9.5 * k.conv), k.deckBase - k.base + k.deckThick, 3.4) + 0.12;
