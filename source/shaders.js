@@ -320,33 +320,31 @@ fn shoulder(x: vec3<f32>) -> vec3<f32> {
   return s / (1.0 + max(s - 0.94, vec3<f32>(0.0)) * 0.55);
 }
 fn tonemap(c: vec3<f32>) -> vec3<f32> {
-  // Photographic response: soft shoulder, gentle midtone S-curve, restrained desat —
-  // documentary punch without crushed blacks or clipped highlights.
+  // Filmic: soft shoulder + midtone punch + hue hold at low sun (nature-doc, not game HDR).
   let x = max(c, vec3<f32>(0.0)) * F.exposure;
   var soft = shoulder(x);
-  // Each channel bent by itself bleaches a bright orange to pale yellow: red is held at the
-  // top while green and blue catch up. The light of a low sun is the one bright thing in
-  // the day that is strongly coloured, so for it part of the answer is the colour as it
-  // came, bent as a whole by its brightest channel.
   if (F.day.w > 0.0) {
     let m = max(max(x.r, x.g), max(x.b, 1e-5));
-    soft = mix(soft, x * (shoulder(vec3<f32>(m)).x / m), 0.4 * F.day.w);
+    soft = mix(soft, x * (shoulder(vec3<f32>(m)).x / m), 0.48 * F.day.w);
   }
   let luma = dot(soft, vec3<f32>(0.2126, 0.7152, 0.0722));
-  // Mild S-curve around mid greys (nature-doc contrast) — shadows stay open.
-  let lift = soft + (soft - vec3<f32>(luma)) * 0.06;
-  let contrast = mix(lift, soft * soft * (3.0 - 2.0 * soft), 0.12);
-  let mid = smoothstep(0.05, 0.2, luma) * (1.0 - smoothstep(0.55, 0.92, luma));
-  let photo = mix(contrast, vec3<f32>(dot(contrast, vec3<f32>(0.2126, 0.7152, 0.0722))), mid * 0.14);
+  // Split-tone: warm lift in shadows, cool highlight roll — documentary print, not bleach.
+  let shadow = soft + vec3<f32>(0.018, 0.01, -0.006) * (1.0 - smoothstep(0.0, 0.22, luma));
+  let hi = shadow - vec3<f32>(0.01, 0.004, -0.012) * smoothstep(0.55, 0.95, luma);
+  let lift = hi + (hi - vec3<f32>(luma)) * 0.09;
+  let contrast = mix(lift, lift * lift * (3.0 - 2.0 * lift), 0.18);
+  let mid = smoothstep(0.04, 0.18, luma) * (1.0 - smoothstep(0.52, 0.9, luma));
+  let photo = mix(contrast, vec3<f32>(dot(contrast, vec3<f32>(0.2126, 0.7152, 0.0722))), mid * 0.11);
   return pow(clamp(photo, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(0.4545));
 }
 
 ${skyWGSL()}
 // Water optical constants — Abyssal Garden Beer's law family (SIG/KD/WCOL), tuned
 // for Windward's tropical shelf: turquoise shallows, cyan mid, deeper blue far.
-const W_SIG = vec3<f32>(0.048, 0.024, 0.020);
-const W_KD = vec3<f32>(0.068, 0.0235, 0.0155);
-const W_COL = vec3<f32>(0.15, 0.56, 0.84);
+// Tropical shelf Beer: red dies first → turquoise shallows, cyan mid, ink-blue deep.
+const W_SIG = vec3<f32>(0.052, 0.023, 0.018);
+const W_KD = vec3<f32>(0.078, 0.022, 0.014);
+const W_COL = vec3<f32>(0.12, 0.58, 0.86);
 // In-scattered water light along a ray (AG fogIn: Beer's integral + soft forward phase).
 fn waterFogIn(ro: vec3<f32>, rd: vec3<f32>, dist: f32) -> vec3<f32> {
   let a = W_SIG - W_KD * rd.y;
@@ -408,7 +406,8 @@ fn airMix(col: vec3<f32>, dir: vec3<f32>, dist: f32) -> vec3<f32> {
   return col * keep + hazeColor(dir) * (1.0 - keep);
 }
 // Soft underwater weight — immersion is continuous; avoid hard 0.5 snaps at the waterline.
-fn underK() -> f32 { return smoothstep(0.12, 0.72, F.under); }
+// Wide ease so above↔under optics cross without a graphical pop.
+fn underK() -> f32 { return smoothstep(0.04, 0.88, F.under); }
 fn applyFog(col: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
   let d = world - F.camPos;
   let dist = length(d);
@@ -657,29 +656,27 @@ fn shade(world: vec3<f32>, nrm: vec3<f32>, albedo: vec3<f32>, leaf: f32, gloss: 
   let forest = smoothstep(1.8, 4.6, fld.x) * smoothstep(-0.65, -0.1, forestNoise(world.xz));
   let roof = forest * (1.0 - smoothstep(3.5, 10.0, world.y - fld.x));
   let skyVis = 1.0 - roof * mix(0.74, 0.5, sat(leaf));
-  // Contact AO: soft darkening near the floor / against the bed — not a second shadow map.
+  // Contact AO near floor/bed; stronger in creases (not a second shadow map).
   let hAbove = max(world.y - fld.x, 0.0);
-  let contactAO = mix(0.72, 1.0, smoothstep(0.0, 1.35, hAbove)) * mix(0.88, 1.0, sat(n.y * 0.55 + 0.45));
+  let crease = sat(1.0 - n.y) * (1.0 - sat(hAbove * 0.85));
+  let contactAO = mix(0.68, 1.0, smoothstep(0.0, 1.2, hAbove))
+    * mix(0.86, 1.0, sat(n.y * 0.55 + 0.45)) * (1.0 - crease * 0.18);
   let wet = max(F.wx.y * step(0.05, world.y) * (1.0 - underK()), sat(gloss) * (1.0 - underK()) * 0.85);
-  // Dry leaves are matte; rain only lifts their gloss a little. Non-leaf wet still goes
-  // shiny. Gloss still opens the surface when asked (wet sand, coral).
   let leafK = sat(leaf);
-  // Leaves stay matte: roughness up, F0 down — rain only lifts gloss a little.
-  // Extra leaf roughness so crowns never read as wet plastic in dry sun.
-  let rough = clamp(mix(0.78, 0.44, sat(gloss)) * mix(1.0, 1.48, leafK) * mix(1.0, mix(0.6, 0.92, leafK), wet), 0.12, 0.97);
-  // Dielectric F0: dry ~4%, wet sand/rock lifts toward ~8%; leaves stay lower.
-  let F0 = mix(mix(vec3<f32>(0.04), vec3<f32>(0.07), sat(gloss) * 0.85), vec3<f32>(0.022), leafK);
-  // Thickness-aware wrap: thin tips (high leaf) catch more transmitted fill.
-  let wrap = mix(0.22, 0.52, leafK);
+  // Leaves matte (rough↑ F0↓); wet sand/rock opens toward dielectric mirror.
+  let rough = clamp(mix(0.82, 0.38, sat(gloss)) * mix(1.0, 1.52, leafK) * mix(1.0, mix(0.52, 0.9, leafK), wet), 0.1, 0.97);
+  let F0 = mix(mix(vec3<f32>(0.04), vec3<f32>(0.085), sat(gloss)), vec3<f32>(0.02), leafK);
+  let wrap = mix(0.2, 0.55, leafK);
   let sunDiff = sat((nl + wrap) / (1.0 + wrap));
-  // Cheap ground bounce into the hemisphere (single bounce from average terrain albedo).
-  let gndBounce = vec3<f32>(0.18, 0.16, 0.12) * F.day.rgb * max(-n.y, 0.0) * 0.22
-    + vec3<f32>(0.22, 0.20, 0.14) * F.day.rgb * sat(n.y) * 0.06 * (1.0 - roof);
+  // Dual-bounce GI: warm sand bounce onto trunks/faces + sky-facing fill.
+  let gndBounce = vec3<f32>(0.28, 0.22, 0.14) * F.day.rgb * max(-n.y, 0.0) * 0.42
+    + vec3<f32>(0.22, 0.2, 0.15) * F.day.rgb * sat(n.y) * 0.12 * (1.0 - roof)
+    + vec3<f32>(0.2, 0.17, 0.11) * F.day.rgb * sat(1.0 - abs(n.y)) * 0.14 * skyVis;
   var light = (F.sunCol * sunDiff * sh
-    + skyIrr(n) * skyVis
+    + skyIrr(n) * skyVis * 1.08
     + gndBounce * skyVis
     + boltOnSurf(world, n, 1.05) * mix(0.62, 1.0, skyVis)
-    + F.sunCol * vec3<f32>(0.3, 0.42, 0.13) * (0.11 * roof * max(L.y, 0.0) * cs)) * contactAO;
+    + F.sunCol * vec3<f32>(0.28, 0.44, 0.12) * (0.14 * roof * max(L.y, 0.0) * cs)) * contactAO;
   // A crown gap (fsShadowMesh) prints on the floor. Only under the roof, only near
   // the ground, and only where the shadow map is actually open: open sand is unchanged.
   let onFloor = 1.0 - smoothstep(0.35, 2.6, world.y - fld.x);
@@ -739,8 +736,9 @@ fn shade(world: vec3<f32>, nrm: vec3<f32>, albedo: vec3<f32>, leaf: f32, gloss: 
   // The sun's highlight, and the sky mirrored in whatever is smooth enough to mirror it.
   // Leaves take a softer highlight than bark or wet sand, so a crown does not read as wax.
   // Under water the highlight follows the refracted sun (Lw), same as diffuse.
-  col += F.sunCol * microSpec(n, V, Lw, rough, F0) * sh * mix(1.85, 0.48, leafK);
-  col += skyDim(reflect(-V, n)) * Fs * skyVis * sat(n.y * 1.4 + 0.4) * mix(1.0, 0.28, leafK);
+  // Specular energy: wet surfaces catch a sharper sun lobe; leaves stay soft.
+  col += F.sunCol * microSpec(n, V, Lw, rough, F0) * sh * mix(2.15, 0.42, leafK);
+  col += skyDim(reflect(-V, n)) * Fs * skyVis * sat(n.y * 1.5 + 0.35) * mix(1.12, 0.24, leafK);
   // Transmission scales with leaf thickness proxy: thin tips glow more, thick bases less.
   // Keep grazing edge soft — heavy edge boost read as a blurry green halo on silhouettes.
   let edge = pow(1.0 - ndv, 2.4);
@@ -835,18 +833,19 @@ fn terrainAlbedo(xz: vec2<f32>, y: f32, n: vec3<f32>) -> vec3<f32> {
   if (y < 0.3) { sandW = max(sandW, 1.0 - rock); }
   let grassW = sat(1.0 - rock - sandW);
   let m = n2(xz * 0.11);
-  // Coral sand: pale, with broad slow changes in tone. The sharp detail is relief, not paint.
-  var sandC = mix(vec3<f32>(0.71, 0.64, 0.51), vec3<f32>(0.60, 0.52, 0.39), n2(xz * 0.23) * 0.6 + n2(xz * 0.9) * 0.25);
+  // Coral sand: pale broad tone + micro grain / shell grit (relief owns sharp detail).
+  var sandC = mix(vec3<f32>(0.74, 0.66, 0.52), vec3<f32>(0.58, 0.5, 0.37), n2(xz * 0.23) * 0.55 + n2(xz * 0.9) * 0.3);
   let wash = sin(dot(xz, vec2<f32>(0.42, 0.07)) + n2(xz * 0.15) * 3.0);
-  sandC *= 0.94 + 0.05 * wash + 0.04 * (n2(xz * 18.0) - 0.5);
-  // Sparse shell grit / darker flecks — irregular, not a noise carpet.
-  sandC = mix(sandC, sandC * vec3<f32>(0.78, 0.74, 0.66), smoothstep(0.78, 0.92, n2(xz * 6.5)) * 0.35);
-  // Sand the last high wash reached is still damp: darker, and it ends at a ragged line.
+  sandC *= 0.93 + 0.055 * wash + 0.045 * (n2(xz * 18.0) - 0.5);
+  sandC = mix(sandC, sandC * vec3<f32>(0.76, 0.72, 0.64), smoothstep(0.76, 0.93, n2(xz * 6.5)) * 0.4);
+  // Fine grain + rare mica flecks for close-up photoreal texture.
+  sandC *= 0.97 + 0.06 * (n2(xz * 42.0) - 0.5);
+  sandC = mix(sandC, sandC + vec3<f32>(0.08, 0.07, 0.05), smoothstep(0.9, 0.98, n2(xz * 28.0)) * 0.35);
   let damp = 1.0 - smoothstep(-0.035, 0.035, y - dampLine(xz));
-  sandC = mix(sandC, sandC * vec3<f32>(0.56, 0.55, 0.52), damp * 0.85);
+  sandC = mix(sandC, sandC * vec3<f32>(0.52, 0.51, 0.49), damp * 0.9);
   let wet = smoothstep(0.2, 0.0, y);
-  sandC = mix(sandC, sandC * vec3<f32>(0.62, 0.66, 0.66), wet * 0.7);
-  if (y < 0.05) { sandC = mix(vec3<f32>(0.70, 0.64, 0.50), sandC, sat(-y * 0.4 + 0.3)); }
+  sandC = mix(sandC, sandC * vec3<f32>(0.58, 0.64, 0.66), wet * 0.78);
+  if (y < 0.05) { sandC = mix(vec3<f32>(0.72, 0.66, 0.52), sandC, sat(-y * 0.4 + 0.3)); }
   var grassC = mix(vec3<f32>(0.07, 0.115, 0.038), vec3<f32>(0.16, 0.19, 0.075), m);
   grassC *= 0.78 + 0.32 * n2(xz * 0.22);
   grassC = mix(grassC, vec3<f32>(0.32, 0.3, 0.13), smoothstep(3.5, 0.9, y) * 0.28);
@@ -873,15 +872,15 @@ fn terrainAlbedo(xz: vec2<f32>, y: f32, n: vec3<f32>) -> vec3<f32> {
   // Beach→jungle: dry straw fringe gives way to richer turf inland (no hard band).
   let beachFringe = smoothstep(2.6, 0.4, y) * (1.0 - forest) * smoothstep(0.3, 0.7, n2(xz * 0.05));
   grassC = mix(grassC, grassC * vec3<f32>(1.15, 1.05, 0.85), beachFringe * 0.22);
-  var rockC = mix(vec3<f32>(0.40, 0.38, 0.34), vec3<f32>(0.22, 0.21, 0.19), m);
-  rockC *= 0.84 + 0.2 * sin(y * 1.4 + m * 5.0) + 0.08 * (n2(xz * 4.2) - 0.5);
+  var rockC = mix(vec3<f32>(0.42, 0.39, 0.35), vec3<f32>(0.2, 0.19, 0.17), m);
+  rockC *= 0.82 + 0.22 * sin(y * 1.4 + m * 5.0) + 0.1 * (n2(xz * 4.2) - 0.5);
+  // Porosity / fracture flecks — close rock reads as stone, not plastic.
+  rockC = mix(rockC, rockC * vec3<f32>(0.72, 0.7, 0.68), smoothstep(0.62, 0.88, n2(xz * 9.5)) * 0.45);
   rockC = mix(rockC, vec3<f32>(0.34, 0.36, 0.22), smoothstep(0.62, 0.86, n2(xz * 0.35)) * (1.0 - slope));
-  // Weathered lichen / damp seepage on shaded faces.
-  rockC = mix(rockC, rockC * vec3<f32>(0.7, 0.78, 0.62), smoothstep(0.55, 0.2, n.y) * smoothstep(0.45, 0.8, n2(xz * 1.1)) * 0.4);
-  // Structure reclaim: moss blankets on rock crowns and damp ledges.
+  rockC = mix(rockC, rockC * vec3<f32>(0.68, 0.76, 0.6), smoothstep(0.55, 0.2, n.y) * smoothstep(0.45, 0.8, n2(xz * 1.1)) * 0.45);
   let rockMoss = smoothstep(0.4, 0.9, n.y) * smoothstep(0.3, 0.75, moist + clump * 0.5)
     * (0.35 + 0.65 * n2(xz * 1.4 + vec2<f32>(6.0, 2.0)));
-  rockC = mix(rockC, mossC * 0.85, rockMoss * 0.55);
+  rockC = mix(rockC, mossC * 0.85, rockMoss * 0.6);
   return sandC * sandW + grassC * grassW + rockC * rock;
 }
 
@@ -938,15 +937,15 @@ struct GeoV {
   let line = dampLine(in.world.xz);
   let sandy = smoothstep(3.4, 2.2, in.world.y) * (1.0 - smoothstep(0.1, 0.3, slope)) * step(-0.05, in.world.y);
   let dry = smoothstep(line - 0.02, line + 0.22, in.world.y) * sandy;
-  let nearA = dry * smoothstep(70.0, 20.0, distG);
+  let nearA = dry * smoothstep(90.0, 18.0, distG);
   var pit = 0.0;
   if (nearA > 0.01) {
-    let e = max(0.012, foot * 1.2);
+    let e = max(0.01, foot * 1.05);
     let h0 = sandRelief(in.world.xz, foot);
     let hx = sandRelief(in.world.xz + vec2<f32>(e, 0.0), foot);
     let hz = sandRelief(in.world.xz + vec2<f32>(0.0, e), foot);
-    n = normalize(n + vec3<f32>(h0 - hx, 0.0, h0 - hz) / e * nearA);
-    pit = sat(-h0 * 26.0) * nearA;
+    n = normalize(n + vec3<f32>(h0 - hx, 0.0, h0 - hz) / e * nearA * 1.55);
+    pit = sat(-h0 * 32.0) * nearA;
   }
   // Under water the sand is combed into ripples by the waves passing over it:
   // sharp crests a hand apart, bending and forking, with darker troughs.
@@ -992,12 +991,14 @@ struct GeoV {
       + (n2(q * 37.0) - 0.5) * 0.2 * sat(1.3 - foot * 30.0) * bedK;
   }
   if (sandy > 0.01) {
-    let cell = floor(in.world.xz * 90.0);
-    let grainK = sat(1.3 - foot * 60.0) * sandy;
-    // Grains: most are pale shell and coral, a few are dark.
+    let cell = floor(in.world.xz * 140.0);
+    let grainK = sat(1.45 - foot * 48.0) * sandy;
+    // Grains: pale shell/coral majority + sparse dark flecks (close-up photoreal).
     let gr = hash21(cell);
-    alb *= 1.0 + ((gr - 0.5) * 0.22 - step(0.965, gr) * 0.4 + step(gr, 0.02) * 0.35) * grainK;
-    alb *= 1.0 - pit * 0.3;
+    let gr2 = hash21(cell + vec2<f32>(19.0, 7.0));
+    alb *= 1.0 + ((gr - 0.5) * 0.32 - step(0.96, gr) * 0.45 + step(gr, 0.025) * 0.4) * grainK
+      + (gr2 - 0.5) * 0.12 * grainK * sat(1.2 - foot * 80.0);
+    alb *= 1.0 - pit * 0.38;
     // The wrack line: what the last high wash left where it stopped. Weed, husk, bits of shell.
     let off = in.world.y - line - 0.05;
     let band = exp(-off * off * 420.0) + 0.25 * exp(-(off - 0.3) * (off - 0.3) * 150.0);
@@ -1062,31 +1063,29 @@ struct GeoV {
   let rainWet = F.wx.y * step(0.0, in.world.y) * (0.75 + 0.25 * n2(in.world.xz * 0.6));
   // Dew darkens sand without making a mirror of it; that takes a soaking.
   washWet = max(washWet, rainWet * 0.8 * smoothstep(0.2, 0.7, rainWet));
-  // Feed wetness into PBR gloss so shade() roughness/F0 match the mirror film below.
+  // Wetness → PBR gloss so shade() roughness/F0 match the mirror film.
   let gloss = max(smoothstep(0.26, 0.02, in.world.y) * smoothstep(-0.9, -0.35, in.world.y), washWet * sandy) * (1.0 - slope * 3.0);
-  // Rock faces keep a faint sheen; dry sand stays matte.
-  let matGloss = max(gloss, smoothstep(0.55, 0.88, slope) * 0.08 * (1.0 - sandy));
+  let matGloss = max(gloss, smoothstep(0.55, 0.88, slope) * 0.12 * (1.0 - sandy));
   var col = shade(in.world, n, alb, 0.0, matGloss);
-  // Wet sand is a mirror at a low angle. Dry sand never is.
   let Vt = normalize(F.camPos - in.world);
   if (gloss > 0.01 && underK() < 0.5) {
-    let nw = normalize(mix(n, vec3<f32>(0.0, 1.0, 0.0), 0.8));
-    let fr = 0.02 + 0.98 * pow5(1.0 - dot(nw, Vt));
-    col = mix(col, applyFog(skyReflect(reflect(-Vt, nw)), in.world), sat(fr * gloss * 0.9));
+    let nw = normalize(mix(n, vec3<f32>(0.0, 1.0, 0.0), 0.72));
+    let fr = 0.025 + 0.975 * pow5(1.0 - sat(dot(nw, Vt)));
+    col = mix(col, applyFog(skyReflect(reflect(-Vt, nw)), in.world), sat(fr * gloss * 1.05));
   }
   if (washWet > 0.04 || washFoam > 0.02) {
-    // Wet sand goes darker and slightly specular; foam is a sparse lace, not a white band.
-    col *= mix(1.0, 0.48, washWet * (1.0 - washFoam * 0.35));
+    // Saturated wet film: deep darken + hot sun glint + sky mirror (not paint).
+    col *= mix(1.0, 0.34, washWet * (1.0 - washFoam * 0.35));
     let Vw = normalize(F.camPos - in.world);
-    let nw = normalize(mix(n, vec3<f32>(0.0, 1.0, 0.0), 0.55));
-    let frWet = 0.04 + 0.96 * pow5(1.0 - sat(dot(nw, Vw)));
-    let spec = pow(sat(dot(n, normalize(F.sunDir + Vw))), mix(18.0, 42.0, washWet)) * washWet;
-    col += vec3<f32>(0.2, 0.21, 0.2) * F.sunCol * spec * (0.75 + 0.35 * washWet);
-    // Grazing film: a thin sky gleam on the wet strip without bleaching dry sand.
-    col = mix(col, applyFog(skyReflect(reflect(-Vw, nw)), in.world), sat(frWet * washWet * 0.45));
-    let sun = 0.58 + 0.55 * max(dot(n, F.sunDir), 0.0);
-    let foamTint = mix(vec3<f32>(0.78, 0.82, 0.8), vec3<f32>(0.9, 0.92, 0.9), washFoam);
-    col = mix(col, foamTint * F.day.rgb * sun, washFoam * 0.42);
+    let nw = normalize(mix(n, vec3<f32>(0.0, 1.0, 0.0), 0.38));
+    let frWet = 0.06 + 0.94 * pow5(1.0 - sat(dot(nw, Vw)));
+    let H = normalize(F.sunDir + Vw);
+    let spec = pow(sat(dot(n, H)), mix(28.0, 96.0, washWet)) * washWet;
+    col += vec3<f32>(0.28, 0.29, 0.27) * F.sunCol * spec * (1.0 + 0.55 * washWet);
+    col = mix(col, applyFog(skyReflect(reflect(-Vw, nw)), in.world), sat(frWet * washWet * 0.72));
+    let sun = 0.52 + 0.65 * max(dot(n, F.sunDir), 0.0);
+    let foamTint = mix(vec3<f32>(0.74, 0.78, 0.76), vec3<f32>(0.93, 0.95, 0.93), washFoam);
+    col = mix(col, foamTint * F.day.rgb * sun, washFoam * 0.36);
   }
   return vec4<f32>(col, 1.0);
 }
@@ -1853,15 +1852,13 @@ fn seaBands(dist: f32, foot: f32) -> vec4<f32> {
   return vec4<f32>(fine, midK, farK, roughLift);
 }
 
-// Schlick for water against air (F0 ≈ 0.02, IOR 1.333). Mid angles stay a touch
-// softer than pure Schlick so the sea reads as volume, not a chrome plate; roughness
-// still pulls the grazing peak down for far chop.
+// Schlick water/air (F0≈0.02, IOR 1.333). Soft mid angles = volume sea, not chrome;
+// roughness still kills far chop fireflies.
 fn waterFresnel(ndv: f32, rough: f32) -> f32 {
   let f0 = 0.02;
-  let grazing = max(1.0 - rough * 1.15, f0);
+  let grazing = max(1.0 - rough * 1.05, f0);
   let schlick = f0 + (grazing - f0) * pow5(1.0 - ndv);
-  // Soften facing reflection slightly (documentary ocean, not game mirror).
-  return mix(schlick * 0.88, schlick, smoothstep(0.15, 0.72, 1.0 - ndv));
+  return mix(schlick * 0.82, schlick, smoothstep(0.12, 0.78, 1.0 - ndv));
 }
 
 // The sun's mirror image spread by a rough surface. One lobe serves the body of the sea
@@ -2235,10 +2232,11 @@ fn boltSeen(rd: vec3<f32>) -> vec3<f32> {
 }
 @fragment fn fsSky(in: SkyV) -> @location(0) vec4<f32> {
   let rd = normalize(F.fwd + F.right * in.ndc.x * F.tanHalf * F.aspect + F.upv * in.ndc.y * F.tanHalf);
-  // Underwater (or eye below the local surface): rays that miss the terrain mesh hit a
-  // procedural infinite seafloor so the bed never ends in a hard cliff of empty haze.
-  let uwSky = underK() > 0.22 || F.camPos.y < 0.2;
-  if (uwSky) {
+  // Soft immersion weight for sky: blend above-air / underwater beds — no hard pop.
+  let ukSky = max(underK(), 1.0 - smoothstep(-0.05, 0.42, F.camPos.y));
+  var colUw = vec3<f32>(0.0);
+  var haveUw = false;
+  if (ukSky > 0.02) {
     // Near-horizontal rays need long range: bed at −12 m with rd.y=−0.01 is t≈1200 m.
     // Fill the gap between the shelf rim and the underside of the water surface.
     if (rd.y < 0.12) {
@@ -2279,26 +2277,33 @@ fn boltSeen(rd: vec3<f32>) -> vec3<f32> {
         let ph = F.camPos + rd * t1;
         let hy = seaBedAt(ph.xz);
         let n = seaBedNormal(ph.xz);
-        return vec4<f32>(shadeFarBed(vec3<f32>(ph.x, hy, ph.z), n), 1.0);
+        colUw = shadeFarBed(vec3<f32>(ph.x, hy, ph.z), n);
+        haveUw = true;
       }
     }
-    // Looking up / open water volume: AG in-scatter, muted near the Snell window.
-    let haze = waterFogIn(F.camPos, rd, mix(90.0, 160.0, sat(-rd.y * 0.5 + 0.5)));
-    let up = sat(rd.y * 2.2);
-    return vec4<f32>(haze * mix(1.0, 0.62, up) * mix(vec3<f32>(1.0), vec3<f32>(1.06, 0.94, 0.86), up), 1.0);
+    if (!haveUw) {
+      // Looking up / open water volume: AG in-scatter, muted near the Snell window.
+      let haze = waterFogIn(F.camPos, rd, mix(90.0, 160.0, sat(-rd.y * 0.5 + 0.5)));
+      let up = sat(rd.y * 2.2);
+      colUw = haze * mix(1.0, 0.62, up) * mix(vec3<f32>(1.0), vec3<f32>(1.06, 0.94, 0.86), up);
+      haveUw = true;
+    }
+    if (ukSky > 0.94) { return vec4<f32>(colUw, 1.0); }
   }
   let seen = boltSeen(rd);
   // Any ray that meets the sea plane is open ocean, so the water does not end at the mesh.
-  if (rd.y < -0.0003 && F.camPos.y > 0.2 && F.under < 0.5) {
+  // Fade the far-ocean fill as immersion rises so it does not flash off at 0.5.
+  var colAir = skyColor(rd) + seen;
+  if (rd.y < -0.0003 && F.camPos.y > -0.15 && ukSky < 0.92) {
     let t = -F.camPos.y / rd.y;
     if (t > 1.0 && t < 250000.0) {
       let xz = F.camPos.xz + rd.xz * t;
       // The mesh covers the near water. This fills anything it does not, including the horizon.
-      return vec4<f32>(farOcean(xz) + seen, 1.0);
+      colAir = mix(farOcean(xz) + seen, colAir, sat(ukSky * 1.15));
     }
   }
-  var col = skyColor(rd);
-  return vec4<f32>(col + seen, 1.0);
+  if (haveUw) { return vec4<f32>(mix(colAir, colUw, ukSky), 1.0); }
+  return vec4<f32>(colAir, 1.0);
 }
 
 struct WaterV {
@@ -2497,7 +2502,7 @@ fn seaLod(dist: f32, depth: f32) -> vec2<f32> {
   let lod = seaLod(dist, depth);
   let gs = geom * ww.x * lod.x;
   // Depth-only coastal yield — never shoreFetch on the ocean disk (8 loads/vert tanked FPS).
-  // Near-zero tip XZ nearshore so sheet owns free surface; keep mild Y for continuous height.
+  // Near-zero tip XZ nearshore so SWE sheet owns one free surface; keep mild Y for continuity.
   let tipXZ = mix(1.0, 0.08, smoothstep(5.0, 0.55, depth));
   let tipY = mix(1.0, 0.82, smoothstep(3.8, 0.45, depth));
   var w = vec3<f32>(
@@ -2506,18 +2511,25 @@ fn seaLod(dist: f32, depth: f32) -> vec2<f32> {
     xz.y + s.disp.z * gs * tipXZ
   );
   w.y += ripAt(xz).x * geom * lod.y * tipY;
-  w.y += shapeField(xz).x * ww.y * lod.y * tipY;
+  let ocnV = shapeField(xz);
+  w.y += ocnV.x * ww.y * lod.y * tipY;
+  // web-ocean chop tip: Dx=-λ∂η/∂x on open sea only (tipXZ→0 on sheet — one free surface).
+  let chopTip = ${OCEAN_CHOP} * ww.y * lod.y * tipXZ;
+  w.x -= ocnV.y * chopTip;
+  w.z -= ocnV.z * chopTip;
   let bedW = sampleField(w.xz).x;
   if (bedW < 0.0) { w.y = max(w.y, min(bedW + 0.05 + dist * 0.008, 0.0)); }
   // Near-plane safety: when the eye sits in the waterline band, keep surface verts
   // beyond the near clip so the mesh does not vanish into giant clipped holes. The vertex
   // slides level along the water, so it is never lifted off the sea into the view: water
   // behind the eye is left to the clipper, and never lands in the sky of an upward look.
+  // Widen the push band while immersion is mid-range — crossing the surface without holes.
   let along = dot(w - F.camPos, F.fwd);
   let lvl = F.fwd.xz / max(length(F.fwd.xz), 1e-3);
   let cosP = dot(lvl, F.fwd.xz);
-  if (along < 0.14 && along > -3.0 && cosP > 0.25 && dot(w.xz - F.camPos.xz, lvl) > -0.3) {
-    let push = (0.14 - along) / cosP;
+  let nearSafe = mix(0.14, 0.28, underK() * (1.0 - underK()) * 4.0);
+  if (along < nearSafe && along > -3.5 && cosP > 0.2 && dot(w.xz - F.camPos.xz, lvl) > -0.4) {
+    let push = (nearSafe - along) / cosP;
     w = vec3<f32>(w.x + lvl.x * push, w.y, w.z + lvl.y * push);
   }
   var o: WaterV;
@@ -2686,7 +2698,7 @@ fn worldAt(frag: vec2<f32>, depth: f32) -> vec3<f32> {
 // those pixels, so anything in front of the sky is left alone. F.cloudOwn means a
 // near-field volume pass owns the low cloud and adds boltAt itself.
 @fragment fn fsBoltVol(in: SkyV) -> @location(0) vec4<f32> {
-  if (F.bolt.w <= 0.0 || F.under > 0.5 || F.cloudOwn > 0.5) { discard; }
+  if (F.bolt.w <= 0.0 || underK() > 0.55 || F.cloudOwn > 0.5) { discard; }
   let rd = normalize(F.fwd + F.right * in.ndc.x * F.tanHalf * F.aspect + F.upv * in.ndc.y * F.tanHalf);
   if (boltMiss(rd) > 3.2) { discard; }
   let uv = vec2<f32>(in.ndc.x * 0.5 + 0.5, 0.5 - in.ndc.y * 0.5);
@@ -3010,10 +3022,14 @@ fn motes(p: vec3<f32>, fld: vec2<f32>) -> f32 {
   let mu = dot(rd, F.sunDir);
   var L = vec3<f32>(0.0);
   var T = 1.0;
-  if (underK() > 0.45) {
+  let ukAir = underK();
+  var LUw = vec3<f32>(0.0);
+  // Soft enter underwater shafts — hard mid-immersion snaps flashed at the waterline.
+  if (ukAir > 0.02) {
     // Volumetric shafts from the shared surface field (same seaAt/FFT as caustics/mesh).
-    if (rd.y > 1e-4) { far = min(far, -F.camPos.y / rd.y); }
-    let end = min(far, 16.0);
+    var farU = far;
+    if (rd.y > 1e-4) { farU = min(farU, -F.camPos.y / rd.y); }
+    let end = min(farU, 16.0);
     let sr = normalize(vec3<f32>(F.sunDir.x * 0.75, sqrt(1.0 - 0.5625 * (1.0 - F.sunDir.y * F.sunDir.y)), F.sunDir.z * 0.75));
     let lit = cloudShade(F.camPos.xz, 0.0);
     let ph = 0.22 + 1.65 * pow(sat(0.5 + 0.5 * dot(rd, sr)), 4.0);
@@ -3030,9 +3046,9 @@ fn motes(p: vec3<f32>, fld: vec2<f32>) -> f32 {
       let mote = 0.55 + 0.45 * n2(p.xz * 3.2 + vec2<f32>(F.time * 0.15, deep));
       let ray = smoothstep(0.25, 0.85, focus) * mote;
       let absorb = exp(-deep * vec3<f32>(0.22, 0.07, 0.045));
-      L += F.sunCol * absorb * ray * ph * lit * exp(-t * 0.065) * (end / 12.0) * 0.095;
+      LUw += F.sunCol * absorb * ray * ph * lit * exp(-t * 0.065) * (end / 12.0) * 0.095;
     }
-    return foldCloud(vec4<f32>(L, 1.0), in.clip.xy);
+    if (ukAir > 0.92) { return foldCloud(vec4<f32>(LUw, 1.0), in.clip.xy); }
   }
   if (rd.y < -1e-4) { far = min(far, F.camPos.y / -rd.y); }
   // Each stretch of damp air sends on the sunlight that reaches it, past the fronds and past
@@ -3078,6 +3094,9 @@ fn motes(p: vec3<f32>, fld: vec2<f32>) -> f32 {
       L += BOLT_C * boltNear(p) * 0.00045 * (t1 - t0);
       T *= 1.0 - a;
     }
+  }
+  if (ukAir > 0.02) {
+    return foldCloud(vec4<f32>(mix(L, LUw, ukAir), mix(T, 1.0, ukAir)), in.clip.xy);
   }
   return foldCloud(vec4<f32>(L, T), in.clip.xy);
 }
@@ -3188,7 +3207,9 @@ fn volMarch(rd: vec3<f32>, tA: f32, tB: f32, nNear: i32, nFar: i32, nLight: i32,
   return vec4<f32>(C, Tr);
 }
 @fragment fn fsCloudVol(in: SkyV) -> @location(0) vec4<f32> {
-  if (F.cloudOwn < 0.5 || F.under > 0.45) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
+  // Continuous UW fade — never a binary F.under cut that flashes the deck on dive/emerge.
+  let ukVol = underK();
+  if (F.cloudOwn < 0.5 || ukVol > 0.92) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
   let rd = normalize(F.fwd + F.right * in.ndc.x * F.tanHalf * F.aspect + F.upv * in.ndc.y * F.tanHalf);
   let uv = vec2<f32>(in.ndc.x * 0.5 + 0.5, 0.5 - in.ndc.y * 0.5);
   let px = vec2<i32>(clamp(uv * F.res, vec2<f32>(0.0), F.res - 1.0));
@@ -3230,7 +3251,9 @@ fn volMarch(rd: vec3<f32>, tA: f32, tB: f32, nNear: i32, nFar: i32, nLight: i32,
       acc = vec4<f32>(acc.rgb + acc.a * b.rgb, acc.a * b.a);
     }
   }
-  return vec4<f32>(acc.rgb * max(F.lit.y, 0.0), acc.a);
+  // Soft dive fade: kill in-scatter and open transmittance as immersion rises.
+  let fade = 1.0 - smoothstep(0.22, 0.9, ukVol);
+  return vec4<f32>(acc.rgb * max(F.lit.y, 0.0) * fade, mix(1.0, acc.a, fade));
 }
 
 // The air pass is half-res. Soft taps hide march grain in open air, but the same blur
@@ -3260,13 +3283,21 @@ fn airOver(col: vec3<f32>, frag: vec2<f32>) -> vec3<f32> {
 // The finished scene, with the air over it, to the screen. Clouds are already in the air target.
 @fragment fn fsBlit(in: SkyV) -> @location(0) vec4<f32> {
   let px = vec2<i32>(in.clip.xy);
-  // Under water the eye opens a little — keep the lift mild so the Snell disc does not blow.
-  var col = tonemap(airOver(textureLoad(sceneTex, px, 0).rgb, in.clip.xy) * (1.0 + 0.14 * F.under));
+  let uv = in.clip.xy / F.res;
+  // Filmic tonemap + soft vignette + restrained highlight bloom (doc print, not game HDR).
+  var hdr = airOver(textureLoad(sceneTex, px, 0).rgb, in.clip.xy) * (1.0 + 0.14 * F.under);
+  let hi = max(max(hdr.r, hdr.g), hdr.b);
+  hdr += hdr * sat((hi - 1.15) * 0.55) * 0.18;
+  var col = tonemap(hdr);
+  let r = length(uv - 0.5);
+  col *= 1.0 - smoothstep(0.5, 0.94, r) * 0.14;
+  let midL = dot(col, vec3<f32>(0.2126, 0.7152, 0.0722));
+  col = mix(col, col + (col - vec3<f32>(midL)) * 0.1, smoothstep(0.07, 0.5, midL) * (1.0 - smoothstep(0.62, 0.95, midL)));
   let ukB = underK();
   if (ukB > 0.01) {
-    col *= mix(1.0, mix(1.0, 0.72, sat(length(in.clip.xy / F.res - 0.5) * 1.35)), ukB);
+    col *= mix(1.0, mix(1.0, 0.68, sat(r * 1.4)), ukB);
   }
-  return vec4<f32>(col, 1.0);
+  return vec4<f32>(clamp(col, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
 }
 
 // What is drawn over the finished scene, the water, the insects and the drops, is hidden by
@@ -3307,11 +3338,11 @@ fn hidden(clip: vec4<f32>) -> bool {
   let sandW = smoothstep(-0.18, 0.05, sh0.bed) * sat(wetSand);
   let surfW = (1.0 - smoothstep(-0.18, 0.05, sh0.bed)) * deepFade;
   let sheetOwn = sh0.inside * max(sandW, surfW);
-  let sheetSoft = sheetOwn * (1.0 - smoothstep(0.68, 1.02, shoreOff));
+  // Wider seaward fade — web-ocean primary ocean must meet SWE as one free surface (no hard strip).
+  let sheetSoft = sheetOwn * (1.0 - smoothstep(0.55, 1.05, shoreOff));
   if (!isBreaker) {
-    // Soft overlap — sheet fades out seaward; ocean yields only where sheet is strong.
-    if (in.sheet > 0.5 && sheetSoft < 0.012) { discard; }
-    if (in.sheet < 0.5 && sheetSoft > 0.88) { discard; }
+    if (in.sheet > 0.5 && sheetSoft < 0.008) { discard; }
+    if (in.sheet < 0.5 && sheetSoft > 0.82) { discard; }
   } else {
     if (in.live < 0.14) { discard; }
   }
@@ -3412,9 +3443,12 @@ fn hidden(clip: vec4<f32>) -> bool {
   let V = normalize(F.camPos - in.world);
   let ndv = max(dot(N, V), 0.02);
   let reflK = sat(F.mat.y);
-  // Roughness rises with distance / footprint so distant specular stays soft, not sparkly.
-  let rough = clamp(0.012 + sat(F.mat.x) * 0.06 + 0.01 * scale + band.w * 0.055, 0.01, 0.14);
-  let fres = waterFresnel(ndv, rough);
+  // web-ocean LEAN-lite: unresolved roughness grows with distance (Cox–Munk far sheen).
+  let rough = clamp(0.012 + sat(F.mat.x) * 0.06 + 0.01 * scale + band.w * 0.055
+    + 0.0035 * smoothstep(30.0, 500.0, distS), 0.01, 0.16);
+  // web-ocean: Fresnel from partially smoothed normal (grazing stays highly reflective).
+  let nF = normalize(mix(N, vec3<f32>(0.0, 1.0, 0.0), 0.45));
+  let fres = waterFresnel(max(dot(nF, V), 0.02), rough);
   let dir0 = vec2<f32>(cos(F.ctrl.w), sin(F.ctrl.w));
   let alongW = dot(in.xz0, dir0);
   let acrossW = dot(in.xz0, vec2<f32>(-dir0.y, dir0.x));
@@ -3496,7 +3530,11 @@ fn hidden(clip: vec4<f32>) -> bool {
   // Dry inland sheet: soft cut — keep a thin wet/foam tongue during retreat (not a knife edge).
   if (!isBreaker && in.sheet > 0.5 && sh.bed > -0.04 && sh.h < 0.004 && sh.foam < 0.03 && sh.wet < 0.15) { discard; }
 
-  if (F.under > 0.5) {
+  // Soft Snell / above-water cross — hard F.under>0.5 was the main above↔under pop.
+  let ukSurf = underK();
+  var colU = vec3<f32>(0.0);
+  var haveU = false;
+  if (ukSurf > 0.015) {
     let lit0 = cloudShade(in.xz0, 0.0);
     let I = normalize(in.world - F.camPos);
     // Snell window: soft rim, restrained glitter — looking up must not go cyan or blow white.
@@ -3517,31 +3555,38 @@ fn hidden(clip: vec4<f32>) -> bool {
     // Milder Beer on the TIR seabed bounce so the frame around the disc stays muted.
     let sandC = vec3<f32>(0.44, 0.52, 0.47) * F.day.rgb * mix(0.5, 1.0, lit0) * exp(W_KD * (-deep) * 0.7);
     let refl = waterFogIn(in.world, down, min(reachB, 60.0)) * 0.78;
-    var colU = mix(mix(refl, sandC, exp(-reachB * 0.09) * 0.55), sky, win);
+    colU = mix(mix(refl, sandC, exp(-reachB * 0.09) * 0.55), sky, win);
     // Soft bleed of absorbed sky into the TIR side — no hard cyan edge.
     colU = mix(colU, sky * vec3<f32>(0.58, 0.72, 0.78), (1.0 - win) * fr * 0.2);
     colU = applyFog(colU, in.world);
     colU = mix(colU, vec3<f32>(0.75, 0.78, 0.76) * F.day.rgb, foam * 0.28);
+    haveU = true;
     // Mild pre-tonemap gain; fsBlit already lifts underwater slightly.
-    return vec4<f32>(tonemap(airOver(colU, in.clip.xy) * 1.05), 1.0);
+    if (ukSurf > 0.97) {
+      return vec4<f32>(tonemap(airOver(colU, in.clip.xy) * 1.05), 1.0);
+    }
   }
 
   let frag = in.clip;
   let px = vec2<i32>(frag.xy);
 
-  // Reflection uses a filtered macro normal — glint capillaries stay in the specular lobe only.
+  // Reflection: filtered macro normal; glint capillaries stay in the specular lobe only.
   let lost = sat(smoothstep(0.22, 1.6, foot) * mix(0.45, 1.0, scale) + band.z * 0.55);
   let toCam = normalize(F.camPos.xz - in.xz0 + vec2<f32>(1e-4, 0.0));
+  // web-ocean grazing tilt: visible facets bias toward the viewer → higher/greyer sky.
+  let sigV = length(N.xz) * 0.55 + 0.02;
+  let aV = max(V.y, 1e-3) / max(sqrt(1.0 - V.y * V.y), 1e-3) / (1.4142 * sigV);
+  let tilt = 0.32 * sigV * (1.0 - smoothstep(0.0, 2.5, aV));
   var reflN = normalize(mix(vec3<f32>(0.0, 1.0, 0.0), N, 1.0 - 0.62 * lost)
-    + vec3<f32>(toCam.x, 0.0, toCam.y) * 0.05 * lost);
-  // Near, a little wind-sea slope; never the capillary glint map (that creates triangular sparkle).
-  // Shape slope uses the mesh LOD so a reflection does not keep a crest the surface dropped.
+    + vec3<f32>(toCam.x, 0.0, toCam.y) * (0.05 * lost + tilt));
   let nearRefl = band.x * ww.y * lod.y;
   reflN = normalize(reflN + vec3<f32>(-ocn.y, 0.0, -ocn.z) * 0.35 * nearRefl);
-  var reflCol = skyReflect(reflect(-V, reflN));
-  let Rd = reflect(-V, reflN);
-  // Horizon: lean distant reflections into aerial haze so the sea does not detach as a hard plate.
-  reflCol = mix(reflCol, hazeColor(Rd), band.z * 0.28);
+  var Rdir = reflect(-V, reflN);
+  // web-ocean: clamp reflection hemisphere so grazing does not dig under the sea.
+  Rdir.y = abs(Rdir.y) * 0.4 + max(Rdir.y, 0.0) * 0.6;
+  Rdir = normalize(Rdir);
+  var reflCol = skyReflect(Rdir);
+  reflCol = mix(reflCol, hazeColor(Rdir), band.z * 0.28);
   if (F.reflOn > 0.5) {
     var uv = frag.xy / F.res;
     let tv = normalize(in.xz0 - F.camPos.xz + vec2<f32>(1e-4, 0.0));
@@ -3549,7 +3594,6 @@ fn hidden(clip: vec4<f32>) -> bool {
     let nt = dot(rn, tv);
     let ns = dot(rn, vec2<f32>(-tv.y, tv.x));
     let graze = sat(abs(V.y) * 1.4 + 0.05);
-    // At grazing / distance, shrink UV warps so planar reflections do not streak into facets.
     let warpK = reflK * mix(0.35, 1.0, graze) * (1.0 - band.z * 0.45);
     uv.y -= clamp(nt / max(F.tanHalf, 0.2), -0.16, 0.16) * warpK;
     uv.x += clamp(ns * graze / max(F.tanHalf * F.aspect, 0.2), -0.06, 0.06) * warpK;
@@ -3560,20 +3604,22 @@ fn hidden(clip: vec4<f32>) -> bool {
     let c0 = textureSampleLevel(reflTex, reflSamp, uv, 0.0);
     let c1 = textureSampleLevel(reflTex, reflSamp, uv + vec2<f32>(blur * 0.15, blur), 0.0);
     let c2 = textureSampleLevel(reflTex, reflSamp, uv - vec2<f32>(blur * 0.1, blur * 1.7), 0.0);
-    // Alpha is how much of the three taps was land or leaf: the rest is sky, already in reflCol.
     let rs = (c0 + c1 + c2) * 0.3333;
     reflCol = mix(reflCol, rs.rgb / max(rs.a, 1e-3), sat(rs.a) * conf * (1.0 - foam * 0.65) * reflK);
   }
 
-  // One shadow sample for the whole fragment (never behind a divergent if).
   let lit = sunShadow(in.world);
-  // The sun's own glitter needs the sun: a cloud over this water puts it out.
   let sunLit = lit * cloudShade(in.xz0, 0.0);
-  // A shadow on water falls on what is in it. The light the water's body scatters back up
-  // goes down to what the sky alone gives; the sky it mirrors is the same sky as before.
   let bodyK = mix(0.42, 1.0, sunLit);
-  let deepLit = F.deepC.rgb * bodyK;
-  let shalLit = F.shalC.rgb * bodyK;
+  // web-ocean body: scatter tinted by sky hemisphere + sun elevation (turbid coastal upwelling).
+  let skyHemi = hazeColor(vec3<f32>(0.0, 1.0, 0.0)) * 0.55
+    + hazeColor(vec3<f32>(0.7, 0.35, 0.0)) * 0.12
+    + hazeColor(vec3<f32>(-0.7, 0.35, 0.0)) * 0.12
+    + hazeColor(vec3<f32>(0.0, 0.35, 0.7)) * 0.12
+    + hazeColor(vec3<f32>(0.0, 0.35, -0.7)) * 0.12;
+  let hemiK = skyHemi * (1.4 + 0.7 * max(F.sunDir.y, 0.0));
+  let deepLit = F.deepC.rgb * bodyK * mix(vec3<f32>(1.0), hemiK / max(max(hemiK.r, hemiK.g), max(hemiK.b, 1e-3)), 0.22);
+  let shalLit = F.shalC.rgb * bodyK * mix(vec3<f32>(1.0), hemiK / max(max(hemiK.r, hemiK.g), max(hemiK.b, 1e-3)), 0.18);
   var base = deepLit;
   // Any depth short of the far plane is the sea floor or something standing in the water.
   // (A nearer cut-off left all water more than a couple of hundred metres off bottomless:
@@ -3586,21 +3632,19 @@ fn hidden(clip: vec4<f32>) -> bool {
     if (sheet) {
       let bend = N.xz * sh.h * 4.2 * F.mat.z;
       let shifted = clamp(look + bend, vec2<f32>(1.0), F.res - vec2<f32>(1.0));
-      // Thin swash: sand reads through a short optical path — turquoise film, not milky glass.
+      // Thin swash: turquoise optical film over sand, not milky glass.
       let depth = max(sh.h, 0.003) / max(ndv, 0.55);
-      let sigma = (W_KD * 8.4 + vec3<f32>(0.1, 0.018, 0.012)) * max(F.deepC.w, 0.08);
-      let trans = exp(-depth * sigma * mix(1.35, 0.85, sat(sh.h / 0.2)));
+      let sigma = (W_KD * 9.2 + vec3<f32>(0.12, 0.015, 0.01)) * max(F.deepC.w, 0.08);
+      let trans = exp(-depth * sigma * mix(1.45, 0.8, sat(sh.h / 0.2)));
       let sceneCol = textureLoad(sceneTex, vec2<i32>(shifted), 0).rgb;
-      // Warm shallow scatter near the lip; cooler as the sheet thickens.
       let scatter = mix(
-        mix(shalLit * 1.15, vec3<f32>(0.12, 0.42, 0.48), 0.35),
+        mix(shalLit * 1.22, vec3<f32>(0.1, 0.45, 0.52), 0.32),
         deepLit,
-        sat(sh.h / 0.38)
+        sat(sh.h / 0.35)
       );
       base = sceneCol * trans + scatter * (1.0 - trans);
-      // Leading edge of the wash: a soft bright rim before the foam lace takes over.
       let lip = smoothstep(0.002, 0.028, sh.h) * (1.0 - smoothstep(0.04, 0.14, sh.h));
-      base = mix(base, base * vec3<f32>(1.08, 1.12, 1.06) + shalLit * 0.12, lip * 0.55);
+      base = mix(base, base * vec3<f32>(1.1, 1.14, 1.08) + shalLit * 0.16, lip * 0.62);
     } else if (d > -0.05) {
       // Clamp refraction warp near the eye / grazing — stops waterline streaks from wrong-side samples.
       let bendScale = 7.0 * F.mat.z * (1.0 - sat(1.0 - length(in.world - F.camPos) / 6.0) * 0.65)
@@ -3614,12 +3658,11 @@ fn hidden(clip: vec4<f32>) -> bool {
         if (rw.y < in.world.y - 0.03 && rw.y < F.camPos.y + 2.0) { look = shifted; sp = rw; d = in.world.y - rw.y; }
       }
       let depth = max(d, 0.02);
-      // Stronger red kill in the first metres → turquoise film over sand, not grey-green.
-      let sigma = (W_KD * 8.8 + vec3<f32>(0.12, 0.016, 0.009)) * max(F.deepC.w, 0.08);
+      // Strong red kill in first metres → turquoise film over sand (photoreal shelf).
+      let sigma = (W_KD * 9.6 + vec3<f32>(0.14, 0.014, 0.007)) * max(F.deepC.w, 0.08);
       let trans = exp(-depth * sigma);
       let sceneCol = textureLoad(sceneTex, vec2<i32>(look), 0).rgb;
-      // Shallow scatter biased warm-turquoise; deep stays the open-sea body colour.
-      let scatter = mix(shalLit * vec3<f32>(0.95, 1.08, 1.02), deepLit, sat(depth / 6.2));
+      let scatter = mix(shalLit * vec3<f32>(0.92, 1.14, 1.08), deepLit, sat(depth / 5.4));
       base = sceneCol * trans + scatter * (1.0 - trans);
     }
   }
@@ -3635,14 +3678,16 @@ fn hidden(clip: vec4<f32>) -> bool {
     let faceAmt = faceBrk * mix(0.42, 0.28, sat(foam)) * (0.55 + 0.45 * sat(1.0 - N.y));
     base = mix(base, faceCol + shalLit * 0.06, faceAmt);
   }
-  // Crest subsurface when the sun sits behind the wave. A wrap, not a scatter integral.
-  // Green-gold transmission (chlorophyll / shallow scatter), falls off with foam.
-  let crestT = pow(sat(1.0 - N.y), 1.28) * sat(S.disp.y * 1.1 + 0.04);
+  // web-ocean SSS: crest height × backlit thin wall × sun (green-gold coastal transmission).
+  let crestT = clamp((S.disp.y - 0.05) / 0.9, 0.0, 1.0);
+  let toSun = max(dot(F.sunDir, -V), 0.0);
+  let thin = pow(clamp(0.5 - 0.5 * dot(F.sunDir, N), 0.0, 1.0), 3.0);
   let vxz = V.xz;
   let vxl = length(vxz);
   let backL = select(0.0, sat(dot(vxz / max(vxl, 1e-3), -F.sunDir.xz)), vxl > 0.08);
-  let sss = crestT * pow(backL, 1.45) * sunLit * (1.0 - foam * 0.82);
-  base += F.sunCol * vec3<f32>(0.14, 0.58, 0.40) * sss * 0.48;
+  let sss = crestT * crestT * pow(toSun, 4.0) * thin * exp(-distS / 600.0)
+    * (0.55 + 0.45 * pow(backL, 1.2)) * sunLit * (1.0 - foam * 0.82);
+  base += F.sunCol * vec3<f32>(0.14, 0.58, 0.40) * sss * 0.72;
   let fu = (in.xz0 - vec2<f32>(ORIGIN)) / (SPAN * 2.0) - 0.5;
   base = mix(base, deepLit, smoothstep(0.56, 0.78, max(abs(fu.x), abs(fu.y)) * 2.0));
   // The last few centimetres of water are a film over sand, not a mirror with an edge.
@@ -3650,33 +3695,35 @@ fn hidden(clip: vec4<f32>) -> bool {
   if (dep < 0.99999 && in.sheet < 0.5) {
     film = smoothstep(0.0, 0.09, in.world.y - worldAt(in.clip.xy, dep).y);
   }
-  // Fresh lip is bright; the scrolled wake is the duller lace behind it.
+  // Foam PBR: fresh lip bright/cool; aged wake duller + slightly warmer.
   let foamAge = sat(lipF * 0.82 + wakeN * 0.28 + onSheet * 0.35);
   let foamN = sat(dot(N, F.sunDir) * 0.5 + 0.5);
   let foamCol = mix(
-    vec3<f32>(0.62, 0.7, 0.68),
-    mix(vec3<f32>(0.88, 0.9, 0.89), vec3<f32>(0.95, 0.96, 0.94), foamAge),
+    vec3<f32>(0.58, 0.68, 0.66),
+    mix(vec3<f32>(0.86, 0.89, 0.88), vec3<f32>(0.96, 0.97, 0.95), foamAge),
     sat(foam)
-  ) * F.day.rgb * mix(0.55, 1.0, sunLit) * mix(0.64, 1.0, foamN);
+  ) * F.day.rgb * mix(0.5, 1.0, sunLit) * mix(0.6, 1.05, foamN);
   // Keep sheet foam lacey — heavy bleach read as a flat white shelf on the sand.
-  base = mix(base, foamCol, foam * mix(0.28, 0.48, onSheet));
-  // Clear run-up film tints sand without hiding it.
+  base = mix(base, foamCol, foam * mix(0.22, 0.4, onSheet));
   if (sheetFilm > 0.02) {
     base = mix(base, mix(base, shalLit * 1.05, 0.35), sheetFilm * 0.4);
   }
+  // Seaward sheet → ocean body tint so primary FFT sea and SWE meet without a milky strip.
+  if (in.sheet > 0.5) {
+    let seaMerge = smoothstep(0.35, 0.92, shoreOff) * (1.0 - sat(onSheet));
+    base = mix(base, deepLit, seaMerge * 0.55);
+  }
 
-  // On the sheet the wash is whitewater, not a mirror. The open sea keeps its Fresnel.
   let sheetK = smoothstep(0.5, 1.0, in.sheet);
   // Soft Fresnel on thin film — wet sand gleams at grazing angles without a hard plate.
   let filmFres = mix(0.35, 0.85, pow(sat(1.0 - ndv), 3.2)) * (0.4 + 0.6 * sheetFilm);
   var fresK = fres * reflK * (1.0 - foam * mix(0.45, 0.88, onSheet)) * film;
   fresK = mix(fresK, max(fresK * 0.45, filmFres * reflK * 0.55), sheetK);
   var col = mix(base, reflCol, fresK);
-  // Capillary glitter stays in the specular lobe only; distance raises lobe width to kill fireflies.
   let foamK = 1.0 - foam * 0.85;
   let glK = open * ww.w * (1.0 - band.z * 0.85);
-  // Broader, quieter glints — sharp fireflies read as game water.
-  let glRough = mix(0.018, 0.07, band.w);
+  // web-ocean specular AA (adapted): footprint widens glitter — no fwidth after divergent ifs.
+  let glRough = mix(0.018, 0.07, band.w) + clamp(foot * 0.045 + band.w * 0.02, 0.0, 0.08);
   var spec = ggxGlint(normalize(N + vec3<f32>(-gl.y, 0.0, -gl.z) * glK), V, glRough, fres * reflK * 0.85);
   // Super-sample glints only near — max() of sharp lobes shimmer as white noise at distance.
   if (pix > 0.04 && glK > 0.02 && band.z < 0.35) {
@@ -3693,10 +3740,10 @@ fn hidden(clip: vec4<f32>) -> bool {
   }
   let sheen = pow(sat(dot(N, normalize(F.sunDir + V))), mix(48.0, 18.0, foam))
     * (sheetFilm * 0.55 + onSheet * 0.35 + foam * 0.15) * sat(sheetK * 2.0);
-  col += F.sunCol * vec3<f32>(0.85, 0.92, 0.95) * sheen * 0.22 * sunLit;
-  col += spec * foamK * sunLit * mix(0.72, 0.4, band.z) * (1.0 - fresK * 0.25);
-  let crestLight = pow(sat(1.0 - N.y), 1.6) * sat(S.disp.y * 0.8) * max(dot(F.sunDir, vec3<f32>(0.0, 1.0, 0.0)), 0.0);
-  col += F.sunCol * vec3<f32>(0.4, 0.55, 0.5) * crestLight * 0.07 * sunLit;
+  col += F.sunCol * vec3<f32>(0.88, 0.94, 0.96) * sheen * 0.28 * sunLit;
+  col += spec * foamK * sunLit * mix(0.92, 0.45, band.z) * (1.0 - fresK * 0.22);
+  let crestLight = pow(sat(1.0 - N.y), 1.45) * sat(S.disp.y * 0.9) * max(dot(F.sunDir, vec3<f32>(0.0, 1.0, 0.0)), 0.0);
+  col += F.sunCol * vec3<f32>(0.42, 0.58, 0.48) * crestLight * 0.1 * sunLit;
   col += boltOnSurf(in.world, N, 0.22);
 
   col = airMix(col, -V, distS);
@@ -3724,11 +3771,17 @@ fn hidden(clip: vec4<f32>) -> bool {
     let own = mix(0.28, 0.92, sat(sheetSoft));
     alpha = border * fade * own * sat(mix(body * 0.32 + filmA, 0.42, smoothstep(0.28, 0.82, foam)));
   } else {
-    // Ocean disk yields where the sheet owns the surf — soft handoff, not a hard strip.
-    alpha = clear * (1.0 - sat(sheetSoft) * 0.96);
+    // Ocean disk yields under sheet — soft handoff into primary FFT sea.
+    alpha = clear * (1.0 - sat(sheetSoft) * 0.9);
   }
-  if (alpha < 0.008) { discard; }
-  return vec4<f32>(tonemap(airOver(col, in.clip.xy)), alpha);
+  if (alpha < 0.008 && !haveU) { discard; }
+  let aboveT = tonemap(airOver(col, in.clip.xy));
+  if (haveU) {
+    let underT = tonemap(airOver(colU, in.clip.xy) * 1.05);
+    // Continuous optics cross — Snell from below blends into surface look from above.
+    return vec4<f32>(mix(aboveT, underT, ukSurf), mix(max(alpha, 0.008), 1.0, ukSurf));
+  }
+  return vec4<f32>(aboveT, alpha);
 }
 
 `;

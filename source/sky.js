@@ -1091,9 +1091,10 @@ fn skyColor(rd: vec3<f32>) -> vec3<f32> { return skyLook(rd, 1.0); }
 // actually faces (coherent with the panorama, not a single fixed dip).
 fn hazeColor(dir: vec3<f32>) -> vec3<f32> {
   let d = normalize(dir + vec3<f32>(1e-5, 0.0, 0.0));
-  let low = normalize(vec3<f32>(d.x, -0.028, d.z));
-  let toward = normalize(vec3<f32>(d.x, clamp(d.y * 0.35, -0.08, 0.12), d.z));
-  return mix(skyLook(low, 0.0), skyLook(toward, 0.0), 0.35);
+  // Blend horizon dip with view-facing air so far headlands sit in the same sky.
+  let low = normalize(vec3<f32>(d.x, -0.022, d.z));
+  let toward = normalize(vec3<f32>(d.x, clamp(d.y * 0.42, -0.06, 0.14), d.z));
+  return mix(skyLook(low, 0.0), skyLook(toward, 0.0), 0.42);
 }
 
 // What a tilted piece of water or wet sand mirrors. A ray that dips under the

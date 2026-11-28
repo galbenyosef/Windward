@@ -4057,6 +4057,7 @@ async function main() {
     const nearShadowScratch = [0, 0, 0, 0, 0, 0];
     // Waterline latch: hysteresis on local wave height so under/above does not flicker.
     let underLatch = false;
+    let immersionSmooth = 0;
     // AG idea: vegetation wind is GPU-side — only rebuild instance lists when the view cull changes.
     const cullKey = [1e9, 1e9, 1e9, 0, 0, 0, -1, -1, 0];
     let lastInstEnd = 0, cullReady = false;
@@ -4127,8 +4128,9 @@ async function main() {
     const starBuf = astroStarBuffer(device);
     const noiseView = sky.noise.createView();
     let skyFor = null, skyPace = 1, cloudOwn = false, cloudOwnBake = false;
-    const shapeH0 = makeOceanH0(OCEAN_N, 220, [9.0, 0.6], 0.0006, [5, 56], 0.3, 0, 11);
-    const glintH0 = makeOceanH0(OCEAN_N, 4, [4.5, 0.3], 0.002, [0.08, 0.45], 0, 0.3, 29);
+    // web-ocean cascade windows on Windward's 3×128² tiles (their L≈1103/211/40/7/1.4/0.26 → ours 220/24/4).
+    const shapeH0 = makeOceanH0(OCEAN_N, 220, [7.0, 0.0], 0.00055, [5, 56], 0.32, 0, 11);
+    const glintH0 = makeOceanH0(OCEAN_N, 4, [7.0, 0.0], 0.0018, [0.08, 0.45], 0, 0.28, 29);
     const oceanU = new Float32Array(4);
     function oceanCascade(h0, size) {
       const store = (data, extra) => {
@@ -4147,7 +4149,7 @@ async function main() {
       const bg = groupOf(device, oceanLayout, [store(h0), store(new Float32Array(h0.length)), ub, view]);
       return { size, ub, view, bg };
     }
-    const chopH0 = makeOceanH0(OCEAN_N, 24, [6.5, 1.5], 0.001, [0.45, 5], 0, 0.1, 47, 1.6);
+    const chopH0 = makeOceanH0(OCEAN_N, 24, [7.0, 0.0], 0.0009, [0.45, 5], 0, 0.12, 47, 1.6);
     const cascades = [oceanCascade(shapeH0, 220), oceanCascade(glintH0, 4), oceanCascade(chopH0, 24)];
     mark('ocean');
     const shoreSim = await createShore(
@@ -4731,11 +4733,17 @@ async function main() {
       if (under && !deepSea && fieldSample(world, camX, camZ) < -6) ensureDeepSea();
       if (deepSea) deepSea.update(dt, time, camX, camY, camZ);
       // Continuous immersion for shaders (fog/fill/caustics) — no forced jump across 0.5.
-      // Latch still gates discrete app paths (reflections, bugs, audio).
+      // Latch still gates discrete app paths (bugs, audio). Reflections fade with immersion.
       // Zero immersion on dry foreshore even if phantom waveY briefly exceeds the eye.
-      let immersion = inundated ? Math.min(1, Math.max(0, (waterGap + 0.22) / 0.7)) : 0;
+      // Wider optical band (~1 m) so above↔under crosses without a tone/geometry pop.
+      let immersionRaw = inundated ? Math.min(1, Math.max(0, (waterGap + 0.38) / 1.05)) : 0;
       // Ease ends so the first/last centimetres do not pop tone.
-      immersion = immersion * immersion * (3 - 2 * immersion);
+      immersionRaw = immersionRaw * immersionRaw * (3 - 2 * immersionRaw);
+      // Temporal smooth — waveY jitter at the waterline must not flash optics.
+      const immRate = 1 - Math.exp(-dt * (underLatch || immersionRaw > 0.55 ? 10 : 7));
+      immersionSmooth += (immersionRaw - immersionSmooth) * immRate;
+      if (!inundated && immersionSmooth < 0.02) immersionSmooth = 0;
+      const immersion = immersionSmooth;
       // Disk centred on the eye. The old square stopped at 6.4 km, so from altitude its
       // edge crossed the frame. Stay inside the 36 km far plane: a vertex past it, pulled
       // back by hand, clipped into a sheet that painted over the island.
@@ -4763,9 +4771,9 @@ async function main() {
       // Float 87 is the sea-disk exponent, so the fade lives in the trailing grassFade field.
       const grassEnd = stream.enabled ? (340 + Math.max(0, camY - 4) * 3.4) : 0;
       uf[264] = grassEnd;
-      // Skip unused planar-reflection *pass* while submerged (Snell path does not sample it).
-      // Above-water reflection quality/settings are unchanged — not a fidelity cut.
-      if (under) uf[86] = 0;
+      // Skip planar-reflection pass only once fully submerged (Snell does not sample it).
+      // Keep it alive through the waterline band so reflections do not hard-cut mid-cross.
+      if (immersion > 0.88) uf[86] = 0;
 
       {
         // The sky is rebaked a strip a frame, which follows the clock and the drift of the
@@ -4775,15 +4783,12 @@ async function main() {
         const want = skyFor === null ? 1 : 1 + Math.abs(key - skyFor) * 900;
         skyFor = key;
         skyPace = Math.max(1, Math.min(skyPace + 1, Math.max(want, skyPace - 0.25)));
-        // Half-res volume pass owns low cloud from any eye height (beach included), so the
-        // sky is a true 3D density march instead of the coarse strip bake alone. Hysteresis
-        // only for underwater: the volume pass already early-outs when F.under is set, and
-        // a rebake keeps the panorama from double-drawing the deck on the way back up.
-        const wantOwn = !under;
-        if (wantOwn !== cloudOwn) { cloudOwn = wantOwn; }
-        if (cloudOwn !== cloudOwnBake) { cloudOwnBake = cloudOwn; sky.reset(); }
+        // Volume always owns low cloud at any eye height. Underwater early-out is continuous
+        // underK() in fsCloudVol — never flip cloudOwn / sky.reset() on dive (that flashed).
+        cloudOwn = true;
+        cloudOwnBake = true;
         // Float 265 is the tail after grassFade. Float 87 stays the sea-disk exponent.
-        uf[265] = cloudOwn ? 1 : 0;
+        uf[265] = 1;
         sky.plan(uf, skyPace);
       }
       // Reflected camera, for the water mirror — skipped entirely when reflections are off.
@@ -4911,7 +4916,7 @@ async function main() {
       {
         // Upload cascade clocks before the compute pass (no mid-pass writeBuffer churn).
         for (const c of cascades) {
-          oceanU[0] = time; oceanU[1] = c.size;
+          oceanU[0] = time; oceanU[1] = c.size; oceanU[2] = OCEAN_CHOP;
           device.queue.writeBuffer(c.ub, 0, oceanU);
         }
         // Every cascade's spectrum is advanced and transformed in one compute pass.
@@ -5097,14 +5102,15 @@ async function main() {
       if (OFFSCREEN) {
         // ?perf: every frame (FPS includes full water/shore). ?read: only capture frames —
         // continuous offscreen+mapAsync on SwiftShader starves GPU readback.
-        if (readTex && (qstr.has('perf') || frames === READ_AT || seqHit)) {
+        // ?read: capture on/after rf once (exact == misses if readTex was null that frame).
+        if (readTex && (qstr.has('perf') || (READ && !window.__png && frames >= READ_AT) || seqHit)) {
           drawSwap(readViews[0], readViews[1], true);
         }
       } else {
         drawSwap(context.getCurrentTexture().createView(), swapDepthView, true);
       }
       let doRead = false;
-      if (READ && readTex && (frames === READ_AT || seqHit) && !window.__reading) {
+      if (READ && readTex && !window.__png && (frames >= READ_AT || seqHit) && !window.__reading) {
         enc.copyTextureToBuffer(
           { texture: readTex },
           { buffer: readBuf, bytesPerRow: readBpr, rowsPerImage: viewH },

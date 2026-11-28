@@ -1,14 +1,11 @@
-// Spectral ocean. Two tiled FFT cascades: a wind-sea that displaces the
-// mesh, and a short-wave field whose slopes break the sun into glitter.
-// The long swell stays in the Gerstner set so the horizon is not a tiled patch.
-// Deep-water FFT stays coherent with seaAt / shore couple / breaker ribbon:
-// tiles never own overturn — localized ribbon + hinge read the same trip signals.
+// Primary ocean: Noniv/web-ocean Tessendorf core on Windward's WebGPU path.
+// 1:1 — JONSWAP+Donelan-Banner+swell, capillary ω²=gk+σk³, chop λ, Jacobian J.
+// Adapted — 3×128² tiles (not 6×256), spatial Dx=-λ∇η (not dual spectral FFT),
+// Windward disk mesh + SWE shore ownership (not CDLOD / open-ocean-only).
 
 const OCEAN_N = 128;
+const OCEAN_CHOP = 1.25; // web-ocean misc.x default
 
-// WGSL shared by everything that reads a cascade: the texel at `p` (in tiles, any value),
-// wrapped and weighted between its four neighbours. The sea's shader and the surf's solver
-// both include it, so the wave a breaker rides is the wave that is drawn.
 const OCEAN_TAP_WGSL = `
 fn oceanTap(tex: texture_2d<f32>, p: vec2<f32>) -> vec4<f32> {
   let q = fract(p) * ${OCEAN_N}.0;
@@ -25,7 +22,7 @@ const OCEAN_WGSL = `
 struct OceanU {
   time: f32,
   size: f32,
-  pad0: f32,
+  chop: f32,
   pad1: f32,
 }
 @group(0) @binding(0) var<storage, read> h0s: array<vec2<f32>>;
@@ -37,6 +34,7 @@ const ON: u32 = 128u;
 const OLOG: u32 = 7u;
 const TAU: f32 = 6.28318530718;
 const GRAV: f32 = 9.81;
+const SURF: f32 = 7.4e-5;
 
 fn cmul(a: vec2<f32>, b: vec2<f32>) -> vec2<f32> {
   return vec2<f32>(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
@@ -53,6 +51,7 @@ fn k_of(i: u32, size: f32) -> f32 {
   if (n >= 64) { n = n - 128; }
   return f32(n) * TAU / size;
 }
+fn omegaOf(k: f32) -> f32 { return sqrt(GRAV * k + SURF * k * k * k); }
 
 @compute @workgroup_size(16, 16)
 fn evolve(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -66,9 +65,8 @@ fn evolve(@builtin(global_invocation_id) id: vec3<u32>) {
   let h0n = h0s[nz * ON + nx];
   let k = vec2<f32>(k_of(x, U.size), k_of(z, U.size));
   let len = length(k);
-  // Deep water on purpose. Depth, shoaling and breaking are the Gerstner field
-  // (seaAt) plus the shore grid — these tiles are the open sea, not a SWE.
-  let w = sqrt(GRAV * len);
+  // web-ocean: deep-water + capillary; shore SWE still owns nearshore free surface.
+  let w = select(0.0, omegaOf(len), len > 1e-5);
   let ph = w * U.time;
   let e = vec2<f32>(cos(ph), sin(ph));
   let en = vec2<f32>(e.x, -e.y);
@@ -126,9 +124,23 @@ fn slopes(@builtin(global_invocation_id) id: vec3<u32>) {
   let hu = spec[((y + 1u) % ON) * ON + x].x;
   let hd = spec[((y + ON - 1u) % ON) * ON + x].x;
   let e = U.size / f32(ON);
-  let dx = (hr - hl) / (2.0 * e);
-  let dz = (hu - hd) / (2.0 * e);
-  textureStore(outTex, vec2<i32>(i32(x), i32(y)), vec4<f32>(h, dx, dz, 1.0));
+  let sx = (hr - hl) / (2.0 * e);
+  let sz = (hu - hd) / (2.0 * e);
+  // Jacobian of spatial chop Dx=-λ∂η/∂x (adapted; web-ocean does this spectrally).
+  let lam = U.chop;
+  let hrr = spec[y * ON + (x + 2u) % ON].x;
+  let hll = spec[y * ON + (x + ON - 2u) % ON].x;
+  let huu = spec[((y + 2u) % ON) * ON + x].x;
+  let hdd = spec[((y + ON - 2u) % ON) * ON + x].x;
+  let hru = spec[((y + 1u) % ON) * ON + (x + 1u) % ON].x;
+  let hrd = spec[((y + ON - 1u) % ON) * ON + (x + 1u) % ON].x;
+  let hlu = spec[((y + 1u) % ON) * ON + (x + ON - 1u) % ON].x;
+  let hld = spec[((y + ON - 1u) % ON) * ON + (x + ON - 1u) % ON].x;
+  let jxx = -lam * (hrr + hll - 2.0 * h) / (4.0 * e * e);
+  let jzz = -lam * (huu + hdd - 2.0 * h) / (4.0 * e * e);
+  let jxz = -lam * (hru - hrd - hlu + hld) / (4.0 * e * e);
+  let J = (1.0 + jxx) * (1.0 + jzz) - jxz * jxz;
+  textureStore(outTex, vec2<i32>(i32(x), i32(y)), vec4<f32>(h, sx, sz, J));
 }
 `;
 
@@ -151,7 +163,6 @@ function oceanBreve(x, bits) {
   for (let i = 0; i < bits; i++) y = (y << 1) | ((x >> i) & 1);
   return y;
 }
-// Inverse FFT matching the GPU butterflies, used only to scale the spectrum.
 function oceanIfft2(h0, n) {
   const bits = Math.log2(n) | 0;
   const spec = new Float32Array(h0);
@@ -200,22 +211,60 @@ function oceanIfft2(h0, n) {
   return spec;
 }
 
-// h0 is tightly packed vec2 (re, im). size is the tile in meters.
-// band is [minWavelength, maxWavelength] in meters. target is the std-dev
-// of height (shape) or of slope (glint) after the inverse transform.
+// web-ocean spectrum 1:1 (JONSWAP wind sea + Donelan-Banner + cos^{2s} swell), CPU h0.
+// band clips to this cascade's wavelength window (Windward 3-tile split of their 6 cascades).
 function makeOceanH0(n, size, wind, A, band, target, slopeTarget, seed, tilt) {
   const rnd = oceanRand(seed);
   const h0 = new Float32Array(n * n * 2);
   const g = 9.81;
+  const surf = 7.4e-5;
   const wx = wind[0], wz = wind[1];
-  const wlen = Math.hypot(wx, wz) || 1;
-  const wdx = wx / wlen, wdz = wz / wlen;
-  const L = (wlen * wlen) / g;
+  const U10 = Math.hypot(wx, wz) || 1;
+  const wDir = Math.atan2(wz, wx);
+  const fetch = 90000; // web-ocean fetchKm=90
+  const gamma = 3.3;
+  const swellHs = 1.8;
+  const swellDir = wDir + 0.35;
+  const swellLen = Math.max(band[1] * 0.85, band[0] * 2);
+  const swellWp = Math.sqrt(g * 2 * Math.PI / swellLen);
+  const swellSpread = 48;
+  const omegaOf = (k) => Math.sqrt(g * k + surf * k * k * k);
+  const dOmegaOf = (k) => (g + 3 * surf * k * k) / (2 * omegaOf(k));
+  const wrap = (a) => {
+    let x = a;
+    x = x - 2 * Math.PI * Math.floor((x + Math.PI) / (2 * Math.PI));
+    return x;
+  };
+  const jonswap = (w, wp, alpha, gam) => {
+    const sigma = w <= wp ? 0.07 : 0.09;
+    const d = (w - wp) / (sigma * wp);
+    const r = Math.exp(-0.5 * d * d);
+    const q = wp / w;
+    const q2 = q * q;
+    return alpha * g * g / (w * w * w * w * w) * Math.exp(-1.25 * q2 * q2) * Math.pow(gam, r);
+  };
+  const donelanBanner = (theta, w, wp) => {
+    const ratio = w / wp;
+    let beta;
+    if (ratio < 0.95) beta = 2.61 * Math.pow(ratio, 1.3);
+    else if (ratio < 1.6) beta = 2.28 * Math.pow(ratio, -1.3);
+    else {
+      const eps = -0.4 + 0.8393 * Math.exp(-0.567 * Math.log(ratio * ratio));
+      beta = Math.pow(10, eps);
+    }
+    const sh = 1 / Math.cosh(Math.min(20, Math.max(-20, beta * theta)));
+    return beta / (2 * Math.tanh(beta * Math.PI)) * sh * sh;
+  };
+  const cosSpread = (theta, s) => {
+    const q = Math.sqrt(s + 0.25) / (2 * Math.sqrt(Math.PI));
+    return q * Math.pow(Math.abs(Math.cos(theta * 0.5)), 2 * s);
+  };
   const kOf = (i) => {
     let k = i;
     if (k >= n / 2) k -= n;
     return k * Math.PI * 2 / size;
   };
+  const shortCut = 0.0012;
   for (let z = 0; z < n; z++) {
     for (let x = 0; x < n; x++) {
       const kx = kOf(x), kz = kOf(z);
@@ -225,33 +274,32 @@ function makeOceanH0(n, size, wind, A, band, target, slopeTarget, seed, tilt) {
       const k = Math.sqrt(k2);
       const lambda = Math.PI * 2 / k;
       if (lambda < band[0] || lambda > band[1]) { h0[o] = 0; h0[o + 1] = 0; continue; }
-      const kd = (kx * wdx + kz * wdz) / k;
-      // Wind sea + cross swell (Tessendorf/Phillips base).
-      const spread = (c, s) => Math.pow(Math.max(0, 0.5 * (1 + c)), s);
-      const sdx = wdx * 0.41 - wdz * 0.91;
-      const sdz = wdx * 0.91 + wdz * 0.41;
-      const swell = (kx * sdx + kz * sdz) / k;
-      const longW = Math.max(0, Math.min(1, (lambda - 12) / 30));
-      // Tighter wind-aligned spread so chop reads as one sea, not isotropic ripples.
-      const dir = spread(kd, 2.6) * 0.88 + spread(swell, 3.2) * (0.22 + longW * 0.12);
-      // JONSWAP peak: concentrates energy near the wind-sea peak so swell is not white noise.
-      const omega = Math.sqrt(g * k);
-      const wp = Math.sqrt(g / Math.max(L * 0.85, 1e-3)); // peak ~ wind-sea
-      const sigma = omega <= wp ? 0.07 : 0.09;
-      const jr = Math.exp(-0.5 * Math.pow((omega - wp) / (sigma * wp), 2));
-      const jonswap = Math.pow(3.3, jr);
-      const phillips = A * Math.exp(-1 / (k2 * L * L)) / (k2 * k2) * dir * jonswap * (tilt ? Math.pow(k, tilt) : 1);
-      // Phillips puts nearly all the energy in the longest waves the band allows, and
-      // a tile has only a few of those. Rolling them off moves the peak to wavelengths
-      // the tile holds dozens of, in many directions, so no single train is visible.
+      const w = omegaOf(k);
+      const theta = Math.atan2(kz, kx);
+      let Sw = 0;
+      if (U10 > 0.1) {
+        const alpha = 0.076 * Math.pow(U10 * U10 / (fetch * g), 0.22);
+        const wp = 22 * Math.pow(g * g / (U10 * fetch), 1 / 3);
+        Sw = jonswap(w, wp, alpha, gamma) * donelanBanner(wrap(theta - wDir), w, wp);
+      }
+      if (swellHs > 0.001) {
+        const gs = 6;
+        const hs4 = swellHs * 0.25;
+        const alphaS = hs4 * hs4 * 5 * Math.pow(swellWp, 4) / (g * g) * (1 - 0.287 * Math.log(gs));
+        Sw += jonswap(w, swellWp, alphaS, gs) * cosSpread(wrap(theta - swellDir), swellSpread);
+      }
+      Sw *= Math.exp(-k2 * shortCut * shortCut);
+      Sw *= dOmegaOf(k) / k;
+      // Legacy A + tilt keep cascade energy dials used by app.js callers.
+      Sw *= Math.max(A, 1e-8) * 1e4 * (tilt ? Math.pow(k, tilt) : 1);
+      const dk = 2 * Math.PI / size;
+      let amp = Math.sqrt(Math.max(Sw, 0)) * dk * 0.5;
       const u = Math.max(0, Math.min(1, (lambda - band[1] * 0.42) / (band[1] * 0.58)));
-      const roll = 1 - u * u * (3 - 2 * u);
-      const amp = Math.sqrt(Math.max(phillips, 0) * 0.5) * roll;
+      amp *= 1 - u * u * (3 - 2 * u);
       h0[o] = oceanGauss(rnd) * amp;
       h0[o + 1] = oceanGauss(rnd) * amp;
     }
   }
-  // A real height field needs h0(-k) = conj(h0(k)).
   for (let z = 0; z < n; z++) {
     for (let x = 0; x < n; x++) {
       const nx = (n - x) % n, nz = (n - z) % n;

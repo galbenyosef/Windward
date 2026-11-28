@@ -1678,8 +1678,8 @@ fn fishSkin(sp: i32, u: f32, v: f32, seed: f32) -> vec4<f32> {
   // moving lines, and the rest comes from the bright water above and the pale sand below.
   let depth = max(-in.world.y, 0.0);
   let absorb = exp(-depth * vec3<f32>(0.19, 0.06, 0.05));
-  var tint = vec3<f32>(1.0);
-  if (F.under > 0.5) { tint = vec3<f32>(0.8, 0.92, 0.94); }
+  let ukF = underK();
+  var tint = mix(vec3<f32>(1.0), vec3<f32>(0.8, 0.92, 0.94), ukF);
   let sun = F.sunCol * lit * absorb * tint;
   let nl = dot(n, F.sunDir);
   let ripple = caustic(in.world, length(F.camPos - in.world) * 0.0012).y * 2.2 * smoothstep(-0.3, 0.5, n.y);
@@ -1706,7 +1706,7 @@ fn fishSkin(sp: i32, u: f32, v: f32, seed: f32) -> vec4<f32> {
     col += vec3<f32>(0.12, 0.55, 0.72) * photo * pulse * (0.45 + 0.55 * underK());
   }
   // Seen through water, red goes first and everything drifts toward the colour of the water.
-  if (F.under > 0.5) { col *= exp(-dist * vec3<f32>(0.11, 0.02, 0.012)); }
+  col *= mix(vec3<f32>(1.0), exp(-dist * vec3<f32>(0.11, 0.02, 0.012)), ukF);
   return vec4<f32>(applyFog(col, in.world), 1.0);
 }
 `;

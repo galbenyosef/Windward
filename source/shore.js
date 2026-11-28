@@ -71,11 +71,10 @@ ${OCEAN_TAP_WGSL}
 fn oceanSample(xz: vec2<f32>) -> f32 {
   return oceanTap(shapeTex, rot2(xz) / 220.0).x;
 }
-// Noniv/web-ocean: FFT slope Jacobian fold proxy (break energy cue — not foam paint).
+// Noniv/web-ocean: real FFT Jacobian fold (texture .w) — break energy cue, not foam paint.
 fn fftFold(xz: vec2<f32>) -> f32 {
-  let s = oceanTap(shapeTex, rot2(xz) / 220.0).yz;
-  let jApprox = 1.0 - (s.x * s.x + s.y * s.y);
-  return smoothstep(0.55, 0.12, jApprox);
+  let t = oceanTap(shapeTex, rot2(xz) / 220.0);
+  return smoothstep(0.92, 0.35, t.w);
 }
 fn steepOf(i: i32) -> f32 {
   if (i == 0) { return U.steep.x; }
