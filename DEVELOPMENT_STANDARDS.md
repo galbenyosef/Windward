@@ -7,7 +7,7 @@ Hard rule: **application load + WebGPU shader/pipeline success are non-negotiabl
 ## Before every WGSL (or shader-adjacent) ship
 
 1. Edit source.
-2. Run `node source/wgsl-gate.mjs` (static reserved-id / `?:` scan + WebGPU `createShaderModule` + `getCompilationInfo` on every assembled module + smoke load).
+2. Run `node source/wgsl-gate.mjs` (static reserved-id / `?:` scan + WebGPU `createShaderModule` + `getCompilationInfo` on every assembled module + smoke load + device-loss recovery and thermal-hook smoke).
 3. JS build via `node source/build.mjs` (the gate runs build when needed).
 4. Browser load must reach Enter with no reserved-keyword, invalid-character, or pipeline/bind-group errors.
 5. Smoke ocean + underwater when those systems are in the baseline.
@@ -32,7 +32,7 @@ Disabling a feature (e.g. grass shadows) to restore Pages is allowed only as a h
 ```bash
 node source/build.mjs          # pack index.html (+ budget gate)
 node source/budget-gate.mjs    # gzip≤400 / brotli≤350 / critical≤200 (AEI Continuous ceilings)
-node source/wgsl-gate.mjs      # static + WebGPU compile + smoke load (required)
+node source/wgsl-gate.mjs      # static + WebGPU compile + smoke load + device-loss recovery (required)
 node source/wgsl-gate.mjs --static-only   # reserved-id / ?: scan only
 ```
 

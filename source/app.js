@@ -161,6 +161,17 @@ function cameraVectors(yaw, pitch, fwd, right, up) {
   up[1] = right[2] * fwd[0] - right[0] * fwd[2];
   up[2] = right[0] * fwd[1] - right[1] * fwd[0];
 }
+// Positive roll drops the right side of the frame (bank into a right turn).
+function rollBasis(fwd, right, up, roll) {
+  if (!roll) return;
+  const c = Math.cos(roll), s = Math.sin(roll);
+  const rx = right[0], ry = right[1], rz = right[2];
+  const ux = up[0], uy = up[1], uz = up[2];
+  right[0] = rx * c + ux * s; right[1] = ry * c + uy * s; right[2] = rz * c + uz * s;
+  up[0] = ux * c - rx * s; up[1] = uy * c - ry * s; up[2] = uz * c - rz * s;
+}
+// View-only. Collision, spots, and the shadow eye stay on the logical camera.
+const present = { y: 0, pitch: 0, roll: 0 };
 function lookYP(dx, dy, dz) {
   const horiz = Math.hypot(dx, dz) || 1e-4;
   return [Math.atan2(dx, -dz), Math.atan2(dy, horiz)];
@@ -1718,27 +1729,9 @@ function smooth01(e0, e1, x) {
   const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
   return t * t * (3 - 2 * t);
 }
-// Six geographic viewpoints (spots[]). Still used by goPlace, ?shot=, and Shift+1–6.
-const PLACES = [
-  { title: 'Palm Beach', line: 'White sand, leaning palms and the wash running up the shore', swatch: 'linear-gradient(#bfe0ea, #37a9a0 48%, #efe3c4 52%)' },
-  { title: 'Cliff Overlook', line: 'High on the bluff, with the cove and its shallows below', swatch: 'linear-gradient(#c9d8e2, #4f9f9c 46%, #2f5a3c 78%)' },
-  { title: 'Island From Above', line: 'The whole island, ringed by reef and turquoise water', swatch: 'radial-gradient(circle at 50% 55%, #2f6b3a 0 22%, #e4d6ae 23% 30%, #46bfae 31% 56%, #1d6a94)' },
-  { title: 'Lagoon Shallows', line: 'Knee-deep in clear water, with palms along the lagoon shore', swatch: 'linear-gradient(#d3ecee, #58c6b6 50%, #cfe3c4)' },
-  { title: 'Offshore', line: 'Out on the swell, the island standing across the water', swatch: 'linear-gradient(#b7cbe4 40%, #2c7a50 41% 47%, #1d6f98 48%, #0f4a70)' },
-  { title: 'Coral Garden', line: 'Under the surface, beside a coral head and its school', swatch: 'linear-gradient(#2a8fa2, #1f6f86 55%, #e8b7b0)' }
-];
-// Seven looks. The single Places strip and keys 1–7 snap the camera to each look's spot
-// instantly and leave weather, clouds, and hour alone. ?space=N still eases or snaps light.
-const wxRow = (id) => WEATHER[id].slice(1);
-const SPACES = [
-  { title: 'Golden Paradise', line: 'Late sun on the sand, the water gone to gold.', swatch: 'linear-gradient(#f6d7a2, #e08a3c 48%, #efe3c4)', hour: ENV_OPEN, wx: 'clear', v: wxRow('clear'), wet: 0, dur: 3.2, spot: 0 },
-  { title: 'Tropical Morning', line: 'Soft mist in the hollows and a young sun on the lagoon.', swatch: 'linear-gradient(#f7e7c1, #7ec8c3 52%, #d7ead0)', hour: 8, wx: 'clouds', v: [0.14, 0, 0.38, 0.74, 2.8, 0.18, 0.24, 0.06, 0.3, 0.18], wet: 0.22, dur: 3.0, spot: 3 },
-  { title: 'Blue Paradise', line: 'High sun, a clear sky and turquoise shallows.', swatch: 'linear-gradient(#9fd4f2, #1f7eb8 46%, #3ec6b0)', hour: 12, wx: 'clear', v: wxRow('clear'), wet: 0, dur: 2.6, spot: 3 },
-  { title: 'Cloud Kingdom', line: 'Towers over the island and a soft light underneath.', swatch: 'linear-gradient(#f4f7fb, #8aa4c4 42%, #4d6d58)', hour: ENV_H0, wx: 'clouds', v: [0.55, 0, 0, 0.5, 6.5, 0.55, 0.7, 0.4, 1.05, 0.35], wet: 0, dur: 3.6, spot: 2 },
-  { title: 'Sunset Dream', line: 'The sun in the sea, colour still held in the air.', swatch: 'linear-gradient(#f3a07a, #c45b78 44%, #2a3d6b)', hour: 18.02, wx: 'after', v: wxRow('after'), wet: 0.85, dur: 3.4, spot: 4 },
-  { title: 'Tropical Storm', line: 'A dark deck, heavy rain and a sea that stands up.', swatch: 'linear-gradient(#6d7888, #2c3a48 50%, #1a2830)', hour: ENV_H0, wx: 'storm', v: wxRow('storm'), wet: 1, dur: 3.8, spot: 1 },
-  { title: 'Moonlit Island', line: 'The moon on the lagoon, the palms gone to silhouette.', swatch: 'linear-gradient(#1b2740, #3d5a7a 48%, #c5d2e4)', hour: 22.5, wx: 'clear', v: [0.05, 0, 0.16, 0.4, 2.0, 0.12, 0.1, 0, 0.1, 0.45], wet: 0.05, dur: 3.6, spot: 0 }
-];
+// Card copy lives in a deferred chunk so the critical pack stays under the ceiling.
+// Direct eval so it can see WEATHER / ENV_OPEN and publish PLACES and SPACES here.
+eval(document.getElementById('ww-deferred-places').textContent);
 // The water the island opens with and keeps.
 const WATER = { amp: 1.05, spd: 0.95, frq: 0.86, dir: 0.08, layers: 7, cx: 0.9, rough: 0.09, refl: 0.82, refr: 1.15, alpha: 1, depthK: 0.55, sun: 1.02, sky: 1.02, sunAng: -0.1, sim: 1, rip: 0.75, ripSpd: 0.95, disturb: 0.85, ripSize: 1.15, deep: [0.012, 0.08, 0.11], shal: [0.05, 0.26, 0.24], mood: [0.55, 0.15, 0.12, 0.95] };
 const WP_KEYS = ['amp', 'spd', 'frq', 'dir', 'layers', 'cx', 'rough', 'refl', 'refr', 'alpha', 'depthK', 'sun', 'sky', 'sunAng', 'sim', 'rip', 'ripSpd', 'disturb', 'ripSize'];
@@ -1827,6 +1820,10 @@ function lerpAng(a, b, u) {
 function ease01(t) {
   const x = Math.max(0, Math.min(1, t));
   return x * x * (3 - 2 * x);
+}
+function smoother01(t) {
+  const x = Math.max(0, Math.min(1, t));
+  return x * x * x * (x * (x * 6 - 15) + 10);
 }
 function putPlace(p) {
   WP_KEYS.forEach((k) => { wp[k] = p[k]; });
@@ -1942,7 +1939,7 @@ function goPlace(i, animate) {
 function advanceTrip(dt) {
   const s = spots[trip.i];
   trip.t += dt;
-  const u = ease01(trip.t / trip.dur);
+  const u = smoother01(trip.t / trip.dur);
   if (u >= 1) { const i = trip.i; trip = null; goSpot(i); return; }
   const arc = Math.sin(Math.PI * u);
   camX = trip.x + (s.x - trip.x) * u;
@@ -1951,9 +1948,11 @@ function advanceTrip(dt) {
   // Never through the ground, whatever the arc missed. Both ends are exact: one is under water.
   const d = Math.min(2, fieldSample(world, camX, camZ) + 0.5 - camY);
   if (d > -2 && trip.far) camY += (d + 2) * (d + 2) / 8 * Math.min(1, arc * 8);
-  yaw = lerpAng(trip.yaw, s.yaw, u);
+  // The look arrives a little before the body, so the flight feels aimed.
+  const look = smoother01(Math.min(1, (trip.t / trip.dur) * 1.22));
+  yaw = lerpAng(trip.yaw, s.yaw, look);
   // Looking a little down at the island while high over it.
-  pitch = trip.pitch + (s.pitch - trip.pitch) * u - arc * Math.min(0.3, trip.lift / 150);
+  pitch = trip.pitch + (s.pitch - trip.pitch) * look - arc * Math.min(0.3, trip.lift / 150);
 }
 function dropRipple(cx, cy) {
   const canvas = $('c');
@@ -3048,6 +3047,17 @@ function goSpot(i) {
 
 async function main() {
   try {
+    let gpuBack = null;
+    try {
+      const raw = sessionStorage.getItem('wwgl');
+      if (raw) {
+        sessionStorage.removeItem('wwgl');
+        sessionStorage.removeItem('ww-boot');
+        const o = JSON.parse(raw);
+        if (o && o.at && Date.now() - o.at < 30000) gpuBack = o;
+      }
+    } catch (e) {}
+    if (gpuBack) { window.__gpuRecovered = gpuBack; PERF.recovered = 1; }
     let dropped = false;
     try {
       if (sessionStorage.getItem('ww-boot') === '1') {
@@ -3304,26 +3314,46 @@ async function main() {
       standZ = shore.z - shore.fz * back;
       const standH = fieldSample(world, standX, standZ);
       eye = Math.max(standH, 0.05) + 1.62;
-      pitchBeach = -0.1;
+      // Horizon a little higher so the wash stays in the lower third of the frame.
+      pitchBeach = -0.07;
     } else {
       byaw = downhillYaw(world, beach.x, beach.z);
       standX = beach.x; standZ = beach.z;
       eye = beach.h + 1.55;
-      pitchBeach = -0.2;
+      pitchBeach = -0.16;
     }
     const wade = findShallows(world, lagoon, sdx, sdz) || { x: lagoon.x, z: lagoon.z, h: lagoon.h, yaw: downhillYaw(world, lagoon.x, lagoon.z) };
+    // Whole island inside a 60° frame: range 620 m at ~30° down is about 720 m across.
+    const aerial = (function () {
+      const aimX = 8, aimY = 4, aimZ = -6, range = 620, depress = 0.52;
+      const horiz = range * Math.cos(depress), az = sunYaw + 2.15;
+      const x = aimX - Math.sin(az) * horiz, z = aimZ + Math.cos(az) * horiz;
+      const y = aimY + range * Math.sin(depress);
+      const yp = lookYP(aimX - x, aimY - y, aimZ - z);
+      return { x: x, y: y, z: z, yaw: yp[0], pitch: yp[1], fly: true, dive: 0 };
+    })();
+    // Step seaward until the bed is a few metres down, then look back at the beach
+    // from just over the swell so the island sits on the horizon.
+    const offshore = (function () {
+      let x = beach.x + sdx * 38, z = beach.z + sdz * 38, found = false;
+      for (let d = 48; d <= 240; d += 8) {
+        const nx = beach.x + sdx * d, nz = beach.z + sdz * d, h = fieldSample(world, nx, nz);
+        if (h > -0.4) continue;
+        x = nx; z = nz; found = true;
+        if (h < -5 && d >= 96) break;
+      }
+      const y = found ? 3.15 : 2.6;
+      const yp = lookYP(beach.x - x, beach.h + 2.4 - y, beach.z - z);
+      return { x: x, y: y, z: z, yaw: yp[0], pitch: Math.max(-0.1, Math.min(0.05, yp[1])), fly: true, dive: 0 };
+    })();
     spots = [
       { x: standX, y: eye, z: standZ, yaw: byaw, pitch: pitchBeach, fly: false, dive: 0 },
-      { x: cliff.x, y: cliff.h + 1.7, z: cliff.z, yaw: downhillYaw(world, cliff.x, cliff.z), pitch: -0.28, fly: false, dive: 0 },
-      { x: 30, y: 168, z: 150, yaw: 0, pitch: -0.7, fly: true, dive: 0 },
-      { x: wade.x, y: wade.h + 1.65, z: wade.z, yaw: wade.yaw, pitch: -0.1, fly: false, dive: 0 },
-      { x: beach.x + sdx * 38, y: 2.6, z: beach.z + sdz * 38, yaw: face + Math.PI, pitch: -0.05, fly: true, dive: 0 },
-      { x: (lagoon.x + 150) * 0.5, y: -1.1, z: lagoon.z, yaw: face, pitch: 0.45, fly: false, dive: 2.2 }
+      { x: cliff.x, y: cliff.h + 1.7, z: cliff.z, yaw: downhillYaw(world, cliff.x, cliff.z), pitch: -0.36, fly: false, dive: 0 },
+      aerial,
+      { x: wade.x, y: wade.h + 1.65, z: wade.z, yaw: wade.yaw, pitch: -0.08, fly: false, dive: 0 },
+      offshore,
+      { x: (lagoon.x + 150) * 0.5, y: -1.1, z: lagoon.z, yaw: face, pitch: 0.38, fly: false, dive: 2.2 }
     ];
-    // Aerial look-at
-    const aerial = spots[2];
-    const yp = lookYP(10 - aerial.x, 6 - aerial.y, 0 - aerial.z);
-    aerial.yaw = yp[0]; aerial.pitch = yp[1];
 
     const scatter = new Scatter();
     walkHits = [];
@@ -4331,18 +4361,76 @@ async function main() {
     }
     let shoreWarm = 200;
     let fishCam = null, birdNear = 0;
+    let stridePh = 0, presentYaw = yaw, hopWas = 0, landKick = 0;
+    // Body camera for play only. Captures, the benchmark, and scripted framings stay exact.
+    function stepPresent(dt) {
+      const quiet = qstr.has('shot') || qstr.has('read') || qstr.has('perf')
+        || (typeof WW_BENCH !== 'undefined' && WW_BENCH.active())
+        || fishCam || (bugCam && bugCam.a) || sunView || mode !== 2 || orbit;
+      document.body.classList.toggle('present', !!(trip && mode === 2 && !qstr.has('shot') && !qstr.has('read')));
+      if (quiet) {
+        present.y = present.pitch = present.roll = 0;
+        presentYaw = yaw; hopWas = hop; landKick = 0;
+        return;
+      }
+      let dyaw = yaw - presentYaw;
+      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      presentYaw = yaw;
+      const rate = dyaw / Math.max(dt, 1e-3);
+      const speed = Math.hypot(velX, velZ);
+      const sprint = !!(K.ShiftLeft || K.ShiftRight);
+      const flying = fly || !!trip;
+      let targetY = 0, targetP = 0, targetR = 0;
+      if (flying) {
+        landKick = 0;
+        targetR = Math.max(-0.085, Math.min(0.085, rate * 0.075));
+      } else {
+        const bed = fieldSample(world, camX, camZ);
+        const sea = waveY(world, camX, camZ, time);
+        const swimming = bed < sea - 0.25;
+        const amp = dive > 0.8 ? 0.004 : swimming ? 0.014 : (sprint ? 0.04 : 0.026);
+        if (speed > 0.35) stridePh += dt * (swimming ? 1.05 : sprint ? 2.15 : 1.65) * Math.PI * 2;
+        const bob = Math.sin(stridePh);
+        if (speed > 0.35) {
+          targetY = bob * bob * amp;
+          targetP = -Math.abs(bob) * amp * 0.22;
+        } else {
+          targetY = Math.sin(time * 1.55) * 0.009;
+          targetP = Math.sin(time * 1.55 + 0.6) * 0.0035;
+        }
+        const lateral = velX * Math.cos(yaw) + velZ * Math.sin(yaw);
+        targetR = Math.max(-0.028, Math.min(0.028, lateral * 0.0035 + rate * 0.012));
+        if (hopWas > 0.08 && hop <= 0) landKick = 0.016;
+        landKick *= Math.exp(-dt * 9);
+        targetP += landKick;
+      }
+      hopWas = hop;
+      const k = 1 - Math.exp(-dt * (speed > 0.35 || flying ? 12 : 6));
+      present.y += (targetY - present.y) * k;
+      present.pitch += (targetP - present.pitch) * k;
+      present.roll += (targetR - present.roll) * k;
+    }
 
     const nearC = [0, 0, 0];
     const nearCand = [0, 0, 0];
     function fillCam(arr, eyeX, eyeY, eyeZ, cyaw, cpitch, clipBelow, underFlag) {
       cameraVectors(cyaw, cpitch, fwd, right, up);
-      const eye = [eyeX, eyeY, eyeZ];
-      viewFrom(eye, right, up, fwd, V);
+      // Shadows and streaming stay on this basis. Presentation is the picture only.
+      const lfx = fwd[0], lfy = fwd[1], lfz = fwd[2];
+      const lrx = right[0], lry = right[1], lrz = right[2];
+      const lux = up[0], luy = up[1], luz = up[2];
+      const eyeYv = eyeY + present.y;
+      if (present.y || present.pitch || present.roll) {
+        cameraVectors(cyaw, cpitch + present.pitch, fwd, right, up);
+        rollBasis(fwd, right, up, present.roll);
+      }
+      viewFrom([eyeX, eyeYv, eyeZ], right, up, fwd, V);
       perspective(P, fov, viewW / viewH, near, far);
       matmul(P, V, VP);
       invert(VP, INV);
       arr.set(VP, 0); arr.set(INV, 16);
-      arr[48] = eyeX; arr[49] = eyeY; arr[50] = eyeZ; arr[51] = time;
+      arr[48] = eyeX; arr[49] = eyeYv; arr[50] = eyeZ; arr[51] = time;
       arr[55] = underFlag;
       arr[60] = 0.73; arr[61] = 0.79; arr[62] = 0.84; arr[63] = Math.tan(fov * 0.5);
       arr[64] = right[0]; arr[65] = right[1]; arr[66] = right[2]; arr[67] = viewW / viewH;
@@ -4385,8 +4473,9 @@ async function main() {
       // Sample with the locked bake VP (updated only when the island map is redrawn).
       if (haveLockedSH) arr.set(lockedSHVP, 156);
       else { lockedSHVP.set(SHVP); haveLockedSH = true; arr.set(lockedSHVP, 156); }
-      // The near box sits ahead of the eye and moves in whole texels, so its edges do not crawl.
-      const hx = fwd[0], hz = fwd[2], hl = Math.hypot(hx, hz) || 1;
+      // The near box sits ahead of the logical eye and moves in whole texels, so a step
+      // or a breath does not crawl the shadow map.
+      const hx = lfx, hz = lfz, hl = Math.hypot(hx, hz) || 1;
       let ncx = eyeX + hx / hl * NEAR_R * 0.55, ncy = Math.max(eyeY - 1.5, 0), ncz = eyeZ + hz / hl * NEAR_R * 0.55;
       const tex = NEAR_R * 2 / NEAR_RES;
       const pa = ncx * srx + ncy * sry + ncz * srz, pb = ncx * sux + ncy * suy + ncz * suz;
@@ -4415,9 +4504,45 @@ async function main() {
       arr[60] = 0.73 * (1 - over * 0.4) + over * 0.52;
       arr[61] = 0.79 * (1 - over * 0.35) + over * 0.54;
       arr[62] = 0.84 * (1 - over * 0.22) + over * 0.58;
+      fwd[0] = lfx; fwd[1] = lfy; fwd[2] = lfz;
+      right[0] = lrx; right[1] = lry; right[2] = lrz;
+      up[0] = lux; up[1] = luy; up[2] = luz;
     }
 
-    device.lost.then((info) => { window.__gpuerr = 'lost ' + (info && info.message); console.error('LOST', info && info.message); });
+    let frameStop = false, rafId = 0, lossHandled = false;
+    function scheduleFrame() {
+      if (!frameStop) rafId = requestAnimationFrame(frame);
+    }
+    function onDeviceLost(info) {
+      const reason = (info && info.reason) || 'unknown';
+      const message = (info && info.message) || '';
+      window.__gpuLost = { reason, message, at: Date.now(), recover: reason !== 'destroyed' };
+      window.__gpuerr = 'lost ' + message;
+      console.error('LOST', reason, message);
+      if (reason === 'destroyed' || lossHandled) return;
+      lossHandled = true;
+      frameStop = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      let n = 1;
+      try {
+        n = (parseInt(sessionStorage.getItem('wwgln') || '0', 10) || 0) + 1;
+        sessionStorage.setItem('wwgln', String(n));
+      } catch (e) {}
+      if (n > 2) return fail('Graphics device lost. Reload to try again.');
+      try {
+        sessionStorage.removeItem('ww-boot');
+        sessionStorage.setItem('wwgl', JSON.stringify({
+          reason, message, at: Date.now(), attempts: n,
+          cam: [camX, camY, camZ, yaw, pitch], mode, fly: !!fly
+        }));
+      } catch (e) {}
+      setStatus('Restoring graphics…', 0.15);
+      const u = new URL(location.href);
+      u.searchParams.delete('gpuloss');
+      location.replace(u.href);
+    }
+    device.lost.then(onDeviceLost);
+    window.__onDeviceLost = onDeviceLost;
     // Tufts that can cast into the near box, closest first if the box is crowded.
     function packNearGrass() {
       const cx = nearCand[0], cz = nearCand[2];
@@ -4449,6 +4574,7 @@ async function main() {
       if (n) device.queue.writeBuffer(nearGrassB, 0, nearGrassArr.subarray(0, n * 4));
     }
     function frame(now) {
+      if (frameStop) return;
       const c0 = performance.now();
       try { frameBody(now); if (frames > 4) { PERF.cpuN = (PERF.cpuN || 0) + 1; PERF.cpuMs = (PERF.cpuMs || 0) + performance.now() - c0; } } catch (err) { window.__gpuerr = String(err && err.stack || err); console.error('FRAME', err); }
     }
@@ -4541,10 +4667,14 @@ async function main() {
         mark('ready');
         if (qstr.has('perf')) console.log('PERF ' + JSON.stringify(PERF));
         window.__ready = 1;
-        try { sessionStorage.removeItem('ww-boot'); } catch (e) {}
+        try { sessionStorage.removeItem('ww-boot'); sessionStorage.removeItem('wwgln'); } catch (e) {}
         goEl.hidden = false;
         statusEl.textContent = '';
         barEl.parentElement.hidden = true;
+        if (qstr.get('gpuloss') === '1' && !window.__gpuRecovered) {
+          onDeviceLost({ message: 'gpuloss' });
+          return;
+        }
       }
       // Wall-clock for FPS (READ freezes sim dt at 1/30 — that must not fake the meter).
       ft[ftI] = Math.min(0.25, Math.max(rawDt, 1e-4)); ftI = (ftI + 1) % ft.length; if (ftN < ft.length) ftN++;
@@ -4777,6 +4907,7 @@ async function main() {
         if (kSea > 12) kSea = 12;
       }
 
+      stepPresent(dt);
       fillCam(uf, camX, camY, camZ, yaw, pitch, 0, immersion);
       uf[80] = ox; uf[81] = oz; uf[82] = reach; uf[83] = fieldDamp(world, camX, camZ);
       uf[87] = kSea;
@@ -4808,8 +4939,9 @@ async function main() {
       }
       // Reflected camera, for the water mirror — skipped entirely when reflections are off.
       if (uf[86] > 0.5) {
-        cameraVectors(yaw, -pitch, rfwd, rright, rup);
-        const rex = camX, rey = -camY, rez = camZ;
+        cameraVectors(yaw, -(pitch + present.pitch), rfwd, rright, rup);
+        rollBasis(rfwd, rright, rup, present.roll);
+        const rex = camX, rey = -(camY + present.y), rez = camZ;
         viewFrom([rex, rey, rez], rright, rup, rfwd, V);
         perspective(P, fov, viewW / viewH, near, far);
         matmul(P, V, RVP);
@@ -5159,7 +5291,7 @@ async function main() {
             window.__gpuerr = 'read timeout';
             console.error('READ timeout');
             window.__reading = false;
-            requestAnimationFrame(frame);
+            scheduleFrame();
           }
         }, 420000);
         device.queue.onSubmittedWorkDone().then(() => buf.mapAsync(GPUMapMode.READ)).then(() => {
@@ -5193,7 +5325,7 @@ async function main() {
             console.log('PERF top view ' + top(mainDraws) + ' | shadow ' + top(nearDraws));
             console.log('PERF cpu ' + (PERF.cpuMs / PERF.cpuN).toFixed(2) + ' ms/frame over ' + PERF.cpuN + ', plant triangles: view ' + tri(mainDraws) + ', mirror ' + tri(reflDraws) + ', near shadow ' + tri(nearDraws));
           }
-          requestAnimationFrame(frame);
+          scheduleFrame();
         }).catch((err) => { clearTimeout(readWatch); window.__gpuerr = String(err); window.__reading = false; console.error('READ', err); });
         return;
       }
@@ -5286,11 +5418,11 @@ async function main() {
         device.queue.onSubmittedWorkDone().then(() => {
           window.__gpuWaitMs = performance.now() - tGpu0;
           PERF.gpuWaitLastMs = window.__gpuWaitMs;
-          requestAnimationFrame(frame);
-        }).catch(() => requestAnimationFrame(frame));
+          scheduleFrame();
+        }).catch(() => scheduleFrame());
         return;
       }
-      requestAnimationFrame(frame);
+      scheduleFrame();
     }
 
     bootKeys();
@@ -5432,7 +5564,6 @@ async function main() {
           const st = qstr.has('bst') ? num('bst') : null;
           bugCam = { a: bugLife.find(qstr.get('bug'), st) || bugLife.find(qstr.get('bug'), null), d: num('bd') || 0.3, turn: num('turn'), up: num('fup'), tilt: num('tilt') };
           if (bugCam.a) { fly = true; if (qstr.has('hold')) { bugCam.a.t = 1e3; bugCam.a.pin = true; } }
-          console.log('DBG bug ' + JSON.stringify(bugLife.lvl) + ' sites ' + Object.keys(bugLife.sites).map((k) => k + ':' + bugLife.sites[k].length / 5).join(' ') + ' found ' + (bugCam.a ? [bugCam.a.x, bugCam.a.y, bugCam.a.z, bugCam.a.st].join(',') : 'none'));
         }
         if (qstr.has('birdsp') || qstr.has('bwarm')) {
           envStep(0, time, wp.mood[1], wp.mood[2], wp.dir, wp.amp);
@@ -5483,7 +5614,26 @@ async function main() {
       device.queue.submit([seedEnc.finish()]);
     }
 
-    requestAnimationFrame(frame);
+    const back = window.__gpuRecovered;
+    if (back && back.cam && back.cam.length >= 5 && !qstr.has('shot') && !qstr.has('studio') && !qstr.has('read')) {
+      const c = back.cam;
+      if (c.every(Number.isFinite)) {
+        camX = c[0]; camY = c[1]; camZ = c[2]; yaw = c[3]; pitch = c[4];
+        fly = !!back.fly;
+        if (back.mode === 2) {
+          mode = 2;
+          document.body.classList.add('playing');
+          goEl.hidden = false;
+          statusEl.textContent = '';
+          if (barEl.parentElement) barEl.parentElement.hidden = true;
+          hintEl.textContent = 'Restored';
+          showHint = 4;
+          hintEl.classList.add('show');
+        }
+      }
+    }
+
+    scheduleFrame();
   } catch (err) {
     console.error(err);
     fail((err && err.stack) || String(err));

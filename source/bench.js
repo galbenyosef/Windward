@@ -1,13 +1,17 @@
 // Abyssal Garden–style development benchmark (inspired by Noniv/abyssal-garden, MIT).
 // After Enter: B runs the timed path, G flies it without logging. ?bench=1 auto-starts B.
+// ?thermal=N repeats that same path N times (default 3) and reports early vs late frame time.
 // Holds the chosen quality preset fixed (no silent resolution cuts) during the run.
-const WW_BENCH = (() => {
+// var, not const: this file is indirect-eval'd from a deferred script, and const
+// stays inside that eval. The page looks up WW_BENCH on the global object.
+var WW_BENCH = (() => {
   const LOGN = 1 << 14;
   const logFrame = new Float32Array(LOGN);
   const logGpu = new Float32Array(LOGN);
   const logCpu = new Float32Array(LOGN);
   const logCull = new Float32Array(LOGN);
   let flying = false, bench = false, nFrame = 0, nGpu = 0, nCpu = 0, lastT = 0;
+  let thermal = false, thermalLoops = 1, thermalPass = 0;
   let path = null, pathLut = null, pathLen = 0, flyT = 0, flyDur = 55;
   let api = null;
   let lastDraws = 0, lastInst = 0, lastPasses = 0;
@@ -46,7 +50,7 @@ const WW_BENCH = (() => {
       else if (c.avg > 10 && c.avg > g.avg * 1.25) bottleneck = cull && cull.avg > 3 ? 'CPU-cull' : 'CPU';
       else bottleneck = 'balanced';
     } else if (c && c.avg > 12) bottleneck = cull && cull.avg > 3 ? 'CPU-cull' : 'CPU';
-    return {
+    const report = {
       frames: f.n,
       fpsAvg,
       fps1pct: fps1,
@@ -61,6 +65,30 @@ const WW_BENCH = (() => {
       passes: lastPasses,
       gpuQuery: !!g
     };
+    if (thermal) report.thermal = thermalFromLog();
+    return report;
+  };
+
+  // First fifth of the samples against the last fifth. Rise above 1 means the run slowed.
+  const sampleThermal = (samples) => {
+    const n = samples ? samples.length : 0;
+    if (n < 2) return { n: n, cut: 0, earlyMs: 0, lateMs: 0, rise: 1 };
+    const cut = Math.max(1, Math.floor(n * 0.2));
+    let early = 0, late = 0;
+    for (let i = 0; i < cut; i++) early += samples[i];
+    for (let i = n - cut; i < n; i++) late += samples[i];
+    const earlyMs = early / cut, lateMs = late / cut;
+    return { n: n, cut: cut, earlyMs: earlyMs, lateMs: lateMs, rise: earlyMs > 0 ? lateMs / earlyMs : 1 };
+  };
+
+  const thermalFromLog = () => {
+    const samples = [];
+    for (let i = 0; i < nFrame; i++) samples.push(logFrame[i]);
+    const s = sampleThermal(samples);
+    s.loops = thermalLoops;
+    s.pass = thermalPass;
+    s.active = !!(flying && thermal);
+    return s;
   };
 
   const fmt = (o) => `avg ${o.avg.toFixed(2)}  p99 ${o.p99.toFixed(2)}  max ${o.max.toFixed(2)} ms`;
@@ -75,9 +103,10 @@ const WW_BENCH = (() => {
       `GPU     ${r.gpuMs ? fmt(r.gpuMs) : 'timestamp-query unavailable'}`,
       `bound   ${r.bottleneck}`,
       `draws   ${r.draws}  inst ${r.instances}  passes ${r.passes}`,
+      r.thermal ? `thermal ${r.thermal.loops} passes  early ${r.thermal.earlyMs.toFixed(2)}  late ${r.thermal.lateMs.toFixed(2)}  rise ${r.thermal.rise.toFixed(2)}` : '',
       `note    quality locked — no resolution/density cuts; compare GPU ms not FPS alone`
     ];
-    const text = lines.join('\n');
+    const text = lines.filter(Boolean).join('\n');
     console.log('BENCH ' + JSON.stringify(r));
     if (api && api.show) api.show(text);
     return text;
@@ -142,6 +171,7 @@ const WW_BENCH = (() => {
             if (!path) return false;
             flying = true;
             bench = code === 'KeyB';
+            thermal = false; thermalLoops = 1; thermalPass = 0;
             flyT = 0; lastT = 0; nFrame = nGpu = nCpu = 0;
             if (bench && api.lockQuality) api.lockQuality(true);
             if (api.show) api.show(bench ? 'Benchmark running…' : 'Fly-through…');
@@ -163,6 +193,13 @@ const WW_BENCH = (() => {
       flyT += dtr / 1000;
       if (bench && nFrame < LOGN) logFrame[nFrame++] = dtr;
       if (flyT >= flyDur) {
+        // A thermal run repeats the same path so early frames can be compared with late ones.
+        if (thermal && thermalPass + 1 < thermalLoops) {
+          thermalPass++;
+          flyT = 0;
+          lastT = 0;
+          return poseAt(0);
+        }
         const r = bench ? summarize() : null;
         if (bench && api && api.lockQuality) api.lockQuality(false);
         stop();
@@ -187,6 +224,30 @@ const WW_BENCH = (() => {
       lastInst = inst | 0;
     },
     summarize,
-    print
+    print,
+    sampleThermal,
+    thermalStart(loops) {
+      if (!path) return false;
+      thermal = true;
+      thermalLoops = Math.max(1, Math.min(8, (loops | 0) || 3));
+      thermalPass = 0;
+      flying = true;
+      bench = true;
+      flyT = 0; lastT = 0; nFrame = nGpu = nCpu = 0;
+      if (api && api.lockQuality) api.lockQuality(true);
+      if (api && api.show) api.show('Thermal bench… ' + thermalLoops + ' passes');
+      return true;
+    },
+    thermalReport() { return thermalFromLog(); }
   };
+})();
+// ?thermal=N starts after Enter. Kept off the critical pack.
+(() => {
+  const q = new URLSearchParams(location.search);
+  if (!q.has('thermal')) return;
+  const go = document.getElementById('go');
+  if (!go) return;
+  go.addEventListener('click', () => {
+    setTimeout(() => WW_BENCH.thermalStart(parseInt(q.get('thermal'), 10) || 3), 500);
+  }, { once: true });
 })();

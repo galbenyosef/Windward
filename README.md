@@ -18,7 +18,7 @@ Open the [live page](https://jordanz00.github.io/Windward/), or clone the repo a
 python3 -m http.server 4177
 ```
 
-Wait for the coast to finish generating, then press **Enter**. First person on the beach: mouse looks, `W` `A` `S` `D` or arrows move. Click the view if look is not locked. **Places** (`1`–`7`) snaps the camera to each look instantly without changing weather, clouds, or hour. `Shift`+`1`–`6` still jumps to the six geographic spots. **Fly** (`F`) leaves the ground. **Watch** (`C`) hides the UI.
+Wait for the coast to finish generating, then press **Enter**. First person on the beach: mouse looks, `W` `A` `S` `D` or arrows move. Click the view if look is not locked. **Places** (`1`–`7`) snaps the camera to each look instantly without changing weather, clouds, or hour. `Shift`+`1`–`6` still jumps to the six geographic spots. **Fly** (`F`) leaves the ground. **Watch** (`C`) hides the UI and letterboxes the frame.
 
 | | |
 |---|---|
@@ -29,7 +29,7 @@ Wait for the coast to finish generating, then press **Enter**. First person on t
 | Travel | Places · `1`–`7` snap instantly (weather/clouds/hour unchanged) · Shift+`1`–`6` geographic spots |
 | Fly | `F` · `W` follows look · Space up · `Q` down |
 | Dive / rise | `Q` dive · Space rise while swimming |
-| Watch | `C` · Esc restores controls |
+| Watch | `C` hides the UI and letterboxes · Esc restores |
 | Time of day | Hour menu or `T` snaps instantly to a stop (Shift reverses); no full-day chase |
 | Weather | Weather, or `R` (Shift reverses) |
 | Mute / audio | `M` mute · `N` music · `X` effects · `[` `]` music level |

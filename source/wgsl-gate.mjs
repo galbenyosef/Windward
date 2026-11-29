@@ -4,8 +4,10 @@
  * 1) Static scan of every WGSL-ish template for reserved ids + ?: 
  * 2) WebGPU createShaderModule + getCompilationInfo on assembled modules
  * 3) Smoke-load index.html and require wgsl/ocean/shore/pipelines marks with no fail UI
+ * 4) Thermal-bench hook (early vs late frame time) and device.lost recovery
+ *    (intentional destroy stays down; an unexpected loss reloads onto a new device)
  *
- * Usage: node source/wgsl-gate.mjs [--static-only] [--skip-load] [--port 8765]
+ * Usage: node source/wgsl-gate.mjs [--static-only] [--skip-load] [--skip-loss] [--port 8765]
  * Exit 0 only when all selected stages pass.
  */
 import { readFileSync, writeFileSync, existsSync } from 'fs';
@@ -19,6 +21,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = new Set(process.argv.slice(2));
 const staticOnly = args.has('--static-only');
 const skipLoad = args.has('--skip-load');
+const skipLoss = args.has('--skip-loss');
 const portArg = process.argv.find((a, i, arr) => arr[i - 1] === '--port');
 const PORT = Number(portArg) || 8765;
 
@@ -148,6 +151,142 @@ async function withChrome(fn) {
   }
 }
 
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+// After the page is playing: the bench hook answers a short frame-time sample, an
+// intentional device.destroy stays down, and an unexpected loss reloads onto a new device.
+async function reliabilitySmoke(send, session, events) {
+  const errors = [];
+  const detail = {};
+  const evalJs = async (expression) => {
+    try {
+      const ev = await send('Runtime.evaluate', { expression, returnByValue: true }, session);
+      const ex = ev.result && ev.result.exceptionDetails;
+      if (ex) {
+        const text = ex.text || (ex.exception && ex.exception.description) || 'evaluate failed';
+        return { thrown: String(text) };
+      }
+      return { value: ev.result && ev.result.result ? ev.result.result.value : null };
+    } catch (e) {
+      return { thrown: String(e && e.message || e) };
+    }
+  };
+
+  const thermal = await evalJs(`(() => {
+    const b = window.__bench;
+    if (!b || typeof b.sampleThermal !== 'function' || typeof b.thermalStart !== 'function' || typeof b.thermalReport !== 'function') {
+      return { ok: false, why: 'missing' };
+    }
+    const rise = b.sampleThermal([10, 10, 10, 11, 12, 16, 18, 20, 22, 24]);
+    const flat = b.sampleThermal([12, 12, 12, 12, 12, 12, 12, 12, 12, 12]);
+    const ok = rise.rise > 1.2 && rise.rise < 4 && flat.rise > 0.95 && flat.rise < 1.05 && rise.n === 10;
+    return { ok: ok, rise: rise, flat: flat };
+  })()`);
+  if (thermal.thrown || !thermal.value || !thermal.value.ok) {
+    errors.push('thermal hook ' + JSON.stringify(thermal.value || thermal.thrown));
+    return { ok: false, errors, detail };
+  }
+  detail.thermal = thermal.value.rise;
+
+  const destroyed = await evalJs(`(() => {
+    if (typeof window.__onDeviceLost !== 'function') return { ok: false, why: 'no handler' };
+    window.__onDeviceLost({ reason: 'destroyed', message: 'intentional' });
+    const lost = window.__gpuLost || null;
+    return {
+      ok: !!(lost && lost.reason === 'destroyed' && lost.recover === false && !window.__gpuRecovered
+        && document.body.classList.contains('playing')),
+      lost: lost
+    };
+  })()`);
+  if (destroyed.thrown || !destroyed.value || !destroyed.value.ok) {
+    errors.push('destroyed loss should stay down ' + JSON.stringify(destroyed.value || destroyed.thrown));
+    return { ok: false, errors, detail };
+  }
+
+  const triggered = await evalJs(`(() => {
+    window.__onDeviceLost({ message: 'gate' });
+    return { lost: window.__gpuLost || null };
+  })()`);
+  if (triggered.thrown || !triggered.value || !triggered.value.lost || triggered.value.lost.recover !== true) {
+    errors.push('loss did not arm recovery ' + JSON.stringify(triggered.value || triggered.thrown));
+    return { ok: false, errors, detail };
+  }
+
+  const deadline = Date.now() + 90000;
+  let last = null;
+  let clicked = false;
+  while (Date.now() < deadline) {
+    while (events.length) {
+      const data = events.shift();
+      if (!data || data.sessionId !== session) continue;
+      const params = data.params || {};
+      if (data.method === 'Runtime.consoleAPICalled') {
+        const line = (params.args || []).map((x) => x.value ?? x.description ?? '').join(' ');
+        if (/^LOST\b/.test(line) || /favicon|404/.test(line)) continue;
+        if (params.type === 'error' || /reserved keyword|GPUPipelineError|Invalid ShaderModule|WGSL/i.test(line)) {
+          errors.push(line);
+        }
+      } else if (data.method === 'Runtime.exceptionThrown') {
+        const ed = params.exceptionDetails || {};
+        const text = ((ed.text || '') + ' ' + ((ed.exception && ed.exception.description) || '')).trim();
+        if (!/context was destroyed|navigat|Execution context/i.test(text)) errors.push(text);
+      }
+    }
+    if (errors.length) return { ok: false, errors, detail, last };
+
+    const snap = await Promise.race([
+      evalJs(`(() => {
+        const body = document.body ? (document.body.innerText || '') : '';
+        const fail = /reserved keyword|GPUPipelineError|Invalid ShaderModule|ReferenceError|is not defined/i.test(body)
+          && /This coast needs WebGPU|reserved keyword|ReferenceError|GPUPipelineError/i.test(body);
+        const rec = window.__gpuRecovered || null;
+        return {
+          playing: !!(document.body && document.body.classList.contains('playing')),
+          perf: window.__perf || null,
+          recovered: rec,
+          fail: fail,
+          ready: window.__ready || 0
+        };
+      })()`),
+      sleep(8000).then(() => ({ thrown: 'evaluate timeout' }))
+    ]);
+    if (snap.thrown) {
+      await sleep(300);
+      continue;
+    }
+    last = snap.value;
+    if (last && last.fail) {
+      errors.push('recovered page failed');
+      return { ok: false, errors, detail, last };
+    }
+    const perf = last && last.perf;
+    const rec = last && last.recovered;
+    if (rec && rec.message === 'gate' && perf && perf.pipelines != null && perf.recovered === 1 && !last.fail) {
+      if (!last.playing && !clicked) {
+        clicked = true;
+        await evalJs(`(() => {
+          const b = [...document.querySelectorAll('button')].find((x) => /enter|begin|start|play/i.test(x.textContent || ''));
+          if (b) b.click();
+          return 1;
+        })()`);
+        await sleep(800);
+        continue;
+      }
+      if (last.playing || last.ready) {
+        detail.recovered = { message: rec.message, reason: rec.reason, attempts: rec.attempts };
+        detail.playing = last.playing;
+        detail.perf = perf;
+        return { ok: true, errors, detail, last };
+      }
+    }
+    await sleep(400);
+  }
+  errors.push('device-loss recovery timed out ' + JSON.stringify(last));
+  return { ok: false, errors, detail, last };
+}
+
 async function compileAndLoad() {
   await ensureWs();
   let WebSocket;
@@ -206,15 +345,17 @@ async function compileAndLoad() {
           if (data.method === 'Runtime.consoleAPICalled') {
             const typ = params.type;
             const line = (params.args || []).map((x) => x.value ?? x.description ?? '').join(' ');
+            if (/^LOST\b/.test(line) || /favicon|404/.test(line)) continue;
             if (typ === 'error' || /reserved keyword|GPUPipelineError|Invalid ShaderModule|WGSL/i.test(line)) {
               errors.push(line);
             }
           } else if (data.method === 'Runtime.exceptionThrown') {
             const ed = params.exceptionDetails || {};
-            errors.push((ed.text || '') + ' ' + ((ed.exception && ed.exception.description) || ''));
+            const text = ((ed.text || '') + ' ' + ((ed.exception && ed.exception.description) || '')).trim();
+            if (!/context was destroyed|navigat|Execution context/i.test(text)) errors.push(text);
           } else if (data.method === 'Log.entryAdded') {
             const e = params.entry || {};
-            if (e.level === 'error' && !/favicon|404/.test(e.text || '')) errors.push(e.text || '');
+            if (e.level === 'error' && !/favicon|404|^LOST\b/.test(e.text || '')) errors.push(e.text || '');
           }
         }
 
@@ -274,6 +415,16 @@ async function compileAndLoad() {
         await new Promise((r) => setTimeout(r, 400));
       }
 
+      if (ok && !skipLoss) {
+        console.log('WGSL gate — thermal hook + device-loss recovery');
+        const rel = await reliabilitySmoke(send, session, events);
+        if (!rel.ok) {
+          ok = false;
+          rel.errors.forEach((e) => errors.push(e));
+        }
+        last = Object.assign({}, last, rel.detail || {});
+      }
+
       ws.close();
       return { ok, errors, last };
     });
@@ -309,10 +460,13 @@ async function main() {
     console.error('last', JSON.stringify(last)?.slice(0, 800));
     process.exit(1);
   }
-  console.log('LOAD OK', JSON.stringify({ playing: last?.playing, perf: last?.perf }));
-  // Persist a small evidence stamp for agents
+  console.log('LOAD OK', JSON.stringify({
+    playing: last?.playing, thermal: last?.thermal, recovered: last?.recovered, perf: last?.perf
+  }));
+  // Persist a small evidence stamp for agents. Not a pass claim by itself.
   writeFileSync(join(root, 'source', '.wgsl-gate-last.json'), JSON.stringify({
-    ok: true, at: new Date().toISOString(), playing: last?.playing, perf: last?.perf
+    ok: true, at: new Date().toISOString(),
+    playing: last?.playing, thermal: last?.thermal, recovered: last?.recovered, perf: last?.perf
   }, null, 2));
   process.exit(0);
 }

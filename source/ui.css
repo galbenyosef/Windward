@@ -235,6 +235,23 @@ body.studio.playing #caption { display: block; }
   font-size: 13px; letter-spacing: 0.03em; color: var(--dim);
 }
 #musicbtn[aria-pressed="false"], #sfxbtn[aria-pressed="false"] { opacity: 0.55; }
+/* Letterbox for Watch, and for the scenic flight (?spacecam). Keys 1–7 still snap with no bar. */
+body.present::before,
+body.present::after,
+body.cinema::before,
+body.cinema::after {
+  content: "";
+  position: fixed;
+  left: 0; right: 0;
+  height: 7.5vh;
+  background: #000;
+  z-index: 3;
+  pointer-events: none;
+}
+body.present::before,
+body.cinema::before { top: 0; }
+body.present::after,
+body.cinema::after { bottom: 0; }
 body.cinema #chrome,
 body.cinema #places,
 body.cinema #hint,
