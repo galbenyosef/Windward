@@ -1895,8 +1895,8 @@ function spaceSpec(i) {
   return spec;
 }
 // Apply space i. By default eases hour/weather; snap jumps them. keepEnv leaves weather,
-// clouds, and time of day alone (Places strip + number keys). cam takes the space's spot;
-// snap/keepEnv jump the camera instantly (no fly arc).
+// clouds, and time of day alone (Places strip + number keys). cam snaps to the composed
+// framing (shots[]); snap/keepEnv jump instantly (no fly arc).
 function applySpace(i, opt) {
   const s = SPACES[i];
   if (!s) return;
@@ -1908,7 +1908,7 @@ function applySpace(i, opt) {
   }
   markSpace(i);
   if (o.cam && s.spot != null && spots[s.spot]) {
-    if (o.snap || o.keepEnv) { trip = null; goSpot(s.spot); }
+    if (o.snap || o.keepEnv) { trip = null; goShot(i); }
     else goPlace(s.spot, true);
   }
   if (!o.quiet) showCaption(s);
@@ -3354,6 +3354,7 @@ async function main() {
       offshore,
       { x: (lagoon.x + 150) * 0.5, y: -1.1, z: lagoon.z, yaw: face, pitch: 0.38, fly: false, dive: 2.2 }
     ];
+    shots = nShots(world);
 
     const scatter = new Scatter();
     walkHits = [];
