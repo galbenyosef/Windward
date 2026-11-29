@@ -5107,7 +5107,7 @@ async function main() {
         drawSwap(context.getCurrentTexture().createView(), swapDepthView, true);
       }
       let doRead = false;
-      if (READ && readTex && !window.__png && (frames >= READ_AT || seqHit) && !window.__reading) {
+      if (READ && readTex && !window.__reading && ((READ_SEQ && seqHit) || (!READ_SEQ && !window.__png && frames >= READ_AT))) {
         enc.copyTextureToBuffer(
           { texture: readTex },
           { buffer: readBuf, bytesPerRow: readBpr, rowsPerImage: viewH },
