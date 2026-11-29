@@ -9,7 +9,7 @@ Claims of improvement need evidence (AEI bar when engineering changes).
 | --- | --- | --- | --- |
 | Startup | Fast, reliable loading; Enter without pipeline errors | improving | wgsl-gate / Pages; real-GPU still required for confidence |
 | Graphics | Cohesive visual quality; first 30s breathtaking | todo | Excellence Sprint Phase 1 |
-| Water | Convincing surface + underwater behavior | improving | Horseshoe swirl (WSR-50) needs real-GPU |
+| Water | Convincing surface + underwater behavior | improving | Horseshoe swirl (WSR-50): lagoon caustic/reflection spin damped; real-GPU confirm |
 | Audio | Immersive, balanced soundscape | improving | Score deferred for critical gzip; immersion pass later |
 | Wildlife | Believable movement and interactions | improving | Birds/insects/fish present; polish believability |
 | Weather | Changes personality of the place, not only particles | todo | Phase 2 |

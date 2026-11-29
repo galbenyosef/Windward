@@ -391,13 +391,16 @@ fn caustic(p: vec3<f32>, foot: f32) -> vec3<f32> {
     let S = seaAt(surf, fld.y, max(-fld.x, 0.25));
     let slopeLen = length(S.nrm.xz);
     let focus = sat((1.0 - S.jac) * 1.35) * (0.45 + 0.9 * sat(slopeLen * 2.4)) + S.brk * 0.55;
-    let t = F.time * (0.32 + 0.28 * max(F.mood.w, 0.35));
+    // Sheltered shallows (horseshoe lagoon): kill caustic domain-spin so the bed does not read as a whirlpool.
+    let calm = sat((1.05 - fld.y) * sat(2.6 - depth));
+    let t = F.time * (0.32 + 0.28 * max(F.mood.w, 0.35)) * mix(1.0, 0.16, calm);
     let dir = vec2<f32>(cos(F.ctrl.w), sin(F.ctrl.w));
-    let warp = S.nrm.xz * (1.8 + depth * 0.15);
+    let warp = S.nrm.xz * (1.8 + depth * 0.15) * mix(1.0, 0.18, calm);
     let q = vec2<f32>(dot(surf + warp, dir), dot(surf + warp, vec2<f32>(-dir.y, dir.x)));
     let uv = q / (5.2 * cell);
-    let uv2 = vec2<f32>(uv.x * 0.78 + uv.y * 0.62, uv.y * 0.78 - uv.x * 0.62) * 0.7 + vec2<f32>(0.37, 0.11);
-    let uv3 = uv * 1.65 + S.disp.xz * 0.08;
+    let spin = vec2<f32>(uv.x * 0.78 + uv.y * 0.62, uv.y * 0.78 - uv.x * 0.62) * 0.7 + vec2<f32>(0.37, 0.11);
+    let uv2 = mix(uv * 0.85 + vec2<f32>(0.37, 0.11), spin, 1.0 - calm);
+    let uv3 = uv * 1.65 + S.disp.xz * 0.08 * (1.0 - 0.7 * calm);
     let split = vec2<f32>(0.007, 0.0045) * (1.0 + focus);
     let a = vec3<f32>(causWave(uv + split, t + 23.0), causWave(uv, t + 23.0), causWave(uv - split, t + 23.0));
     let b = causWave(uv2, t * 0.85 + 5.0);
@@ -2949,7 +2952,9 @@ fn hidden(clip: vec4<f32>) -> bool {
   var reflN = normalize(mix(vec3<f32>(0.0, 1.0, 0.0), N, 1.0 - 0.62 * lost)
     + vec3<f32>(toCam.x, 0.0, toCam.y) * (0.05 * lost + tilt));
   let nearRefl = band.x * ww.y * lod.y;
-  reflN = normalize(reflN + vec3<f32>(-ocn.y, 0.0, -ocn.z) * 0.35 * nearRefl);
+  // Lagoon lee + down-look: do not let shape slope spin the mirror into a horseshoe swirl.
+  let leeCalm = shoal * sat(1.05 - scale) * sat(abs(V.y) * 1.5);
+  reflN = normalize(reflN + vec3<f32>(-ocn.y, 0.0, -ocn.z) * 0.35 * nearRefl * mix(1.0, 0.3, leeCalm));
   var Rdir = reflect(-V, reflN);
   Rdir.y = abs(Rdir.y) * 0.4 + max(Rdir.y, 0.0) * 0.6;
   Rdir = normalize(Rdir);
@@ -2962,7 +2967,7 @@ fn hidden(clip: vec4<f32>) -> bool {
     let nt = dot(rn, tv);
     let ns = dot(rn, vec2<f32>(-tv.y, tv.x));
     let graze = sat(abs(V.y) * 1.4 + 0.05);
-    let warpK = reflK * mix(0.35, 1.0, graze) * (1.0 - band.z * 0.45);
+    let warpK = reflK * mix(0.35, 1.0, graze) * (1.0 - band.z * 0.45) * mix(1.0, 0.22, leeCalm);
     uv.y -= clamp(nt / max(F.tanHalf, 0.2), -0.16, 0.16) * warpK;
     uv.x += clamp(ns * graze / max(F.tanHalf * F.aspect, 0.2), -0.06, 0.06) * warpK;
     uv = clamp(uv, vec2<f32>(0.004), vec2<f32>(0.996));
@@ -2994,7 +2999,7 @@ fn hidden(clip: vec4<f32>) -> bool {
     var d = in.world.y - sp.y;
     let sheet = sh.inside > 0.5 && sh.bed > -0.4 && sh.h < 0.85 && sh.h > 0.004;
     if (sheet) {
-      let bend = N.xz * sh.h * 4.2 * F.mat.z;
+      let bend = N.xz * sh.h * 4.2 * F.mat.z * mix(1.0, 0.35, leeCalm);
       let shifted = clamp(look + bend, vec2<f32>(1.0), F.res - vec2<f32>(1.0));
       let depth = max(sh.h, 0.003) / max(ndv, 0.55);
       let sigma = (W_KD * 9.2 + vec3<f32>(0.12, 0.015, 0.01)) * max(F.deepC.w, 0.08);
