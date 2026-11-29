@@ -221,29 +221,25 @@ function bugBlade(m, o, d, up, len, wid, shape, colAt, sway, fold, bend, rows, c
     }
   }
 }
-// A flowering shrub of the hibiscus kind: woody stems that arch and fork, glossy pointed
-// leaves all the way up them, and at the ends wide five-petalled blossoms with a long
-// column of stamens, a few still in bud. Returns the mesh and where each open blossom is,
-// six numbers apiece: a place on its column, the level part of the way the column points,
-// and how far that part of the plant gives to the wind.
+// Flower shrub (seed%6).
 function makeFlowerShrub(seed, lod) {
   const rnd = seeded(seed * 7919 + 3), m = new Mesh(), blooms = [];
-  const hue = [[0.5, 0.025, 0.04], [0.7, 0.2, 0.32], [0.72, 0.5, 0.05], [0.74, 0.72, 0.64], [0.75, 0.24, 0.04]][seed % 5];
+  const kind = seed % 6, hues = [[0.5,0.025,0.04],[0.7,0.2,0.32],[0.72,0.5,0.05],[0.74,0.72,0.64],[0.75,0.24,0.04]], hue = hues[seed % hues.length];
   const norm = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
   const ovate = (t) => Math.pow(Math.sin(Math.PI * Math.pow(t * 0.97 + 0.015, 0.62)), 0.8);
   const petal = (t) => 0.3 + 0.7 * Math.pow(Math.sin(Math.PI * Math.min(1, Math.pow(t, 1.25) * 0.86)), 0.7);
   const flower = (c, f, R, sw) => {
     const side = norm([-f[2], 0, f[0] + 1e-4]), w = [f[1] * side[2] - f[2] * side[1], f[2] * side[0] - f[0] * side[2], f[0] * side[1] - f[1] * side[0]];
-    const spin = rnd() * 6.28, open = 0.95 + rnd() * 0.25;
+    const spin = rnd() * 6.28, open = 0.9 + (kind % 3) * 0.1 + rnd() * 0.2;
     for (let k = 0; k < 5; k++) {
       const a = spin + k * 1.2566, ca = Math.cos(a), sa = Math.sin(a), r = [side[0] * ca + w[0] * sa, side[1] * ca + w[1] * sa, side[2] * ca + w[2] * sa];
-      const co = Math.cos(open), so = Math.sin(open), tw = 0.35;
+      const co = Math.cos(open), so = Math.sin(open), tw = 0.3;
       // Each petal overlaps the next: it is turned a little about its own length.
       const t2 = [-side[0] * sa + w[0] * ca, -side[1] * sa + w[1] * ca, -side[2] * sa + w[2] * ca];
       const d = [f[0] * co + r[0] * so, f[1] * co + r[1] * so, f[2] * co + r[2] * so];
       const up = norm([f[0] * so - r[0] * co + t2[0] * tw, f[1] * so - r[1] * co + t2[1] * tw, f[2] * so - r[2] * co + t2[2] * tw]);
       const tone = 0.9 + rnd() * 0.2;
-      bugBlade(m, c, d, up, R * (0.95 + rnd() * 0.1), R * 0.46, petal, (t, sd) => {
+      bugBlade(m, c, d, up, R * (0.95 + rnd() * 0.1), R * 0.48, petal, (t, sd) => {
         const th = Math.max(0, 1 - t * 3.2), e = 0.85 + 0.3 * t - 0.12 * Math.abs(sd);
         return [(hue[0] * (1 - th) + 0.22 * th) * e * tone, (hue[1] * (1 - th) + 0.01 * th) * e * tone, (hue[2] * (1 - th) + 0.03 * th) * e * tone];
       }, sw, 0.22, 0.75 + rnd() * 0.35, lod ? 2 : 6, lod ? 3 : 5, 0.09);
@@ -253,16 +249,6 @@ function makeFlowerShrub(seed, lod) {
     const lim = (pts, r, cl) => { const b = m.pos.length / 3; bugLimb(m, pts, r, cl, 0, 0, lod ? 3 : 6); for (let q = b; q < m.pos.length / 3; q++) m.sway[q] = sw; };
     lim([col(-0.3), col(-0.12), col(-0.02)], R * 0.16, [0.1, 0.22, 0.05]);
     lim([col(0), col(0.3), col(0.6), col(0.95)], R * 0.045, [hue[0] * 0.9 + 0.1, hue[1] * 0.8 + 0.1, hue[2] * 0.8 + 0.08]);
-    if (!lod) {
-      // Anthers stand off the column on short threads, each a grain of pollen-yellow.
-      for (let k = 0; k < 22; k++) {
-        const u = 0.55 + 0.37 * k / 22, q = col(u), a = k * 2.4, ca = Math.cos(a) * R * 0.1, sa = Math.sin(a) * R * 0.1;
-        const e = [q[0] + side[0] * ca + w[0] * sa, q[1] + side[1] * ca + w[1] * sa, q[2] + side[2] * ca + w[2] * sa];
-        lim([q, e], R * 0.008, [0.7, 0.5, 0.3]);
-        lim([[e[0] - f[0] * R * 0.02, e[1] - f[1] * R * 0.02, e[2] - f[2] * R * 0.02], e, [e[0] + f[0] * R * 0.02, e[1] + f[1] * R * 0.02, e[2] + f[2] * R * 0.02]], R * 0.028, [0.6, 0.4, 0.04]);
-      }
-      for (let k = 0; k < 5; k++) { const a = k * 1.2566, q = col(0.95), ca = Math.cos(a) * R * 0.07, sa = Math.sin(a) * R * 0.07; lim([q, [q[0] + side[0] * ca + w[0] * sa + f[0] * R * 0.1, q[1] + side[1] * ca + w[1] * sa + f[1] * R * 0.1, q[2] + side[2] * ca + w[2] * sa + f[2] * R * 0.1]], R * 0.03, [0.3, 0.02, 0.03]); }
-    }
     blooms.push(col(0.35)[0], col(0.35)[1], col(0.35)[2], f[0], f[2], sw);
   };
   const bud = (c, f, R, sw) => {

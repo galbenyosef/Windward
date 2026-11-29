@@ -854,7 +854,6 @@ fn terrainAlbedo(xz: vec2<f32>, y: f32, n: vec3<f32>) -> vec3<f32> {
   let debris = mix(vec3<f32>(0.08, 0.055, 0.03), vec3<f32>(0.14, 0.1, 0.055), n2(xz * 3.2 + vec2<f32>(2.0, 5.0)));
   let debrisK = forest * smoothstep(0.35, 0.7, clump) * (0.35 + 0.45 * n2(xz * 2.4));
   grassC = mix(grassC, mix(soil, debris, n2(xz * 0.8)), debrisK * 0.85);
-  // Moss cushions in moist shade — soft green, irregular patches (no ring edges).
   let mossC = mix(vec3<f32>(0.035, 0.15, 0.03), vec3<f32>(0.09, 0.22, 0.055), n2(xz * 2.1));
   let mossK = sat(moist * 0.65 + forest * 0.85) * smoothstep(0.18, 0.55, clump)
     * (0.45 + 0.55 * n2(xz * 0.9 + vec2<f32>(4.0, 1.0))) * (1.0 - smoothstep(0.35, 0.7, slope));
@@ -1754,9 +1753,8 @@ struct GrassV {
   if (in.uv.y < 0.0) { discard; }
   let ground = sampleField(in.world.xz).x;
   let mott = n2(in.world.xz * 0.35);
-  // Inland meadow green; coastal sand-grass warmer; forest edge darker.
-  var col = mix(vec3<f32>(0.09, 0.2, 0.045), vec3<f32>(0.36, 0.44, 0.14), in.uv.y);
-  col = mix(col, mix(vec3<f32>(0.14, 0.24, 0.06), vec3<f32>(0.42, 0.48, 0.18), in.uv.y), mott * 0.45);
+  var col = mix(vec3<f32>(0.07, 0.22, 0.05), vec3<f32>(0.32, 0.48, 0.12), in.uv.y);
+  col = mix(col, mix(vec3<f32>(0.12, 0.28, 0.06), vec3<f32>(0.45, 0.52, 0.16), in.uv.y), mott * 0.5);
   if (ground < 1.6 && ground > 0.15) {
     col = mix(vec3<f32>(0.26, 0.3, 0.09), vec3<f32>(0.52, 0.48, 0.2), in.uv.y);
     col = mix(col, vec3<f32>(0.4, 0.38, 0.16), (1.0 - in.uv.y) * 0.25 * mott);
@@ -1765,7 +1763,6 @@ struct GrassV {
     col = mix(col, col * vec3<f32>(0.75, 0.85, 0.7), 0.35 * smoothstep(4.0, 10.0, ground));
   }
   if (in.kind > 0.5) {
-    // Underwater weed / kelp strips: olive → brighter tip, mottled for denser beds.
     col = mix(vec3<f32>(0.035, 0.15, 0.085), vec3<f32>(0.16, 0.36, 0.15), in.uv.y);
     col = mix(col, vec3<f32>(0.05, 0.22, 0.12), mott * 0.35);
   }

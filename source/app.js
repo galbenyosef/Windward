@@ -587,11 +587,12 @@ function makeFallenFrond(seed) {
   return m;
 }
 
-// Fern / tree-fern: curved rachis with paired pinnae that shrink toward the tip.
+// Fern seed%4.
 function makeFern(seed) {
   const rnd = seeded(seed || 2);
-  const m = new Mesh();
-  const tall = (seed % 5) === 0; // occasional tree fern
+  const m = new Mesh(), form = seed % 4;
+  if (form === 1) { for (let i = 0; i < 6; i++) { const a = i * 1.047, c = Math.cos(a), s = Math.sin(a); addLeaflet(m, c * 0.05, 0.02, s * 0.05, c * 0.28, 1, s * 0.28, 0.38, 0.05, [0.06, 0.28, 0.07], 0.5, 0, 4); } addPlantContactDisk(m, 0.18); return m; }
+  const tall = (seed % 5) === 0;
   const trunkH = tall ? 0.35 + rnd() * 0.55 : 0;
   if (tall) {
     const bark = cylinder(6, 5, 0.045, 0.03, trunkH, [0.22, 0.18, 0.12], 0.02);
@@ -794,22 +795,22 @@ function makeHangingVine(seed) {
 // Moss pillow / low ground cover — soft irregular mound of fronds.
 function makeMossClump(seed) {
   const rnd = seeded((seed | 0) * 11 + 5);
-  const m = new Mesh();
-  const tufts = 12 + ((rnd() * 12) | 0);
+  const m = new Mesh(), form = seed % 4;
+  const tufts = 12 + form * 2 + ((rnd() * 10) | 0);
   for (let i = 0; i < tufts; i++) {
     const ang = rnd() * 6.2832;
-    const r = rnd() * 0.22;
+    const r = rnd() * (0.16 + form * 0.05);
     const ox = Math.cos(ang) * r, oz = Math.sin(ang) * r;
-    const dead = rnd() < 0.12;
+    const dead = rnd() < 0.1;
     const col = dead
       ? [0.24 + rnd() * 0.08, 0.22 + rnd() * 0.06, 0.09]
-      : [0.08 + rnd() * 0.06, 0.28 + rnd() * 0.16, 0.06 + rnd() * 0.04];
+      : [0.06 + rnd() * 0.06 + form * 0.01, 0.26 + rnd() * 0.14 + form * 0.02, 0.05 + rnd() * 0.05];
     const nLeaf = 3 + ((rnd() * 3) | 0);
     for (let k = 0; k < nLeaf; k++) {
       const a = ang + (k - 1) * 0.4 + rnd() * 0.3;
-      addLeaflet(m, ox, 0.002 + rnd() * 0.015, oz,
-        Math.cos(a) * 0.35, 0.9 + rnd() * 0.45, Math.sin(a) * 0.35,
-        0.05 + rnd() * 0.12, 0.01 + rnd() * 0.022, col, 0.22 + rnd() * 0.28, (rnd() - 0.5) * 0.5);
+      addLeaflet(m, ox, 0.002 + rnd() * 0.02, oz,
+        Math.cos(a) * 0.4, 0.7 + form * 0.12 + rnd() * 0.45, Math.sin(a) * 0.4,
+        0.04 + rnd() * (0.08 + form * 0.02), 0.008 + rnd() * 0.02, col, 0.32 + rnd() * 0.38, (rnd() - 0.5) * 0.5);
     }
   }
   return m;
@@ -1254,12 +1255,9 @@ function makeSkiff() {
   return m;
 }
 
-// One grass clump: irregular blades of mixed height, width, lean and tip taper — not a
-// radial starburst of identical quads.
+// Grass tuft.
 function grassGeom() {
   const pos = [], uv = [], idx = [];
-  // A tuft: nine narrow blades of unequal height standing round a small foot, each of two
-  // lengths so that it curves over as it rises and bends, not tilts, in the wind.
   for (let a = 0; a < 11; a++) {
     const ang = a * 2.399 + (a * 0.17) % 1.1;
     const c = Math.cos(ang), s = Math.sin(ang);
@@ -1268,17 +1266,17 @@ function grassGeom() {
     const w0 = 0.022 + (a % 4) * 0.01;
     const foot = 0.03 + (a % 4) * 0.035;
     const base = pos.length / 3;
-    for (const [t, wk] of [[0, 1], [0.5, 0.72], [1, 0.08 + (a % 3) * 0.04]]) {
-      const off = foot + lean * h * t * t;
+    for (const [tt, wk] of [[0, 1], [0.5, 0.72], [1, 0.08 + (a % 3) * 0.04]]) {
+      const off = foot + lean * h * tt * tt;
       for (const side of [-1, 1]) {
         const px = side * w0 * wk;
-        pos.push(px * c + off * s, h * t, px * s - off * c);
-        uv.push(side > 0 ? 1 : 0, t);
+        pos.push(px * c + off * s, h * tt, px * s - off * c);
+        uv.push(side > 0 ? 1 : 0, tt);
       }
     }
     idx.push(base, base + 1, base + 3, base, base + 3, base + 2, base + 2, base + 3, base + 5, base + 2, base + 5, base + 4);
   }
-    {
+  {
     const R = 0.4, n = 8, cy = 0.003;
     const center = pos.length / 3;
     pos.push(0, cy, 0); uv.push(0.5, -1);
@@ -3447,7 +3445,7 @@ async function main() {
       } else if (ferns < fernBudget && h > 1.1 && h < 14 && s < 0.4 && (moist > 0.45 || fm > 0.35) && clump > 0.4) {
         // Ferns favour humid lowlands and shaded forest floor.
         const fsc = 1.15 + rnd() * 1.15, fsy = 0.55 + rnd() * 0.5;
-        scatter.add(pick(fernIds, x, z), x, stemY(x, z, h, 0.06 * fsc * fsy), z, rnd() * 6.28, fsc, tint, fsy, 0.75 + rnd() * 0.4, plantBias());
+        scatter.add(pick(fernIds, x, z), x, stemY(x, z, h, 0.06 * fsc * fsy), z, rnd() * 6.28, fsc, tint, fsy, 0.95 + rnd() * 0.45, plantBias());
         ferns++;
       } else if (canopies < canopyBudget && h > 6 && h < 26 && s < 0.32 && fm > 0.2 && clump > 0.45) {
         const csc = 4.6 + rnd() * 3.2, csy = 0.85 + rnd() * 0.35;
@@ -3459,17 +3457,14 @@ async function main() {
         broads++;
       }
     }
-    // Flowering shrubs, in the open where the sun reaches: behind the beach, by the lagoon,
-    // and along the edge of the forest. Every blossom is somewhere a bee or a butterfly can go.
     const blooms = [], perch = [];
-    // Bounding radius ≥2 so flower shrubs always pass shadow collect (r = radius × scale).
     const flowerIds = [0, 1, 2, 3, 4, 5].map((sd) => { const f = makeFlowerShrub(sd + 1, 0); return { id: scatter.proto([f.mesh, makeFlowerShrub(sd + 1, 1).mesh], 2.4, [55]), blooms: f.blooms }; });
     const plantFlower = (x, z) => {
       const h = fieldSample(world, x, z);
       if (h < 0.7 || h > 9 || fieldSlope(world, x, z) > 0.35) return false;
       const f = flowerIds[(rnd() * flowerIds.length) | 0], rot = rnd() * 6.28, sc = 0.9 + rnd() * 0.5, c = Math.cos(rot), s = Math.sin(rot), B = f.blooms;
       const fy = stemY(x, z, h, 0.08 * sc, 0);
-      scatter.add(f.id, x, fy, z, rot, sc, [0.9 + rnd() * 0.2, 0.9 + rnd() * 0.2, 0.9 + rnd() * 0.2], 1, 0.85 + rnd() * 0.4, rnd());
+      scatter.add(f.id, x, fy, z, rot, sc, [0.9 + rnd() * 0.2, 0.9 + rnd() * 0.2, 0.9 + rnd() * 0.2], 1, 0.95 + rnd() * 0.45, rnd());
       for (let i = 0; i < B.length; i += 6) {
         blooms.push(x + (B[i] * c - B[i + 2] * s) * sc, fy + B[i + 1] * sc, z + (B[i] * s + B[i + 2] * c) * sc, B[i + 3] * c - B[i + 4] * s, B[i + 3] * s + B[i + 4] * c);
         perch.push(x, z, sc, scatter.kind.length - 1, B[i + 5]);
@@ -3480,7 +3475,7 @@ async function main() {
     for (let i = 0, n = 0; i < 40 && n < 4; i++) { const a = rnd() * 6.28, r = 3 + rnd() * 6; if (plantFlower(lagoon.x + Math.cos(a) * r, lagoon.z + Math.sin(a) * r)) n++; }
     for (let i = 0, n = 0; i < 3000 && n < q.broad; i++) {
       const x = (rnd() - 0.5) * 450, z = (rnd() - 0.5) * 390, h = fieldSample(world, x, z);
-      if (h < 2.2 || vnoise(x * 0.02 + 9, z * 0.02) < 0.52 || forestMask(x, z, h, fieldSlope(world, x, z)) > 0.45) continue;
+      if (h < 1.9 || vnoise(x * 0.02 + 9, z * 0.02) < 0.5 || forestMask(x, z, h, fieldSlope(world, x, z)) > 0.48) continue;
       if (plantFlower(x, z)) n++;
     }
     // Interior forest: pick form by habitat — slender near coast, emergent inland, rounded in dense cover.
@@ -3608,8 +3603,7 @@ async function main() {
       if (h < 0.15 || h > 4.5 || fieldSlope(world, x, z) > 0.45) continue;
       scatter.add(pick(frondIds, x, z), x, h + 0.01, z, rnd() * 6.28, 0.85 + rnd() * 0.45, [0.95, 0.9, 0.85], 1, 0.2, rnd());
     }
-    // Tropical overgrowth — own seeded streams so earlier island layout stays fixed.
-    // Layered reclaim: moss pillows, root snarls, climbing + hanging vines on rocks/trees/skiff.
+    // Tropical overgrowth.
     {
       const og = seeded(772351);
       const climbIds = [3, 8, 14, 21, 29].map((sd) => scatter.proto([makeClimbingVine(sd)], 2.4, [55]));
@@ -3705,14 +3699,14 @@ async function main() {
           ? [0.75 + og() * 0.2, 0.6 + og() * 0.15, 0.38 + og() * 0.1]
           : [0.95 + og() * 0.25, 1.15 + og() * 0.2, 0.85 + og() * 0.2];
         const sc = 1.6 + og() * 2.2 + eco.moist * 0.7;
-        scatter.add(pick(mossIds, x, z), x, h + 0.005, z, og() * 6.28, sc, tint, 0.5 + og() * 0.4, 0.35 + og() * 0.3, og());
+        scatter.add(pick(mossIds, x, z), x, h + 0.005, z, og() * 6.28, sc, tint, 0.5 + og() * 0.4, 0.65 + og() * 0.45, og());
         mossN++;
         if (mossN < mossBudget && og() < 0.55 + dens * 0.35) {
           const a = og() * 6.28, d = 0.18 + og() * (0.55 + dens);
           const x2 = x + Math.cos(a) * d, z2 = z + Math.sin(a) * d;
           const h2 = fieldSample(world, x2, z2);
           if (h2 > 0.3 && h2 < 18 && fieldSlope(world, x2, z2) < 0.55) {
-            scatter.add(pick(mossIds, x2, z2), x2, h2 + 0.005, z2, og() * 6.28, sc * (0.45 + og() * 0.55), tint, 0.5, 0.3, og());
+            scatter.add(pick(mossIds, x2, z2), x2, h2 + 0.005, z2, og() * 6.28, sc * (0.45 + og() * 0.55), tint, 0.5, 0.55 + og() * 0.35, og());
             mossN++;
           }
         }
@@ -3724,7 +3718,7 @@ async function main() {
         const eco = ecoPrefs(rx, rz, rh, fieldSlope(world, rx, rz));
         if (eco.moist < 0.15 && eco.cluster < 0.28) continue;
         scatter.add(pick(mossIds, rx, rz), rx, rh + rsc * 0.18, rz, og() * 6.28, 0.85 + rsc * 0.75,
-          [0.7 + og() * 0.25, 0.9 + og() * 0.18, 0.65 + og() * 0.2], 0.45, 0.25, og());
+          [0.7 + og() * 0.25, 0.9 + og() * 0.18, 0.65 + og() * 0.2], 0.45, 0.5 + og() * 0.3, og());
         mossN++;
       }
       // Surface roots under dense canopy.
@@ -3753,7 +3747,7 @@ async function main() {
           ? [0.55 + og() * 0.2, 0.4 + og() * 0.15, 0.22 + og() * 0.1]
           : [0.8 + og() * 0.28, 0.88 + og() * 0.2, 0.75 + og() * 0.22];
         const fsc = 1.15 + og() * 1.35, fsy = 0.55 + og() * 0.5;
-        scatter.add(pick(fernIds, x, z), x, stemY(x, z, h, 0.06 * fsc * fsy), z, og() * 6.28, fsc, tint, fsy, 0.75 + og() * 0.4, og());
+        scatter.add(pick(fernIds, x, z), x, stemY(x, z, h, 0.06 * fsc * fsy), z, og() * 6.28, fsc, tint, fsy, 0.95 + og() * 0.45, og());
         fe++;
       }
     }
@@ -3857,11 +3851,11 @@ async function main() {
       const fine = vnoise(x * 0.09 + 4, z * 0.09);
       const under = forestMask(x, z, h, sl);
       let sc = h < 1.4
-        ? 0.12 + dens * (0.22 + fine * 0.12)
+        ? 0.1 + dens * (0.18 + fine * 0.14)
         : under > 0.4
-          ? 0.18 + dens * (0.28 + rnd() * 0.2)
-          : 0.28 + dens * (0.55 + rnd() * 0.5 + fine * 0.2);
-      sc *= 0.75 + rnd() * 0.5;
+          ? 0.16 + dens * (0.26 + rnd() * 0.22)
+          : 0.26 + dens * (0.4 + fine * 0.35 + rnd() * 0.5);
+      sc *= 0.7 + rnd() * 0.55;
       grassList.push(x, z, rnd() * 6.28, sc);
     }
     for (let i = 0; i < q.weed * 18 && weedList.length / 4 < q.weed; i++) {

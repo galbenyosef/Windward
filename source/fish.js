@@ -456,15 +456,14 @@ function makeAnemone(seed, lod) {
   return m;
 }
 
-// A tuft of seagrass: ribbons from one root, each with its own lean.
-// Taller lagoon blades + stronger tip sway feed meshPlace underwater current bend.
+// Seagrass (seed%3).
 function makeSeagrass(seed, lod) {
   const rnd = seeded(seed * 37 + 11);
   const m = new Mesh();
-  const blades = lod ? 8 : 18, segs = lod ? 3 : 6;
+  const form = seed % 3, blades = lod ? 8 : 16, segs = lod ? 3 : 6;
   for (let b = 0; b < blades; b++) {
     const a = rnd() * 6.2832, r0 = rnd() * 0.09;
-    const h = 0.28 + rnd() * 0.42, w = (lod ? 0.015 : 0.009) + rnd() * 0.005;
+    const h = 0.28 + rnd() * 0.42, w = (lod ? 0.015 : 0.009) + rnd() * 0.005 + form * 0.003;
     const lean = 0.12 + rnd() * 0.42, la = rnd() * 6.2832;
     const fx = Math.cos(a), fz = Math.sin(a);
     let prev = null;
@@ -475,7 +474,7 @@ function makeSeagrass(seed, lod) {
       const ww = w * (1 - 0.55 * t * t * t);
       const g = 0.75 + rnd() * 0.3;
       const c = [(0.03 + 0.1 * t) * g, (0.16 + 0.22 * t) * g, (0.05 + 0.05 * t) * g];
-      const sw = t * t * 0.18;
+      const sw = t * t * (0.2 + form * 0.03);
       const l = m.v(cx - fz * ww, h * t - 0.02, cz + fx * ww, fx, 0.15, fz, c[0], c[1], c[2], sw, LEAF, -1, t);
       const r = m.v(cx + fz * ww, h * t - 0.02, cz - fx * ww, fx, 0.15, fz, c[0], c[1], c[2], sw, LEAF, 1, t);
       if (prev) { m.tri(prev[0], l, prev[1]); m.tri(prev[1], l, r); }
@@ -485,14 +484,14 @@ function makeSeagrass(seed, lod) {
   return m;
 }
 
-// Soft flowing seaweed ribbons — lagoon / reef-margin beds that lean with seaCurrent.
+// Flow weed (seed%3).
 function makeFlowingWeed(seed, lod) {
   const rnd = seeded(seed * 53 + 29);
   const m = new Mesh();
-  const strands = lod ? 4 : 9, segs = lod ? 4 : 8;
+  const form = seed % 3, strands = lod ? 4 : 8, segs = lod ? 4 : 8;
   for (let s = 0; s < strands; s++) {
     const a0 = rnd() * 6.2832, leanA = a0 + (rnd() - 0.5) * 0.8;
-    const h = 0.55 + rnd() * 0.95, w0 = 0.018 + rnd() * 0.022;
+    const h = 0.55 + rnd() * 0.95, w0 = 0.018 + rnd() * 0.022 + form * 0.006;
     const curl = 0.12 + rnd() * 0.28;
     let prev = null;
     for (let i = 0; i <= segs; i++) {
@@ -906,7 +905,7 @@ function plantReef(world, scatter, q) {
     if (near) continue;
     const g = 0.8 + rnd() * 0.4;
     const sc = 0.85 + rnd() * 0.85 + patch * 0.35;
-    scatter.add(grass[(rnd() * grass.length) | 0], x, bed, z, rnd() * 6.28, sc, [g, g, g * 0.9], 0.85 + rnd() * 0.55);
+    scatter.add(grass[(rnd() * grass.length) | 0], x, bed, z, rnd() * 6.28, sc, [g, g, g * 0.9], 1, 0.95 + rnd() * 0.55);
     tufts++;
     // Meadow fill — neighbouring blades for denser lagoon beds.
     if (patch > 0.55 && rnd() < 0.6 && tufts < q.seagrass) {
