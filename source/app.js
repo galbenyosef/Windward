@@ -3161,7 +3161,7 @@ async function main() {
     // One letter a binding; the letters are listed in gpu.js.
     const ubLayout = layoutOf(device, VS | FS, 'u');
     // Trailing `r` is the Hipparcos star catalog (storage); stars are procedural, not a map.
-    const geoLayout = layoutOf(device, VS | FS, 'uttdcuttasdfr');
+    const geoLayout = layoutOf(device, VS | FS, 'uttdcuttasdfrt');
     const simLayout = layoutOf(device, FS, 'tu');
     const zLetter = MS > 1 ? 'm' : 'd';
     const waterLayout = layoutOf(device, VS | FS, 't' + zLetter + 'fstttf-----');
@@ -4243,7 +4243,7 @@ async function main() {
       swapDepthView = swapDepth.createView();
       bgAir = groupOf(device, airLayout, [sd, null, null, null, null, null, null, null, null, null, null, null, cv], 1);
       const geoGroup = (buf, rip) => groupOf(device, geoLayout,
-        [buf, hview, rip, shadowView, shadowSamp, shoreSim.ubuf, shoreSim.stateView, shoreSim.wetView, sky.view, skySamp, nearView, sky.shade, starBuf]);
+        [buf, hview, rip, shadowView, shadowSamp, shoreSim.ubuf, shoreSim.stateView, shoreSim.wetView, sky.view, skySamp, nearView, sky.shade, starBuf, shoreSim.bakeView]);
       bgGeoSet = [geoGroup(ubuf, ripViews[0]), geoGroup(ubuf, ripViews[1])];
       bgGeoR = geoGroup(rbuf, ripViews[0]);
       bgUB = groupOf(device, ubLayout, [ubuf]);

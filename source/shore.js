@@ -1,13 +1,6 @@
 const SHORE_NX = 320;
 const SHORE_NZ = 176;
 const SHORE_DX = 0.32;
-const SHORE_PART_N = 4096;
-const SHORE_SPH_H = 1.05;
-const SHORE_SPH_RHO0 = 9.2;
-const SHORE_SPH_KP = 52.0;
-const SHORE_SPH_KN = 9.5;
-const SHORE_SPH_XSPH = 0.085;
-const SHORE_SPH_VORT = 0.14;
 
 function shoreWgsl() {
   return `
@@ -35,27 +28,8 @@ struct ShoreU {
 @group(0) @binding(4) var dstW: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(5) var<uniform> U: ShoreU;
 @group(0) @binding(6) var shapeTex: texture_2d<f32>;
-@group(0) @binding(7) var<storage, read_write> parts: array<vec4<f32>>;
-@group(0) @binding(8) var<storage, read_write> dens: array<vec2<f32>>;
-@group(0) @binding(9) var<storage, read_write> heads: array<atomic<u32>>;
-@group(0) @binding(10) var<storage, read_write> nextP: array<u32>;
-
 const NX: u32 = ${SHORE_NX}u;
 const NZ: u32 = ${SHORE_NZ}u;
-const PN: u32 = ${SHORE_PART_N}u;
-const SPH_H: f32 = ${SHORE_SPH_H};
-const SPH_H2: f32 = ${SHORE_SPH_H * SHORE_SPH_H};
-const SPH_RHO0: f32 = ${SHORE_SPH_RHO0};
-const SPH_KP: f32 = ${SHORE_SPH_KP};
-const SPH_KN: f32 = ${SHORE_SPH_KN};
-const SPH_XSPH: f32 = ${SHORE_SPH_XSPH};
-const SPH_VORT: f32 = ${SHORE_SPH_VORT};
-const K_SPIKY2: f32 = ${6 / (Math.PI * Math.pow(SHORE_SPH_H, 4))};
-const K_SPIKY3: f32 = ${10 / (Math.PI * Math.pow(SHORE_SPH_H, 5))};
-const K_DSP2: f32 = ${12 / (Math.PI * Math.pow(SHORE_SPH_H, 4))};
-const K_DSP3: f32 = ${30 / (Math.PI * Math.pow(SHORE_SPH_H, 5))};
-const K_POLY6: f32 = ${4 / (Math.PI * Math.pow(SHORE_SPH_H, 8))};
-const EMPTY: u32 = 0xffffffffu;
 
 fn rot2(p: vec2<f32>) -> vec2<f32> {
   let cs = cos(U.dir);
@@ -227,28 +201,6 @@ fn bil4(tex: texture_2d<f32>, xz: vec2<f32>) -> vec4<f32> {
 }
 fn sampleSheet(xz: vec2<f32>) -> vec4<f32> { return bil4(srcS, xz); }
 fn sampleBed(xz: vec2<f32>) -> f32 { return bil4(bedTex, xz).x; }
-fn collideBed(xz: ptr<function, vec2<f32>>, vel: ptr<function, vec2<f32>>, h: f32) {
-  let e = U.dx;
-  let b = sampleBed(*xz);
-  let n2 = vec2<f32>(
-    sampleBed(*xz + vec2<f32>(e, 0.0)) - sampleBed(*xz - vec2<f32>(e, 0.0)),
-    sampleBed(*xz + vec2<f32>(0.0, e)) - sampleBed(*xz - vec2<f32>(0.0, e))) * (0.5 / e);
-  let nLen = length(n2);
-  let solid = smoothstep(-0.08, 0.12, b) * smoothstep(0.05, 0.45, nLen);
-  if (solid < 0.02 && b < -max(h, 0.01)) { return; }
-  let vn = dot(*vel, n2);
-  if (vn < 0.0) {
-    *vel = (*vel - n2 * vn * (1.0 + 0.35 * solid)) * max(1.0 - (0.28 + 0.55 * solid) * solid, 0.15);
-  }
-  if (b > -0.02 && nLen > 0.12) { *xz = *xz + n2 * (0.08 + 0.2 * solid) * e; }
-}
-fn hashCell(cell: vec2<i32>) -> u32 {
-  return (u32(cell.x * 15823 + cell.y * 9737333)) % PN;
-}
-fn cellOf(p: vec2<f32>) -> vec2<i32> {
-  return vec2<i32>(i32(floor(p.x / SPH_H)), i32(floor(p.y / SPH_H)));
-}
-
 @compute @workgroup_size(8, 8)
 fn seed(@builtin(global_invocation_id) id: vec3<u32>) {
   let x = id.x;
@@ -494,242 +446,12 @@ fn shoreStep(@builtin(global_invocation_id) id: vec3<u32>) {
     foamN *= mix(0.35, 1.0, edge);
   }
 
-  {
-    let belt = smoothstep(0.05, 0.18, off) * (1.0 - smoothstep(0.8, 0.95, off))
-      * smoothstep(0.002, 0.04, hN) * smoothstep(0.28, -0.12, b);
-    if (belt > 0.015) {
-      let pos = cellPos(x, z);
-      var pull = vec2<f32>(0.0);
-      var wP = 0.0;
-      var massP = 0.0;
-      let oc = cellOf(pos);
-      for (var oy = -1; oy <= 1; oy++) {
-        for (var ox = -1; ox <= 1; ox++) {
-          let key = hashCell(oc + vec2<i32>(ox, oy));
-          var j = atomicLoad(&heads[key]);
-          var guard = 0u;
-          loop {
-            if (j == EMPTY || guard >= 48u) { break; }
-            let p = parts[j];
-            let d = p.xy - pos;
-            let r2 = dot(d, d);
-            if (r2 < SPH_H2) {
-              let v = SPH_H2 - r2;
-              let wk = v * v * v * K_POLY6;
-              pull += p.zw * wk;
-              wP += wk;
-              massP += dens[j].x * wk;
-            }
-            j = nextP[j];
-            guard = guard + 1u;
-          }
-        }
-      }
-      if (wP > 1e-5) {
-        let filmG = smoothstep(0.14, 0.02, hN);
-        let densGate = smoothstep(SPH_RHO0 * 0.45, SPH_RHO0 * 1.15, massP / wP);
-        vel = mix(vel, pull / wP, mix(0.3, 0.72, smoothstep(0.025, 0.14, hN))
-          * (1.0 - 0.35 * filmG) * belt * (0.55 + 0.45 * densGate));
-      }
-    }
-  }
-
   var wet = wet0.x;
   wet = max(wet * exp(-dt * 0.08), smoothstep(0.0, 0.03, hN));
   if (b < 0.0) { wet = 1.0; }
 
   textureStore(dstS, ip, vec4<f32>(hN, vel, foamN));
   textureStore(dstW, ip, vec4<f32>(wet, b, ground, 0.0));
-}
-
-@compute @workgroup_size(64)
-fn partClear(@builtin(global_invocation_id) id: vec3<u32>) {
-  let i = id.x;
-  if (i >= PN) { return; }
-  atomicStore(&heads[i], EMPTY);
-  nextP[i] = EMPTY;
-}
-
-@compute @workgroup_size(64)
-fn partHash(@builtin(global_invocation_id) id: vec3<u32>) {
-  let i = id.x;
-  if (i >= PN) { return; }
-  let p = parts[i];
-  let pred = p.xy + p.zw * (U.dt * 0.25);
-  let key = hashCell(cellOf(pred));
-  nextP[i] = atomicExchange(&heads[key], i);
-}
-
-@compute @workgroup_size(64)
-fn partDens(@builtin(global_invocation_id) id: vec3<u32>) {
-  let i = id.x;
-  if (i >= PN) { return; }
-  let p = parts[i];
-  let pos = p.xy + p.zw * (U.dt * 0.25);
-  let oc = cellOf(pos);
-  var density = 0.0;
-  var nearD = 0.0;
-  for (var oy = -1; oy <= 1; oy++) {
-    for (var ox = -1; ox <= 1; ox++) {
-      let key = hashCell(oc + vec2<i32>(ox, oy));
-      var j = atomicLoad(&heads[key]);
-      var guard = 0u;
-      loop {
-        if (j == EMPTY || guard >= 48u) { break; }
-        let q = parts[j];
-        let npos = q.xy + q.zw * (U.dt * 0.25);
-        let r2 = dot(npos - pos, npos - pos);
-        if (r2 < SPH_H2) {
-          let dst = sqrt(max(r2, 1e-10));
-          let v = SPH_H - dst;
-          density = density + v * v * K_SPIKY2;
-          nearD = nearD + v * v * v * K_SPIKY3;
-        }
-        j = nextP[j];
-        guard = guard + 1u;
-      }
-    }
-  }
-  dens[i] = vec2<f32>(density, nearD);
-}
-
-@compute @workgroup_size(64)
-fn partForce(@builtin(global_invocation_id) id: vec3<u32>) {
-  let i = id.x;
-  if (i >= PN) { return; }
-  let p = parts[i];
-  let pos = p.xy + p.zw * (U.dt * 0.25);
-  var vel = p.zw;
-  let densI = dens[i];
-  let density = densI.x;
-  let nearD = densI.y;
-  let press = max(density - SPH_RHO0, 0.0) * SPH_KP;
-  let nearP = nearD * SPH_KN;
-  let oc = cellOf(pos);
-  var fP = vec2<f32>(0.0);
-  var fV = vec2<f32>(0.0);
-  var omega = 0.0;
-  var gradW = vec2<f32>(0.0);
-  if (density > 1e-5) {
-    for (var oy = -1; oy <= 1; oy++) {
-      for (var ox = -1; ox <= 1; ox++) {
-        let key = hashCell(oc + vec2<i32>(ox, oy));
-        var j = atomicLoad(&heads[key]);
-        var guard = 0u;
-        loop {
-          if (j == EMPTY || guard >= 48u) { break; }
-          if (j != i) {
-            let q = parts[j];
-            let npos = q.xy + q.zw * (U.dt * 0.25);
-            let d = npos - pos;
-            let r2 = dot(d, d);
-            if (r2 < SPH_H2 && r2 > 1e-12) {
-              let dst = sqrt(r2);
-              let dir = d / dst;
-              let densJ = dens[j];
-              let nDens = densJ.x;
-              let nNear = densJ.y;
-              let nPress = max(nDens - SPH_RHO0, 0.0) * SPH_KP;
-              let nNearP = nNear * SPH_KN;
-              if (nDens > 1e-5) {
-                let sp = (press + nPress) * 0.5;
-                let sn = (nearP + nNearP) * 0.5;
-                let v = SPH_H - dst;
-                fP += dir * ((-v * K_DSP2) * (sp / nDens) + (-v * v * K_DSP3) * (sn / max(nNear, 1e-5)));
-              }
-              let wPoly = (SPH_H2 - r2);
-              let w6 = wPoly * wPoly * wPoly * K_POLY6;
-              let lap = (SPH_H - dst) * K_DSP2;
-              fV += (q.zw - vel) * (w6 + lap * 0.22 / nDens);
-              let cross = (q.zw.x - vel.x) * dir.y - (q.zw.y - vel.y) * dir.x;
-              omega = omega + cross * w6;
-              gradW += dir * w6;
-            }
-          }
-          j = nextP[j];
-          guard = guard + 1u;
-        }
-      }
-    }
-    vel = vel + (fP / density) * U.dt;
-    vel = vel + fV * SPH_XSPH * U.dt;
-    let gLen = length(gradW);
-    if (gLen > 1e-5 && abs(omega) > 1e-5) {
-      let nHat = gradW / gLen;
-      vel = vel + vec2<f32>(-nHat.y, nHat.x) * (omega * SPH_VORT * U.dt);
-    }
-  }
-  parts[i] = vec4<f32>(p.xy, vel);
-}
-
-@compute @workgroup_size(64)
-fn partStep(@builtin(global_invocation_id) id: vec3<u32>) {
-  let i = id.x;
-  if (i >= PN) { return; }
-  var xz = parts[i].xy;
-  var vel = parts[i].zw;
-  let dt = U.dt;
-  let f0 = worldToCell(xz);
-  let off0 = f0.y / max(U.nz - 1.0, 1.0);
-  let s0 = sampleSheet(xz);
-  let bed0 = sampleBed(xz);
-  let dead = f0.x < 1.0 || f0.y < 1.0 || f0.x > f32(NX) - 2.0 || f0.y > f32(NZ) - 2.0
-    || s0.x < 0.003 || off0 < 0.04 || off0 > 0.97 || bed0 > 0.35;
-  if (dead) {
-    let seed = f32(i) * 0.017 + U.time * 0.31;
-    let alongT = fract(sin(seed * 12.9898) * 43758.17);
-    let seaT = mix(0.1, 0.88, fract(sin(seed * 78.233) * 43758.17));
-    let ix = u32(clamp(alongT * (f32(NX) - 2.0) + 1.0, 1.0, f32(NX) - 2.0));
-    let iz = u32(clamp(seaT * (f32(NZ) - 2.0) + 1.0, 1.0, f32(NZ) - 2.0));
-    xz = cellPos(ix, iz);
-    vel = textureLoad(srcS, vec2<i32>(i32(ix), i32(iz)), 0).yz;
-  }
-  let sheet = sampleSheet(xz);
-  let h = max(sheet.x, 0.0);
-  var gV = sheet.yz;
-  {
-    let f = worldToCell(xz);
-    let ix0 = i32(floor(f.x));
-    let iz0 = i32(floor(f.y));
-    let fx = f.x - f32(ix0);
-    let fz = f.y - f32(iz0);
-    var wSum = 0.0;
-    var vSum = vec2<f32>(0.0);
-    for (var gz = -1; gz <= 1; gz++) {
-      for (var gx = -1; gx <= 1; gx++) {
-        let wx = select(select(0.5 * (0.5 + fx) * (0.5 + fx), 0.75 - fx * fx, gx == 0), 0.5 * (0.5 - fx) * (0.5 - fx), gx == -1);
-        let wz = select(select(0.5 * (0.5 + fz) * (0.5 + fz), 0.75 - fz * fz, gz == 0), 0.5 * (0.5 - fz) * (0.5 - fz), gz == -1);
-        let ww = wx * wz;
-        let c = at(ix0 + gx, iz0 + gz);
-        vSum += c.yz * ww;
-        wSum += ww;
-      }
-    }
-    if (wSum > 1e-5) { gV = vSum / wSum; }
-  }
-  let densI = dens[i].x;
-  let densFlip = smoothstep(SPH_RHO0 * 0.35, SPH_RHO0 * 1.05, densI);
-  let fl = clamp((1.0 - smoothstep(0.14, 0.018, h) * 0.78) * densFlip, 0.1, 0.96);
-  vel = mix(gV, vel, fl);
-  vel += (gV - vel) * (0.4 * (1.0 - fl));
-  let rim = smoothstep(0.74, 0.96, off0);
-  if (rim > 0.01) {
-    let depthDrive = max(-bed0, 0.25);
-    let sea = ocean(xz, depthDrive);
-    let foldP = fftFold(xz);
-    vel = mix(vel, sea.yz * (1.0 + 0.18 * foldP), rim * 0.45);
-  }
-  xz += vel * dt;
-  collideBed(&xz, &vel, h);
-  let f1 = worldToCell(xz);
-  if (f1.x < 1.0 || f1.y < 1.0 || f1.x > f32(NX) - 2.0 || f1.y > f32(NZ) - 2.0) {
-    vel *= 0.2;
-    xz = cellPos(u32(clamp(f1.x, 1.0, f32(NX) - 2.0)), u32(clamp(f1.y, 1.0, f32(NZ) - 2.0)));
-  }
-  let bed1 = sampleBed(xz);
-  if (bed1 > -0.08) { vel *= mix(0.9, 0.55, smoothstep(-0.08, 0.2, bed1)); }
-  if (h < 0.03) { vel *= 0.82; }
-  parts[i] = vec4<f32>(xz, vel);
 }
 
 @compute @workgroup_size(8, 8)
@@ -742,6 +464,38 @@ fn copy(@builtin(global_invocation_id) id: vec3<u32>) {
   textureStore(dstW, ip, textureLoad(srcW, ip, 0));
 }
 `;
+}
+
+
+function bakeShoreBreaker(nx, np) {
+  const data = new Float32Array(nx * np * 4);
+  for (let p = 0; p < np; p++) {
+    const ph = p / Math.max(np - 1, 1);
+    const crest = 0.26 + 0.5 * (ph < 0.72 ? ph / 0.72 : 1 - (ph - 0.72) / 0.55);
+    const amp = Math.sin(Math.PI * Math.min(ph / 0.52, 1)) * (1 - 0.4 * Math.max(0, (ph - 0.55) / 0.45));
+    const leanK = Math.max(0, Math.min(1, (ph - 0.16) / 0.28)) * (1 - Math.max(0, Math.min(1, (ph - 0.48) / 0.22)));
+    const foamK = Math.max(0, Math.min(1, (ph - 0.4) / 0.16)) * (1 - Math.max(0, Math.min(1, (ph - 0.72) / 0.22)));
+    const wetK = Math.max(0, Math.min(1, (ph - 0.48) / 0.22)) * (1 - 0.35 * Math.max(0, Math.min(1, (ph - 0.86) / 0.14)));
+    for (let i = 0; i < nx; i++) {
+      const s = i / Math.max(nx - 1, 1);
+      const d = (s - crest) * 7;
+      let h = amp * Math.exp(-d * d * (0.7 + leanK));
+      if (d < 0) h *= 1 + leanK * (-d) * 1.1;
+      else h *= 1 - leanK * 0.4;
+      const lean = leanK * Math.exp(-d * d * 2.2) * (d < 0 ? 1 : -0.35);
+      const foam = Math.max(
+        foamK * Math.exp(-Math.pow((s - crest - 0.05) * 9, 2)),
+        foamK * 0.55 * Math.exp(-d * d * 3)
+      );
+      const wet = wetK * Math.max(0, Math.min(1, (s - crest + 0.08) / 0.35)) * (1 - Math.max(0, (s - 0.92) / 0.08));
+      const o = (p * nx + i) * 4;
+      data[o] = h * 2.35;
+      data[o + 1] = lean;
+      data[o + 2] = Math.min(1, foam * 1.15);
+      data[o + 3] = Math.max(wet, wetK * 0.35 * Math.max(0, Math.min(1, (s - 0.45) / 0.4)));
+    }
+  }
+  return { data, nx, np };
 }
 
 async function createShore(device, world, anchor, shapeView, rocks) {
@@ -821,48 +575,16 @@ async function createShore(device, world, anchor, shapeView, rocks) {
   const showS = makeTex();
   const showW = makeTex();
 
-  const partData = new Float32Array(SHORE_PART_N * 4);
-  for (let i = 0; i < SHORE_PART_N; i++) {
-    const ix = 1 + ((i * 17) % (nx - 2));
-    const band = Math.max(1, ((nz * 0.78) | 0));
-    const iz = 1 + ((((i / 7) | 0) % band));
-    const iz2 = Math.min(nz - 2, Math.max(1, ((0.1 * nz) | 0) + iz));
-    partData[i * 4] = originX + alongX * (ix + 0.5) * dx + seaX * (iz2 + 0.5) * dx;
-    partData[i * 4 + 1] = originZ + alongZ * (ix + 0.5) * dx + seaZ * (iz2 + 0.5) * dx;
-  }
-  const partBuf = device.createBuffer({
-    size: partData.byteLength,
-    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC
-  });
-  device.queue.writeBuffer(partBuf, 0, partData);
-  const densBuf = device.createBuffer({
-    size: SHORE_PART_N * 8,
-    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
-  });
-  const headsBuf = device.createBuffer({
-    size: SHORE_PART_N * 4,
-    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
-  });
-  const nextBuf = device.createBuffer({
-    size: SHORE_PART_N * 4,
-    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
-  });
-
   const module = device.createShaderModule({ code: shoreWgsl() });
   const info = await module.getCompilationInfo();
   const errs = info.messages.filter((m) => m.type === 'error');
   if (errs.length) throw new Error(errs.map((e) => e.lineNum + ':' + e.message).join('\n'));
-  const layout = layoutOf(device, GPUShaderStage.COMPUTE, 'tottoutwwww');
+  const layout = layoutOf(device, GPUShaderStage.COMPUTE, 'tottout');
   const pl = device.createPipelineLayout({ bindGroupLayouts: [layout] });
   const pipe = (name) => device.createComputePipeline({ layout: pl, compute: { module: module, entryPoint: name } });
   const pipes = {
     seed: pipe('seed'),
     step: pipe('shoreStep'),
-    partClear: pipe('partClear'),
-    partHash: pipe('partHash'),
-    partDens: pipe('partDens'),
-    partForce: pipe('partForce'),
-    part: pipe('partStep'),
     copy: pipe('copy')
   };
 
@@ -875,7 +597,7 @@ async function createShore(device, world, anchor, shapeView, rocks) {
   const shape = shapeView;
   const group = (src, dst, srcW, dstW) => groupOf(device, layout, [
     src.createView(), dst.createView(), bedView, srcW.createView(), dstW.createView(),
-    ubuf, shape, partBuf, densBuf, headsBuf, nextBuf
+    ubuf, shape
   ]);
   const stepBG = [
     group(state[0], state[1], wet[0], wet[1]),
@@ -907,37 +629,23 @@ async function createShore(device, world, anchor, shapeView, rocks) {
   }
   function run(enc, steps) {
     const p = enc.beginComputePass();
-    for (const [pipeline, bg, mode] of steps) {
+    for (const [pipeline, bg] of steps) {
       p.setPipeline(pipeline);
       p.setBindGroup(0, bg);
-      if (mode === 'part') p.dispatchWorkgroups(Math.ceil(SHORE_PART_N / 64));
-      else p.dispatchWorkgroups(nx / 8, nz / 8);
+      p.dispatchWorkgroups(nx / 8, nz / 8);
     }
     p.end();
   }
-  function sphChain(bg) {
-    return [
-      [pipes.partClear, bg, 'part'],
-      [pipes.partHash, bg, 'part'],
-      [pipes.partDens, bg, 'part'],
-      [pipes.partForce, bg, 'part'],
-      [pipes.part, bg, 'part']
-    ];
-  }
   function seed(enc) {
     writeWaves(0, 0.02);
-    run(enc, [[pipes.seed, stepBG[0]], ...sphChain(stepBG[0]), [pipes.copy, copyBG[1]]]);
+    run(enc, [[pipes.seed, stepBG[0]], [pipes.copy, copyBG[1]]]);
     ping = 1;
   }
   function encode(enc, time, dt) {
-    // CFL at dx 0.32 m and a ~8 m/s bore is about 0.016 s. Stay under it.
-    // Cap at 3 substeps: at ~30 fps (dt≈0.033) that is still full CFL coverage.
     const n = Math.max(1, Math.min(3, Math.ceil(dt / 0.012)));
     writeWaves(time, dt / n);
     const steps = [];
     for (let s = 0; s < n; s++) {
-      // Full SPH on current src sheet, then shoreStep gathers neighbors into η.
-      steps.push(...sphChain(stepBG[ping]));
       steps.push([pipes.step, stepBG[ping]]);
       ping = 1 - ping;
     }
@@ -945,15 +653,26 @@ async function createShore(device, world, anchor, shapeView, rocks) {
     run(enc, steps);
   }
 
+  const bake = bakeShoreBreaker(64, 48);
+  const bakeTex = device.createTexture({
+    size: [bake.nx, bake.np],
+    format: 'rgba32float',
+    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+  });
+  device.queue.writeTexture(
+    { texture: bakeTex },
+    bake.data,
+    { bytesPerRow: bake.nx * 16, rowsPerImage: bake.np },
+    { width: bake.nx, height: bake.np }
+  );
+
   return {
     ubuf: ubuf,
     stateView: showS.createView(),
     wetView: showW.createView(),
+    bakeView: bakeTex.createView(),
     module: module,
-    partBuf: partBuf,
-    partN: SHORE_PART_N,
-    sphH: SHORE_SPH_H,
-    solverSteps: ['partClear', 'partHash', 'partDens', 'partForce', 'partStep', 'shoreStep'],
+    solverSteps: ['shoreStep'],
     seed: seed,
     encode: encode
   };
