@@ -197,7 +197,7 @@ const html = `<!DOCTYPE html>
 <b>Look</b><span>Move the mouse. If it is not looking, click the view. Esc releases.</span>
 <b>Walk</b><span>WASD or arrow keys. Shift runs. Space jumps. In water, Q dives and Space rises.</span>
 <b>Fly</b><span>F or Fly. W flies where you look. Space up, Q down, Shift faster.</span>
-<b>Places</b><span>One control. Places or keys 1–7 snap the camera to that look instantly; weather, clouds, and hour stay put. 7 is Moonlit Island. Shift+1–6 still jumps to the six geographic spots.</span>
+<b>Places</b><span>One control. Places or keys 1–7 snap the camera to that look instantly; weather, clouds, and hour stay put. 7 is the forest. Shift+1–6 still jumps to the six geographic spots.</span>
 <b>Watch</b><span>Hide the interface. C does the same.</span>
 <b>Day</b><span>T next hour, R weather. N music. X sound effects.</span>
 <b>Shift 1 – 6</b><span>Palm beach, cliff overlook, from above, lagoon shallows, offshore, coral garden</span>
