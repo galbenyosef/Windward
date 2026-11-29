@@ -229,23 +229,6 @@ fn shoreFetch(xz: vec2<f32>) -> ShoreS {
   o.eta = o.bed + o.h;
   return o;
 }
-fn shoreHAt(xz: vec2<f32>) -> vec2<f32> {
-  // returns (h, inside)
-  let d = xz - SH.origin;
-  let fi = dot(d, SH.along) / SH.dx - 0.5;
-  let fj = dot(d, SH.sea) / SH.dx - 0.5;
-  if (fi < -0.5 || fj < -0.5 || fi > SH.nx - 0.5 || fj > SH.nz - 0.5) {
-    return vec2<f32>(0.0, 0.0);
-  }
-  let x0 = clamp(i32(floor(fi)), 0, i32(SH.nx) - 2);
-  let z0 = clamp(i32(floor(fj)), 0, i32(SH.nz) - 2);
-  let f = fract(vec2<f32>(clamp(fi, 0.0, SH.nx - 1.001), clamp(fj, 0.0, SH.nz - 1.001)));
-  let a = textureLoad(shoreTex, vec2<i32>(x0, z0), 0).x;
-  let b = textureLoad(shoreTex, vec2<i32>(x0 + 1, z0), 0).x;
-  let c = textureLoad(shoreTex, vec2<i32>(x0, z0 + 1), 0).x;
-  let d4 = textureLoad(shoreTex, vec2<i32>(x0 + 1, z0 + 1), 0).x;
-  return vec2<f32>(max(mix(mix(a, b, f.x), mix(c, d4, f.x), f.y), 0.0), 1.0);
-}
 fn texel(i: vec2<i32>) -> vec2<f32> { return textureLoad(htex, i, 0).rg; }
 
 fn sampleField(xz: vec2<f32>) -> vec2<f32> {
@@ -1835,16 +1818,12 @@ fn seaAt(xz: vec2<f32>, scale: f32, depth: f32) -> Sea {
       jxx += plunge * curl * wLip * 0.9 * signalGate;
       jzz += plunge * curl * wLip * 0.55 * signalGate;
     }
-    // Last metres only: the crest leans onshore with the traveling phase.
-    // Open water (D > ~2 m) is unchanged.
+    // Height-only steepen in the surf. Horizontal throw folds the grid into a skirt.
     if (i < 2) {
-      let shoreLean = smoothstep(2.15, 0.8, D) * (1.0 - smoothstep(0.34, 0.12, D));
+      let shoreLean = smoothstep(2.15, 0.9, D) * (1.0 - smoothstep(0.6, 0.22, D));
       let crestLean = sat(s);
       let lean = shoreLean * crestLean * crestLean;
-      let throwX = min(As * lean * 0.95, 0.38 + 0.22 * D);
-      d.x += dirN.x * throwX;
-      d.z += dirN.y * throwX;
-      d.y += As * lean * 0.2;
+      d.y += As * lean * 0.16;
       brk = sat(brk + lean);
     }
     jxx += Q * dirN.x * dirN.x * wa * s;
@@ -2015,6 +1994,7 @@ struct WaterV {
   @location(1) xz0: vec2<f32>,
   @location(2) sheet: f32,
   @location(3) live: f32,
+  @location(4) nrm: vec3<f32>,
 }
 struct BrkEvt {
   live: f32, curl: f32, collapse: f32, brk: f32, jac: f32,
@@ -2143,7 +2123,47 @@ fn seaLod(dist: f32, depth: f32) -> vec2<f32> {
             * smoothstep(0.01, 0.12, graze);
   return vec2<f32>(swell, shape);
 }
-fn waterSurf(xz: vec2<f32>, scale: f32, depth: f32) -> vec3<f32> {
+// Shoreline along the bed gradient. dir is landward. xy is the waterline
+// when an inland vertex finds the sea. z is metres seaward: 0 sits on the
+// sand, negative is still inland.
+fn coastFind(xz: vec2<f32>, bed: f32, dir: vec2<f32>, cell: f32) -> vec3<f32> {
+  let s = max(cell, 0.8);
+  var walk = dir;
+  var wantSea = false;
+  if (bed >= 0.0) {
+    walk = -dir;
+    wantSea = true;
+  }
+  var prevB = bed;
+  var prevD = 0.0;
+  for (var i = 1; i <= 12; i++) {
+    let d = s * f32(i);
+    let b = sampleField(xz + walk * d).x;
+    var crossed = false;
+    if (wantSea) { crossed = b < 0.0; } else { crossed = b >= 0.0; }
+    if (crossed) {
+      var t = 0.0;
+      if (wantSea) { t = sat(prevB / max(prevB - b, 0.02)); }
+      else { t = sat(-prevB / max(b - prevB, 0.02)); }
+      let hit = mix(prevD, d, t);
+      if (wantSea) {
+        let line = xz + walk * (hit + 0.05);
+        return vec3<f32>(line.x, line.y, 0.0);
+      }
+      return vec3<f32>(xz.x, xz.y, hit);
+    }
+    prevB = b;
+    prevD = d;
+  }
+  if (wantSea) { return vec3<f32>(xz.x, xz.y, -1.0); }
+  let b0 = prevD;
+  for (var j = 1; j <= 4; j++) {
+    let d = b0 + 8.0 * f32(j);
+    if (sampleField(xz + walk * d).x >= 0.0) { return vec3<f32>(xz.x, xz.y, d); }
+  }
+  return vec3<f32>(xz.x, xz.y, 80.0);
+}
+fn waterSurf(xz: vec2<f32>, scale: f32, depth: f32, soft: f32) -> vec3<f32> {
   let s = seaAt(xz, scale, depth);
   let dist = length(xz - F.camPos.xz);
   let pix = max(dist * F.tanHalf * 2.0 / max(F.res.y, 1.0), 0.004);
@@ -2155,18 +2175,19 @@ fn waterSurf(xz: vec2<f32>, scale: f32, depth: f32) -> vec3<f32> {
   let lod = seaLod(dist, depth);
   let gs = geom * ww.x * lod.x;
   let shoal = smoothstep(2.4, 0.45, depth);
-  let tipXZ = mix(mix(1.0, 0.08, smoothstep(5.0, 0.55, depth)), 0.78, shoal);
+  // Do not restore chop in the shoal. That slide stands the shore edge up.
+  let tipXZ = mix(1.0, 0.08, smoothstep(5.0, 0.55, depth)) * mix(0.35, 1.0, soft);
   let tipY = mix(mix(1.0, 0.82, smoothstep(3.8, 0.45, depth)), 1.0, shoal);
   var w = vec3<f32>(
     xz.x + s.disp.x * gs * tipXZ,
-    s.disp.y * mix(0.05, 1.0, geom) * mix(0.15, 1.0, ww.x) * lod.x * tipY,
+    s.disp.y * mix(0.05, 1.0, geom) * mix(0.15, 1.0, ww.x) * lod.x * tipY * mix(0.4, 1.0, soft),
     xz.y + s.disp.z * gs * tipXZ
   );
-  w.y += ripAt(xz).x * geom * lod.y * tipY;
+  w.y += ripAt(xz).x * geom * lod.y * tipY * soft;
   let ocn = shapeField(xz);
   let shoalH = mix(1.0, clamp(pow(2.2 / max(depth, 0.4), 0.25), 1.0, 1.65), shoal);
-  w.y += ocn.x * ww.y * lod.y * tipY * shoalH;
-  let chopTip = ${OCEAN_CHOP} * ww.y * lod.y * tipXZ;
+  w.y += ocn.x * ww.y * lod.y * tipY * mix(1.0, shoalH, soft);
+  let chopTip = ${OCEAN_CHOP} * ww.y * lod.y * tipXZ * soft;
   w.x -= ocn.y * chopTip;
   w.z -= ocn.z * chopTip;
   return w;
@@ -2175,24 +2196,67 @@ fn waterSurf(xz: vec2<f32>, scale: f32, depth: f32) -> vec3<f32> {
   let ang = uv.x * 6.28318530718;
   let xz = F.gridO + vec2<f32>(cos(ang), sin(ang)) * seaRadius(uv.y);
   let field = sampleField(xz);
-  let depth = max(-field.x, 0.2);
-  var w = waterSurf(xz, field.y, depth);
+  let bed0 = field.x;
+  let depth = max(-bed0, 0.2);
   let dist = length(xz - F.camPos.xz);
-  let bedW = sampleField(w.xz).x;
-  if (bedW < 0.0) { w.y = max(w.y, min(bedW + 0.05 + dist * 0.008, 0.0)); }
-  let along = dot(w - F.camPos, F.fwd);
-  let lvl = F.fwd.xz / max(length(F.fwd.xz), 1e-3);
-  let cosP = dot(lvl, F.fwd.xz);
-  let nearSafe = mix(0.14, 0.28, underK() * (1.0 - underK()) * 4.0);
-  if (along < nearSafe && along > -3.5 && cosP > 0.2 && dot(w.xz - F.camPos.xz, lvl) > -0.4) {
-    let push = (nearSafe - along) / cosP;
-    w = vec3<f32>(w.x + lvl.x * push, w.y, w.z + lvl.y * push);
+  let cell = max(seaCell(dist), 0.45);
+  let ex = vec2<f32>(cell, 0.0);
+  let ez = vec2<f32>(0.0, cell);
+  let gx = sampleField(xz + ex).x - sampleField(xz - ex).x;
+  let gz = sampleField(xz + ez).x - sampleField(xz - ez).x;
+  let g = vec2<f32>(gx, gz);
+  let gLen = length(g);
+  // Boundary vertices sit on the waterline at sand height. Displacement
+  // grows only as the grid goes seaward, over many cells.
+  var sea = 80.0;
+  var line = xz;
+  if (gLen > 0.02) {
+    let found = coastFind(xz, bed0, g / gLen, cell);
+    line = found.xy;
+    sea = found.z;
+  } else if (bed0 >= 0.0) {
+    sea = -1.0;
+  }
+  var w: vec3<f32>;
+  var nrm = vec3<f32>(0.0);
+  if (sea <= 0.0) {
+    if (sea < -0.5) { w = vec3<f32>(xz.x, bed0 - 0.2, xz.y); }
+    else { w = vec3<f32>(line.x, 0.0, line.y); }
+  } else {
+    let span = max(cell * 12.0, 18.0);
+    let grow = smoothstep(0.0, span, sea);
+    let scale = mix(1.0, field.y, smoothstep(0.85, 1.0, grow));
+    let soft = smoothstep(0.0, 40.0, sea);
+    w = waterSurf(xz, scale, depth, soft);
+    w = vec3<f32>(mix(xz.x, w.x, grow), mix(0.0, w.y, grow), mix(xz.y, w.z, grow));
+    if (sea < 64.0) {
+      let h = 0.55;
+      let px = waterSurf(xz + vec2<f32>(h, 0.0), scale, depth, soft);
+      let mx = waterSurf(xz - vec2<f32>(h, 0.0), scale, depth, soft);
+      let pz = waterSurf(xz + vec2<f32>(0.0, h), scale, depth, soft);
+      let mz = waterSurf(xz - vec2<f32>(0.0, h), scale, depth, soft);
+      let tx = vec3<f32>(
+        mix(xz.x + h, px.x, grow) - mix(xz.x - h, mx.x, grow),
+        mix(0.0, px.y, grow) - mix(0.0, mx.y, grow),
+        mix(xz.y, px.z, grow) - mix(xz.y, mx.z, grow)
+      );
+      let tz = vec3<f32>(
+        mix(xz.x, pz.x, grow) - mix(xz.x, mz.x, grow),
+        mix(0.0, pz.y, grow) - mix(0.0, mz.y, grow),
+        mix(xz.y + h, pz.z, grow) - mix(xz.y - h, mz.z, grow)
+      );
+      nrm = cross(tx, tz);
+      if (nrm.y < 0.0) { nrm = -nrm; }
+    }
+    let bedW = sampleField(w.xz).x;
+    if (bedW < 0.0) { w.y = max(w.y, min(bedW + 0.05 + dist * 0.008, 0.0)); }
   }
   var o: WaterV;
   o.world = w;
   o.xz0 = xz;
   o.sheet = 0.0;
-  o.live = 0.0;
+  o.live = smoothstep(0.0, 40.0, max(sea, 0.0));
+  o.nrm = nrm;
   o.clip = F.viewProj * vec4<f32>(w, 1.0);
   return o;
 }
@@ -2207,7 +2271,7 @@ fn waterSurf(xz: vec2<f32>, scale: f32, depth: f32) -> vec3<f32> {
   let film = min(sh.h, 0.05) * onSand;
   let y = field0.x + film;
   var o: WaterV;
-  o.world = vec3<f32>(xz0.x, y, xz0.y); o.xz0 = xz0; o.sheet = 1.0; o.live = 0.0;
+  o.world = vec3<f32>(xz0.x, y, xz0.y); o.xz0 = xz0; o.sheet = 1.0; o.live = 0.0; o.nrm = vec3<f32>(0.0);
   o.clip = F.viewProj * vec4<f32>(o.world, 1.0);
   return o;
 }
@@ -2218,6 +2282,7 @@ fn waterSurf(xz: vec2<f32>, scale: f32, depth: f32) -> vec3<f32> {
   o.xz0 = vec2<f32>(0.0);
   o.sheet = 2.0;
   o.live = 0.0;
+  o.nrm = vec3<f32>(0.0);
   o.clip = vec4<f32>(0.0, -2.0, 0.0, 1.0);
   return o;
 }
@@ -2773,19 +2838,8 @@ fn hidden(clip: vec4<f32>) -> bool {
     return vec4<f32>(0.0);
   }
   let sh0 = shoreFetch(in.xz0);
-  let shoreD = in.xz0 - SH.origin;
-  let shoreOff = dot(shoreD, SH.sea) / SH.dx / max(SH.nz, 1.0);
-  let isBreaker = in.sheet > 1.5;
-  let wetSand = smoothstep(0.004, 0.028, sh0.h);
-  let sandW = smoothstep(-0.06, 0.05, sh0.bed) * wetSand;
-  let sheetSoft = sh0.inside * sandW;
-  if (!isBreaker) {
-    if (in.sheet > 0.5 && sheetSoft < 0.02) { discard; }
-    let gnd = sampleField(in.world.xz).x;
-    if (gnd > in.world.y + 0.045) { discard; }
-  } else {
-    if (in.live < 0.14) { discard; }
-  }
+  let gnd = sampleField(in.world.xz).x;
+  if (gnd > in.world.y + 0.045) { discard; }
   let field = sampleField(in.xz0);
   let scale = field.y;
   let bed = field.x;
@@ -2794,7 +2848,6 @@ fn hidden(clip: vec4<f32>) -> bool {
   let distS = length(in.world - F.camPos);
   let rip = ripAt(in.xz0);
   let ocn = shapeField(in.xz0);
-  if (in.sheet > 0.5 && in.sheet < 1.5 && S.disp.y + ocn.x > bed + 0.08) { discard; }
   let gl = oceanSample(glintTex, in.xz0, 4.0);
   let pix = max(distS * F.tanHalf * 2.0 / max(F.res.y, 1.0), 0.004);
   let open = mix(0.4, 1.0, scale);
@@ -2809,14 +2862,10 @@ fn hidden(clip: vec4<f32>) -> bool {
   if (ww.w > 0.015) { cap = capillary(in.xz0, distS); }
   var chop = vec2<f32>(0.0);
   if (ww.z > 0.015) { chop = chopField(in.xz0, foot) * ww.z; }
-  var N = normalize(mix(vec3<f32>(0.0, 1.0, 0.0), S.nrm, ww.x * lod.x)
-    + vec3<f32>(-ocn.y * ww.y * lod.y + rip.y * ww.y * lod.y - chop.x + cap.x * ww.w, 0.0,
-                -ocn.z * ww.y * lod.y + rip.z * ww.y * lod.y - chop.y + cap.y * ww.w));
-  if (isBreaker) {
-    let evN = breakerEvt(in.xz0);
-    let tipN = normalize(mix(evN.nrm, vec3<f32>(-evN.dirN.x, 0.15 - 0.55 * evN.curl, -evN.dirN.y), sat(evN.curl * 1.2)));
-    N = normalize(mix(N, tipN, sat(in.live * 1.1)));
-  }
+  let softN = in.live;
+  var N = normalize(mix(vec3<f32>(0.0, 1.0, 0.0), S.nrm, ww.x * lod.x * mix(0.28, 1.0, softN))
+    + vec3<f32>((-ocn.y * ww.y * lod.y + rip.y * ww.y * lod.y - chop.x + cap.x * ww.w) * softN, 0.0,
+                (-ocn.z * ww.y * lod.y + rip.z * ww.y * lod.y - chop.y + cap.y * ww.w) * softN));
   // itself is not a slope.
   let grazeN = sat(elev / max(distS * 0.32, 1.0));
   let fdK = (0.28 + 0.52 * sat(foot * 1.15)) * sat(ww.y + ww.z) * mix(0.55, 1.0, grazeN) * (1.0 - band.z * 0.35);
@@ -2835,38 +2884,14 @@ fn hidden(clip: vec4<f32>) -> bool {
     mix(N.y, 1.0, band.z * 0.24 * nearShoreKeep),
     N.z * (1.0 - band.z * 0.48 * nearShoreKeep)
   ));
+  if (in.sheet < 0.5 && in.nrm.y > 0.15) {
+    N = normalize(mix(N, normalize(in.nrm), 1.0 - smoothstep(34.0, 68.0, distH)));
+  }
   if (F.wx.x > 0.01 && pix < 0.05 && band.x > 0.2) {
     let rr = rainRings(in.xz0) * (1.0 - smoothstep(0.02, 0.05, pix));
     N = normalize(N + vec3<f32>(rr.x, 0.0, rr.y) * ww.w);
   }
   let sh = sh0;
-  var bore = 0.0;
-  if (in.sheet > 0.5 && sh.inside > 0.5 && sh.bed > -1.5 && shoreOff < 0.9) {
-    let e = max(mix(0.28, 0.72, sat(foot * 0.9)), pix * 2.4);
-    let spx = shoreHAt(in.xz0 + vec2<f32>(e, 0.0));
-    let smx = shoreHAt(in.xz0 - vec2<f32>(e, 0.0));
-    let spz = shoreHAt(in.xz0 + vec2<f32>(0.0, e));
-    let smz = shoreHAt(in.xz0 - vec2<f32>(0.0, e));
-    if (spx.y > 0.5 && smx.y > 0.5 && spz.y > 0.5 && smz.y > 0.5) {
-      let dmn = in.xz0 - SH.origin;
-      let fi = dot(dmn, SH.along) / SH.dx;
-      let fj = dot(dmn, SH.sea) / SH.dx;
-      let brim = smoothstep(2.0, 20.0, fi) * smoothstep(SH.nx - 2.0, SH.nx - 20.0, fi) * smoothstep(2.0, 14.0, fj);
-      let onBeach = smoothstep(-0.15, 0.1, sh.bed);
-      let etax = spx.x - smx.x;
-      let etaz = spz.x - smz.x;
-      let slopeLen = length(vec2<f32>(etax, etaz)) / (e * 2.0);
-      let takeSlope = smoothstep(0.012, 0.1, slopeLen) * (1.0 - smoothstep(0.48, 0.92, shoreOff)) * brim;
-      let fluidOwnN = sat(max(smoothstep(-0.22, 0.04, sh.bed), smoothstep(0.005, 0.07, sh.h)))
-        * (1.0 - smoothstep(0.55, 0.92, shoreOff)) * brim;
-      let take = max(takeSlope, fluidOwnN * 0.78);
-      let dhx = mix(etax, spx.x - smx.x, onBeach);
-      let dhz = mix(etaz, spz.x - smz.x, onBeach);
-      let sn = normalize(vec3<f32>(-dhx / (e * 2.0) + N.x, 1.0, -dhz / (e * 2.0) + N.z));
-      N = normalize(mix(N, sn, take));
-      bore = smoothstep(0.16, 0.42, slopeLen) * smoothstep(-1.6, -0.5, sh.bed) * (1.0 - smoothstep(0.48, 0.92, shoreOff)) * brim;
-    }
-  }
   let V = normalize(F.camPos - in.world);
   let ndv = max(dot(N, V), 0.02);
   let reflK = sat(F.mat.y);
@@ -2886,30 +2911,15 @@ fn hidden(clip: vec4<f32>) -> bool {
   let stormFoam = 1.0 + 0.45 * sat(F.mood.y) + 0.25 * sat(F.wx.x);
   let holeGate = 0.4 + 0.6 * smoothstep(0.18, 0.62, n2(in.xz0 * 1.9 + vec2<f32>(F.time * 0.11, 2.0)));
   let evF = breakerEvt(in.xz0);
-  let faceHole = smoothstep(0.25, 0.7, n2(in.xz0 * 3.2 + evF.dirN * F.time * 0.2));
   var foamDens = whitecap * 0.25 * max(F.mood.w, 0.0) * stormFoam
     * (1.0 - smoothstep(0.45, 2.4, foot) * 0.8) * (1.0 - band.z * 0.55) * holeGate;
   foamDens = max(foamDens, sat(S.brk) * sat(S.disp.y * 1.6) * shoal * 0.8);
-  if (in.sheet > 0.5 && shoal > 0.15) {
-    let lace = foamCover(in.xz0 + evF.dirN * (F.time * 0.15), sh.foam * (0.45 + 0.55 * sat(evF.brk)), foot);
-    foamDens = sat(mix(foamDens, lace, sat(sh.foam + evF.brk)));
-  }
   var foam = foamCover(in.xz0, foamDens, foot);
-  var onSheet = 0.0;
-  var sheetFilm = 0.0;
-  if (sh.inside > 0.5 && shoreOff < 0.85 && in.sheet > 0.5) {
-    let band = 1.0 - smoothstep(0.5, 0.88, shoreOff);
-    let laceS = foamCover(in.xz0, sh.foam * band, foot);
-    foam = sat(mix(foam * (1.0 - band * 0.45), laceS, band * sat(sh.foam + evF.brk)));
-    onSheet = band * laceS;
-    sheetFilm = band * (1.0 - laceS) * 0.12 * sat(sh.wet);
-  }
   if (sh.inside > 0.5 && sh.bed > -0.35) {
     let rockWash = smoothstep(-0.55, 0.15, sh.bed) * smoothstep(0.02, 0.12, sh.h)
       * (0.3 + 0.7 * n2(in.xz0 * 3.4));
     foam = max(foam, rockWash * 0.35);
   }
-  if (!isBreaker && in.sheet > 0.5 && sh.bed > -0.04 && sh.h < 0.004 && sh.foam < 0.03 && sh.wet < 0.15) { discard; }
 
   let ukSurf = underK();
   var colU = vec3<f32>(0.0);
@@ -3055,26 +3065,15 @@ fn hidden(clip: vec4<f32>) -> bool {
   if (dep < 0.99999 && in.sheet < 0.5) {
     film = smoothstep(0.0, 0.09, in.world.y - worldAt(in.clip.xy, dep).y);
   }
-  let foamAge = sat(lipF * 0.82 + wakeN * 0.28 + onSheet * 0.35);
+  let foamAge = sat(lipF * 0.82 + wakeN * 0.28);
   let foamN = sat(dot(N, F.sunDir) * 0.5 + 0.5);
   let foamCol = mix(
     vec3<f32>(0.58, 0.68, 0.66),
     mix(vec3<f32>(0.86, 0.89, 0.88), vec3<f32>(0.96, 0.97, 0.95), foamAge),
     sat(foam)
   ) * F.day.rgb * mix(0.5, 1.0, sunLit) * mix(0.6, 1.05, foamN);
-  base = mix(base, foamCol, foam * mix(0.12, 0.28, onSheet));
-  if (sheetFilm > 0.02) {
-    base = mix(base, mix(base, shalLit * 1.02, 0.2), sheetFilm * 0.25);
-  }
-  if (in.sheet > 0.5) {
-    let seaMerge = smoothstep(0.35, 0.92, shoreOff) * (1.0 - sat(onSheet));
-    base = mix(base, deepLit, seaMerge * 0.55);
-  }
-
-  let sheetK = smoothstep(0.5, 1.0, in.sheet);
-  let filmFres = mix(0.35, 0.85, pow(sat(1.0 - ndv), 3.2)) * (0.4 + 0.6 * sheetFilm);
-  var fresK = fres * reflK * (1.0 - foam * mix(0.45, 0.88, onSheet)) * film;
-  fresK = mix(fresK, max(fresK * 0.45, filmFres * reflK * 0.55), sheetK);
+  base = mix(base, foamCol, foam * 0.12);
+  let fresK = fres * reflK * (1.0 - foam * 0.45) * film;
   var col = mix(base, reflCol, fresK);
   let foamK = 1.0 - foam * 0.85;
   let glK = open * ww.w * (1.0 - band.z * 0.85);
@@ -3092,33 +3091,13 @@ fn hidden(clip: vec4<f32>) -> bool {
       spec = max(spec, ggxGlint(Nk, V, glRough, fres * reflK * 0.85));
     }
   }
-  let sheen = pow(sat(dot(N, normalize(F.sunDir + V))), mix(48.0, 18.0, foam))
-    * (sheetFilm * 0.55 + onSheet * 0.35 + foam * 0.15) * sat(sheetK * 2.0);
-  col += F.sunCol * vec3<f32>(0.88, 0.94, 0.96) * sheen * 0.28 * sunLit;
   col += spec * foamK * sunLit * mix(0.92, 0.45, band.z) * (1.0 - fresK * 0.22);
   let crestLight = pow(sat(1.0 - N.y), 1.45) * sat(S.disp.y * 0.9) * max(dot(F.sunDir, vec3<f32>(0.0, 1.0, 0.0)), 0.0);
   col += F.sunCol * vec3<f32>(0.42, 0.58, 0.48) * crestLight * 0.1 * sunLit;
   col += boltOnSurf(in.world, N, 0.22);
 
   col = airMix(col, -V, distS);
-  var alpha = clear;
-  if (isBreaker) {
-      let dmnB = in.xz0 - SH.origin;
-    let fiB = dot(dmnB, SH.along) / SH.dx / max(SH.nx, 1.0);
-    let edgeU = smoothstep(0.0, 0.05, fiB) * smoothstep(1.0, 0.95, fiB);
-    let feather = sat(in.live * 1.55) * smoothstep(0.04, 0.22, in.live) * edgeU;
-    alpha = clear * feather * (0.65 + 0.35 * sat(foam + lipF));
-  } else if (in.sheet > 0.5) {
-    let dmn = in.xz0 - SH.origin;
-    let fi = dot(dmn, SH.along) / SH.dx;
-    let border = smoothstep(1.0, 28.0, fi) * smoothstep(SH.nx - 1.0, SH.nx - 28.0, fi);
-      let ragged = n2(in.xz0 * 1.6) * 0.08 + n2(in.xz0 * 4.2 + vec2<f32>(F.time * 0.04, 1.0)) * 0.05
-      + n2(in.xz0 * 11.0 + vec2<f32>(0.0, F.time * 0.06)) * 0.025;
-    let fade = smoothstep(-0.16 - ragged, 0.2 + ragged, sh.bed);
-    alpha = border * fade * smoothstep(0.004, 0.03, sh.h) * 0.72;
-  } else {
-    alpha = clear;
-  }
+  let alpha = clear;
   if (alpha < 0.008 && !haveU) { discard; }
   let aboveT = tonemap(airOver(col, in.clip.xy));
   if (haveU) {

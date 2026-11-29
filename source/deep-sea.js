@@ -162,8 +162,8 @@
         a.amp = Math.min(1, a.amp + 0.1);
       }
     };
-    g.BugLife.prototype.wasp = function (a, dt) {
-      g.BugLife.prototype.bee.call(this, a, dt);
+    g.BugLife.prototype.wasp = function (a, dt, B) {
+      g.BugLife.prototype.bee.call(this, a, dt, B);
       a.ph += dt * 55;
       a.amp = Math.min(1, a.amp + 0.12);
     };

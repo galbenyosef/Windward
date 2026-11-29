@@ -1541,6 +1541,37 @@ Scatter.prototype.collect = function (out, at, vp, ex, ey, ez, reach, coarser, i
 function gridMesh(n, heightAt) {
   return rectMesh(n, n, heightAt);
 }
+// Same exponent the sea disk solves per frame, so packed rings land on seaRadius.
+function seaK(n) {
+  const sRing = 0.72 * (n - 1) / 8000;
+  let k = 5;
+  for (let i = 0; i < 6; i++) {
+    const ek = Math.exp(k), den = ek - 1;
+    k -= (k / den - sRing) / ((den - k * ek) / (den * den));
+    if (k < 2) k = 2;
+    if (k > 12) k = 12;
+  }
+  return k;
+}
+// Split every nearshore ring so an edge inside 50 m is at most 0.28 m.
+// Rings past that stay on the original disk, so offshore waves keep their grid.
+function seaMesh(n) {
+  const k = seaK(n), ek = Math.exp(k);
+  const tOf = (r) => Math.log(1 + (r / 8000) * (ek - 1)) / k * 0.72;
+  const rad = (t) => t <= 0.72 ? 8000 * (Math.exp(k * t / 0.72) - 1) / (ek - 1) : 8000;
+  const ts = [];
+  for (let j = 0; j < n; j++) {
+    const t1 = j / (n - 1);
+    const r1 = rad(Math.min(t1, 0.72));
+    if (j > 0 && r1 < 50) {
+      const r0 = rad((j - 1) / (n - 1));
+      const parts = Math.max(1, Math.ceil((r1 - r0) / 0.28));
+      for (let s = 1; s < parts; s++) ts.push(tOf(r0 + (r1 - r0) * s / parts));
+    }
+    ts.push(t1);
+  }
+  return rectMesh(n, ts.length, null, ts);
+}
 // Procedural open-ocean bed (matches shaders.js seaBedProc) for the abyss skirt mesh.
 function hash21xz(x, z) {
   let p3x = (x * 0.1031) % 1; if (p3x < 0) p3x += 1;
@@ -1602,13 +1633,13 @@ function annulusMesh(nTheta, nRad, r0, r1, heightAt) {
   return { pos, idx };
 }
 // Rectangular UV grid (breaker ribbon: alongshore × cross-section). Same diagonal flip as gridMesh.
-function rectMesh(nx, nz, heightAt) {
+function rectMesh(nx, nz, heightAt, vs) {
   const pos = new Float32Array(nx * nz * (heightAt ? 3 : 2));
   const idx = new Uint32Array((nx - 1) * (nz - 1) * 6);
   let t = 0;
   for (let j = 0; j < nz; j++) {
     for (let i = 0; i < nx; i++) {
-      const u = i / (nx - 1), v = j / (nz - 1);
+      const u = i / (nx - 1), v = vs ? vs[j] : j / (nz - 1);
       if (heightAt) {
         const x = heightAt.x0 + u * heightAt.size;
         const z = heightAt.z0 + v * heightAt.size;
@@ -3981,7 +4012,7 @@ async function main() {
     });
     let landLo = 0, landHi = 0;
     for (let i = 1; i < terrain.pos.length; i += 3) { landLo = Math.min(landLo, terrain.pos[i]); landHi = Math.max(landHi, terrain.pos[i]); }
-    const water = gridMesh(q.water, null);
+    const water = seaMesh(q.water);
     // Shore sheet covers surf + wash; denser than the ocean disk so hinge curl resolves.
     const shoreMesh = gridMesh(q.shore || 320, null);
     // Breaker ribbon: alongshore × cross-section — only live where breakerEvt fires.
@@ -4897,16 +4928,8 @@ async function main() {
       const snap = 4;
       const ox = Math.floor(camX / snap) * snap;
       const oz = Math.floor(camZ / snap) * snap;
-      // Match seaRadius: first ring ~1 m on the inner 8 km, whatever the horizon reach.
-      const split = 0.72, inner = 8000, cell0 = 1;
-      const sRing = cell0 * split * (q.water - 1) / inner;
-      let kSea = 5;
-      for (let i = 0; i < 6; i++) {
-        const ek = Math.exp(kSea), den = ek - 1;
-        kSea -= (kSea / den - sRing) / ((den - kSea * ek) / (den * den));
-        if (kSea < 2) kSea = 2;
-        if (kSea > 12) kSea = 12;
-      }
+      // Same exponent seaMesh used, so the packed nearshore rings stay on the disk.
+      const kSea = seaK(q.water);
 
       stepPresent(dt);
       fillCam(uf, camX, camY, camZ, yaw, pitch, 0, immersion);
@@ -5210,11 +5233,8 @@ async function main() {
           pass.setVertexBuffer(0, waterVB); pass.setIndexBuffer(waterIB, 'uint32');
           pass.drawIndexed(water.idx.length);
         }
-        if (pipes.shore && !NO.shore) {
-          pass.setPipeline(pipes.shore);
-          pass.setVertexBuffer(0, shoreVB); pass.setIndexBuffer(shoreIB, 'uint32');
-          pass.drawIndexed(shoreMesh.idx.length);
-        }
+        // The shore sheet was a second surface. The FFT mesh ended beside it
+        // as a cliff. One mesh only: the heightfield above.
         pass.setBindGroup(1, bgAir);
         drawMeshes(pass, pipes.bug, geoNow, bugVB, bugIB, bugInstB, bugDraws);
         if (!under && pipes.drops && !NO.drops) {
