@@ -1,9 +1,11 @@
 const PRESETS = {
   // Shore density held (not raised for continuity). breaker: existing #52 ribbon mesh only.
   // textent ≈ span so the heightfield bed fills the open ocean; fsSky seaBedAt continues past the rim.
+  // Pixel budget only (scale, dpr, maxPx). Density counts stay the scene. High stops at 1080p
+  // so a retina laptop does not open above the frame the M1-class window can hold.
   low:  { name: 'low',  hres: 384, span: 560, terrain: 240, textent: 548, water: 200, shore: 320, breaker: [64, 8],  grass: 2200, weed: 220, palms: 48,  broad: 36,  forest: 380,  rocks: 40, vines: 90,  moss: 140, stacks: 6,  birds: 5,  fish: 0.6, reef: 26, seagrass: 620,  shadow: 4, clouds: 1, sky: [1536, 384, 16, 256], drops: 5000, refl: 1, scale: 0.72, dpr: 1,    maxPx: 900000 },
-  med:  { name: 'med',  hres: 512, span: 560, terrain: 210, textent: 552, water: 248, shore: 384, breaker: [96, 10], grass: 6200, weed: 780, palms: 100, broad: 80,  forest: 950,  rocks: 70, vines: 260, moss: 420, stacks: 9,  birds: 8,  fish: 1,   reef: 40, seagrass: 1450, shadow: 6, clouds: 2, sky: [2048, 512, 16, 384], drops: 9000, refl: 1, scale: 0.9,  dpr: 1.25, maxPx: 1900000 },
-  high: { name: 'high', hres: 640, span: 560, terrain: 300, textent: 556, water: 288, shore: 448, breaker: [128, 12], grass: 9999, weed: 1400, palms: 160, broad: 130, forest: 1700, rocks: 100, vines: 480, moss: 700, stacks: 12, birds: 12, fish: 1.5, reef: 56, seagrass: 2400, shadow: 10, clouds: 3, sky: [2560, 640, 32, 512], drops: 14000, refl: 1, scale: 1,   dpr: 1.5,  maxPx: 3400000 }
+  med:  { name: 'med',  hres: 512, span: 560, terrain: 210, textent: 552, water: 248, shore: 384, breaker: [96, 10], grass: 6200, weed: 780, palms: 100, broad: 80,  forest: 950,  rocks: 70, vines: 260, moss: 420, stacks: 9,  birds: 8,  fish: 1,   reef: 40, seagrass: 1450, shadow: 6, clouds: 2, sky: [2048, 512, 16, 384], drops: 9000, refl: 1, scale: 0.9,  dpr: 1.1,  maxPx: 1500000 },
+  high: { name: 'high', hres: 640, span: 560, terrain: 300, textent: 556, water: 288, shore: 448, breaker: [128, 12], grass: 9999, weed: 1400, palms: 160, broad: 130, forest: 1700, rocks: 100, vines: 480, moss: 700, stacks: 12, birds: 12, fish: 1.5, reef: 56, seagrass: 2400, shadow: 10, clouds: 3, sky: [2560, 640, 32, 512], drops: 14000, refl: 1, scale: 1,   dpr: 1.25, maxPx: 2073600 }
 };
 
 const WAVES = [
@@ -34,16 +36,13 @@ const NO = {};
 const PERF = { t0: performance.now() };
 function mark(k) { PERF[k] = Math.round(performance.now() - PERF.t0); }
 window.__perf = PERF;
-let autoQ = false;
 function detectQuality() {
   const q = (qstr.get('q') || '').toLowerCase();
   if (PRESETS[q]) return q;
   let saved = null;
   try { saved = localStorage.getItem('ww-q'); } catch (e) {}
   if (PRESETS[saved]) return saved;
-  // From here on the level is a guess, and the frame rate may step it down (main).
-  autoQ = true;
-  try { const a = sessionStorage.getItem('ww-auto'); if (PRESETS[a]) return a; } catch (e) {}
+  // From here on the level is a guess. The frame loop may soften the picture; it keeps this preset.
   const mem = navigator.deviceMemory || 8;
   const cores = navigator.hardwareConcurrency || 8;
   const coarse = matchMedia('(pointer: coarse)').matches;
@@ -475,8 +474,11 @@ function makePalm(seed, lod) {
     const lift = dead ? -0.15 : 0.28 - age * 0.45;
     const hang = dead ? 1.8 : Math.min(1.55, 0.3 + age * 1.25 + hang0);
     const young = sat(1 - age / 0.3), old = sat((age - 0.72) / 0.28);
+    const hue = ((seed * 17 + j * 13) % 97) / 97;
     const green = dead ? [0.28, 0.2, 0.1] : [
-      0.07 + young * 0.07 + old * 0.1, 0.15 + young * 0.07 + old * 0.025, 0.04 + young * 0.012 + old * 0.012];
+      0.065 + young * 0.07 + old * 0.11 + hue * 0.045,
+      0.14 + young * 0.08 + old * 0.02 + (1 - hue) * 0.035,
+      0.035 + young * 0.015 + old * 0.01];
     for (let side = -1; side <= 1; side += 2) {
       for (let i = 0; i < per; i++) {
         if (!dead && fr() < crownGap * (0.4 + age * 0.85)) continue;
@@ -895,10 +897,12 @@ function makeRock(seed, lod) {
     const k = strata * patch * foot;
     // Mute chroma — weathered volcanic rock, not painted grey plastic.
     const lichen = top * (0.5 + 0.5 * vnoise(mx * 7 + 2, mz * 7));
+    const oxide = (1 - top) * smooth01(0.42, 0.78, patch) * 0.28;
+    const salt = smooth01(0.4, -0.08, my) * (0.25 + 0.55 * vnoise(mx * 8 + sd, mz * 8));
     m.v(mx, my, mz, N[i * 3] / nl, ny, N[i * 3 + 2] / nl,
-      0.26 * k * (1 - top * 0.18) * (1 - lichen * 0.15),
-      0.24 * k * (1 + top * 0.06 + lichen * 0.12),
-      0.21 * k * (1 - top * 0.22) * (1 - lichen * 0.08), 0, ROCK);
+      0.27 * k * (1 - top * 0.16) * (1 - lichen * 0.1) * (1 + oxide * 0.9) * (1 - salt * 0.2) + salt * 0.2,
+      0.24 * k * (1 + top * 0.05 + lichen * 0.28) * (1 - oxide * 0.22) + salt * 0.18,
+      0.2 * k * (1 - top * 0.2) * (1 - lichen * 0.06) * (1 - oxide * 0.4) + salt * 0.15, 0, ROCK);
   }
   for (let f = 0; f < src.idx.length; f += 3) m.tri(src.idx[f], src.idx[f + 1], src.idx[f + 2]);
   return m;
@@ -1044,9 +1048,9 @@ function makeTree(seed, lod) {
   const spread = fam.spread * (0.86 + rnd() * 0.28);
   const hue = rnd();
   const green = [
-    0.04 + hue * 0.03 + (form === 4 ? 0.02 : 0),
-    0.1 + hue * 0.04 + (form === 2 ? 0.02 : 0),
-    0.025 + (1 - hue) * 0.015
+    0.032 + hue * 0.055 + (form === 4 ? 0.025 : 0),
+    0.085 + hue * 0.07 + (form === 2 ? 0.03 : 0),
+    0.018 + (1 - hue) * 0.028
   ];
   const dens = form === 2 ? 1.06 : form === 4 ? 0.86 : 1;
   const tone = [green[0] * dens, green[1] * dens, green[2] * dens];
@@ -1714,8 +1718,7 @@ function smooth01(e0, e1, x) {
   const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
   return t * t * (3 - 2 * t);
 }
-// The six places are viewpoints. The Places button and Shift+1–6 jump straight to one.
-// Bare 1–7 snap the camera to each cinematic space's spot; weather, clouds, and hour stay put.
+// Six geographic viewpoints (spots[]). Still used by goPlace, ?shot=, and Shift+1–6.
 const PLACES = [
   { title: 'Palm Beach', line: 'White sand, leaning palms and the wash running up the shore', swatch: 'linear-gradient(#bfe0ea, #37a9a0 48%, #efe3c4 52%)' },
   { title: 'Cliff Overlook', line: 'High on the bluff, with the cove and its shallows below', swatch: 'linear-gradient(#c9d8e2, #4f9f9c 46%, #2f5a3c 78%)' },
@@ -1724,18 +1727,17 @@ const PLACES = [
   { title: 'Offshore', line: 'Out on the swell, the island standing across the water', swatch: 'linear-gradient(#b7cbe4 40%, #2c7a50 41% 47%, #1d6f98 48%, #0f4a70)' },
   { title: 'Coral Garden', line: 'Under the surface, beside a coral head and its school', swatch: 'linear-gradient(#2a8fa2, #1f6f86 55%, #e8b7b0)' }
 ];
-// Seven looks for the same island. Spaces strip eases each hour and weather row over a few
-// seconds and then holds. spot is an optional Places index: keys snap there without
-// touching light; Shift-click or a double-click on a card flies while the light changes.
+// Seven looks. The single Places strip and keys 1–7 snap the camera to each look's spot
+// instantly and leave weather, clouds, and hour alone. ?space=N still eases or snaps light.
 const wxRow = (id) => WEATHER[id].slice(1);
 const SPACES = [
-  { title: 'Golden Paradise', line: 'Late sun on the sand, the water gone to gold. Shift-click flies to the beach.', swatch: 'linear-gradient(#f6d7a2, #e08a3c 48%, #efe3c4)', hour: ENV_OPEN, wx: 'clear', v: wxRow('clear'), wet: 0, dur: 3.2, spot: 0 },
-  { title: 'Tropical Morning', line: 'Soft mist in the hollows and a young sun on the lagoon. Shift-click flies to the shallows.', swatch: 'linear-gradient(#f7e7c1, #7ec8c3 52%, #d7ead0)', hour: 8, wx: 'clouds', v: [0.14, 0, 0.38, 0.74, 2.8, 0.18, 0.24, 0.06, 0.3, 0.18], wet: 0.22, dur: 3.0, spot: 3 },
-  { title: 'Blue Paradise', line: 'High sun, a clear sky and turquoise shallows. Shift-click flies to the lagoon.', swatch: 'linear-gradient(#9fd4f2, #1f7eb8 46%, #3ec6b0)', hour: 12, wx: 'clear', v: wxRow('clear'), wet: 0, dur: 2.6, spot: 3 },
-  { title: 'Cloud Kingdom', line: 'Towers over the island and a soft light underneath. Shift-click flies above it.', swatch: 'linear-gradient(#f4f7fb, #8aa4c4 42%, #4d6d58)', hour: ENV_H0, wx: 'clouds', v: [0.55, 0, 0, 0.5, 6.5, 0.55, 0.7, 0.4, 1.05, 0.35], wet: 0, dur: 3.6, spot: 2 },
-  { title: 'Sunset Dream', line: 'The sun in the sea, colour still held in the air. Shift-click flies offshore.', swatch: 'linear-gradient(#f3a07a, #c45b78 44%, #2a3d6b)', hour: 18.02, wx: 'after', v: wxRow('after'), wet: 0.85, dur: 3.4, spot: 4 },
-  { title: 'Tropical Storm', line: 'A dark deck, heavy rain and a sea that stands up. Shift-click flies to the cliff.', swatch: 'linear-gradient(#6d7888, #2c3a48 50%, #1a2830)', hour: ENV_H0, wx: 'storm', v: wxRow('storm'), wet: 1, dur: 3.8, spot: 1 },
-  { title: 'Moonlit Island', line: 'The moon on the lagoon, the palms gone to silhouette. Shift-click flies to the beach.', swatch: 'linear-gradient(#1b2740, #3d5a7a 48%, #c5d2e4)', hour: 22.5, wx: 'clear', v: [0.05, 0, 0.16, 0.4, 2.0, 0.12, 0.1, 0, 0.1, 0.45], wet: 0.05, dur: 3.6, spot: 0 }
+  { title: 'Golden Paradise', line: 'Late sun on the sand, the water gone to gold.', swatch: 'linear-gradient(#f6d7a2, #e08a3c 48%, #efe3c4)', hour: ENV_OPEN, wx: 'clear', v: wxRow('clear'), wet: 0, dur: 3.2, spot: 0 },
+  { title: 'Tropical Morning', line: 'Soft mist in the hollows and a young sun on the lagoon.', swatch: 'linear-gradient(#f7e7c1, #7ec8c3 52%, #d7ead0)', hour: 8, wx: 'clouds', v: [0.14, 0, 0.38, 0.74, 2.8, 0.18, 0.24, 0.06, 0.3, 0.18], wet: 0.22, dur: 3.0, spot: 3 },
+  { title: 'Blue Paradise', line: 'High sun, a clear sky and turquoise shallows.', swatch: 'linear-gradient(#9fd4f2, #1f7eb8 46%, #3ec6b0)', hour: 12, wx: 'clear', v: wxRow('clear'), wet: 0, dur: 2.6, spot: 3 },
+  { title: 'Cloud Kingdom', line: 'Towers over the island and a soft light underneath.', swatch: 'linear-gradient(#f4f7fb, #8aa4c4 42%, #4d6d58)', hour: ENV_H0, wx: 'clouds', v: [0.55, 0, 0, 0.5, 6.5, 0.55, 0.7, 0.4, 1.05, 0.35], wet: 0, dur: 3.6, spot: 2 },
+  { title: 'Sunset Dream', line: 'The sun in the sea, colour still held in the air.', swatch: 'linear-gradient(#f3a07a, #c45b78 44%, #2a3d6b)', hour: 18.02, wx: 'after', v: wxRow('after'), wet: 0.85, dur: 3.4, spot: 4 },
+  { title: 'Tropical Storm', line: 'A dark deck, heavy rain and a sea that stands up.', swatch: 'linear-gradient(#6d7888, #2c3a48 50%, #1a2830)', hour: ENV_H0, wx: 'storm', v: wxRow('storm'), wet: 1, dur: 3.8, spot: 1 },
+  { title: 'Moonlit Island', line: 'The moon on the lagoon, the palms gone to silhouette.', swatch: 'linear-gradient(#1b2740, #3d5a7a 48%, #c5d2e4)', hour: 22.5, wx: 'clear', v: [0.05, 0, 0.16, 0.4, 2.0, 0.12, 0.1, 0, 0.1, 0.45], wet: 0.05, dur: 3.6, spot: 0 }
 ];
 // The water the island opens with and keeps.
 const WATER = { amp: 1.05, spd: 0.95, frq: 0.86, dir: 0.08, layers: 7, cx: 0.9, rough: 0.09, refl: 0.82, refr: 1.15, alpha: 1, depthK: 0.55, sun: 1.02, sky: 1.02, sunAng: -0.1, sim: 1, rip: 0.75, ripSpd: 0.95, disturb: 0.85, ripSize: 1.15, deep: [0.012, 0.08, 0.11], shal: [0.05, 0.26, 0.24], mood: [0.55, 0.15, 0.12, 0.95] };
@@ -1869,10 +1871,14 @@ function showCaption(p) {
   capTimer = 3.6;
 }
 function markPlace(i) {
-  document.querySelectorAll('#places button').forEach((b, n) => b.classList.toggle('on', n === i));
+  // Places strip lists SPACES; highlight every card whose spot matches this place.
+  document.querySelectorAll('#places button').forEach((b, n) => {
+    const s = SPACES[n];
+    b.classList.toggle('on', !!(s && s.spot === i));
+  });
 }
 function markSpace(i) {
-  document.querySelectorAll('#spaces button').forEach((b, n) => b.classList.toggle('on', n === i));
+  document.querySelectorAll('#places button').forEach((b, n) => b.classList.toggle('on', n === i));
 }
 function releaseSpace() {
   envCineRelease();
@@ -1892,8 +1898,8 @@ function spaceSpec(i) {
   return spec;
 }
 // Apply space i. By default eases hour/weather; snap jumps them. keepEnv leaves weather,
-// clouds, and time of day alone (number keys). cam takes the space's spot; snap/keepEnv
-// jump the camera, otherwise it flies.
+// clouds, and time of day alone (Places strip + number keys). cam takes the space's spot;
+// snap/keepEnv jump the camera instantly (no fly arc).
 function applySpace(i, opt) {
   const s = SPACES[i];
   if (!s) return;
@@ -1910,8 +1916,7 @@ function applySpace(i, opt) {
   }
   if (!o.quiet) showCaption(s);
 }
-// Go to place i, which is view i + 1. Flown there, the camera leaves from wherever it is,
-// rises over what lies between, and comes down onto the view exactly.
+// Go to place i. animate=true still flies the scenic arc (spacecam / legacy); chrome snaps.
 function goPlace(i, animate) {
   const s = spots[i];
   if (!s || !PLACES[i]) return;
@@ -1979,30 +1984,31 @@ function dropRipple(cx, cy) {
 function bindStudio() {
   const nav = $('places');
   if (!nav) return;
-  PLACES.forEach((p, id) => {
+  // One Places strip: the seven looks. Click snaps the camera; weather/clouds/hour stay put.
+  SPACES.forEach((p, id) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'card';
     const sw = document.createElement('i');
     sw.style.background = p.swatch;
-    sw.textContent = id + 1;
+    sw.textContent = String(id + 1);
     const name = document.createElement('b');
     name.textContent = p.title;
     const line = document.createElement('span');
     line.textContent = p.line;
     b.append(sw, name, line);
     b.addEventListener('click', () => {
-      // Keep the Places strip open so another place can be picked without reopening.
-      document.body.classList.remove('hour-open', 'weather-open', 'spaces-open');
-      goPlace(id, false);
+      document.body.classList.remove('hour-open', 'weather-open');
+      document.body.classList.add('places-open');
+      applySpace(id, { cam: true, keepEnv: true });
     });
     nav.append(b);
   });
+  markSpace(env.spacePick);
   $('placebtn').addEventListener('click', () => {
-    document.body.classList.remove('hour-open', 'weather-open', 'spaces-open');
+    document.body.classList.remove('hour-open', 'weather-open');
     document.body.classList.toggle('places-open');
   });
-  bindSpaces();
   bindPickMenus();
   $('walkbtn').addEventListener('click', () => {
     trip = null;
@@ -2010,7 +2016,7 @@ function bindStudio() {
     setFlyMode(false);
     mode = 2;
     document.body.classList.add('playing', 'studio');
-    document.body.classList.remove('places-open', 'spaces-open', 'cinema');
+    document.body.classList.remove('places-open', 'cinema');
     showModeHint(false);
     tryLockPointer();
   });
@@ -2020,7 +2026,7 @@ function bindStudio() {
     orbit = false;
     mode = 2;
     document.body.classList.add('playing', 'studio');
-    document.body.classList.remove('places-open', 'spaces-open', 'cinema');
+    document.body.classList.remove('places-open', 'cinema');
     setFlyMode(true);
     showModeHint(true);
     tryLockPointer();
@@ -2033,7 +2039,7 @@ function bindStudio() {
   $('watchbtn').addEventListener('click', () => {
     const on = !document.body.classList.contains('cinema');
     document.body.classList.toggle('cinema', on);
-    document.body.classList.remove('places-open', 'spaces-open', 'cinema-peek');
+    document.body.classList.remove('places-open', 'cinema-peek');
     if (on && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
     if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
   });
@@ -2539,44 +2545,6 @@ const walkOut = [0, 0];
 // The height the eye came to stand at on the last step, before any easing toward it.
 let walkEye = 1e9;
 
-// Spaces strip: keys 1–7 and the Spaces button. Built with the other pickers.
-function bindSpaces() {
-  const nav = $('spaces');
-  if (!nav || nav.dataset.ready) return;
-  nav.dataset.ready = '1';
-  let lastId = -1, lastAt = 0;
-  SPACES.forEach((p, id) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'card';
-    const sw = document.createElement('i');
-    sw.style.background = p.swatch;
-    sw.textContent = String(id + 1);
-    const name = document.createElement('b');
-    name.textContent = p.title;
-    const line = document.createElement('span');
-    line.textContent = p.line;
-    b.append(sw, name, line);
-    b.addEventListener('click', (e) => {
-      document.body.classList.remove('hour-open', 'weather-open', 'places-open');
-      document.body.classList.add('spaces-open');
-      const now = performance.now();
-      const again = lastId === id && now - lastAt < 420;
-      lastId = id;
-      lastAt = now;
-      // A second click, or Shift, also takes the optional camera start. The first click
-      // only changes the light, so browsing the strip does not pick you up.
-      applySpace(id, { cam: e.shiftKey || again });
-    });
-    nav.append(b);
-  });
-  markSpace(env.spacePick);
-  const btn = $('spacebtn');
-  if (btn) btn.addEventListener('click', () => {
-    document.body.classList.remove('hour-open', 'weather-open', 'places-open');
-    document.body.classList.toggle('spaces-open');
-  });
-}
 // T / Hour and R / Weather open pickers. Shift+T / Shift+R still step for capture.
 function stepHour(back) {
   releaseSpace();
@@ -2602,7 +2570,7 @@ function pickHour(stopH) {
   releaseSpace();
   envSnapHour(stopH);
   // Leave the Hour menu open next to the chrome so another stop can be chosen.
-  document.body.classList.remove('weather-open', 'places-open', 'spaces-open');
+  document.body.classList.remove('weather-open', 'places-open');
   document.body.classList.add('hour-open');
   showCaption(envLabel());
   paintPickMenus();
@@ -2618,7 +2586,7 @@ function pickWeather(wx) {
     env.hold = 1e9;
   }
   // Leave the Weather menu open next to the chrome so another kind can be chosen.
-  document.body.classList.remove('hour-open', 'places-open', 'spaces-open');
+  document.body.classList.remove('hour-open', 'places-open');
   document.body.classList.add('weather-open');
   showCaption(envLabel());
   paintPickMenus();
@@ -2675,7 +2643,7 @@ function bindPickMenus() {
   if (hourBtn) {
     hourBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      document.body.classList.remove('places-open', 'spaces-open', 'weather-open');
+      document.body.classList.remove('places-open', 'weather-open');
       document.body.classList.toggle('hour-open');
       paintPickMenus();
     });
@@ -2683,7 +2651,7 @@ function bindPickMenus() {
   if (skyBtn) {
     skyBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      document.body.classList.remove('places-open', 'spaces-open', 'hour-open');
+      document.body.classList.remove('places-open', 'hour-open');
       document.body.classList.toggle('weather-open');
       paintPickMenus();
     });
@@ -2918,10 +2886,9 @@ function bootKeys() {
         return;
       }
       if (document.body.classList.contains('places-open')
-        || document.body.classList.contains('spaces-open')
         || document.body.classList.contains('hour-open')
         || document.body.classList.contains('weather-open')) {
-        document.body.classList.remove('places-open', 'spaces-open', 'hour-open', 'weather-open');
+        document.body.classList.remove('places-open', 'hour-open', 'weather-open');
         return;
       }
       // First Esc releases look without resetting the camera; second opens the menu.
@@ -2935,7 +2902,7 @@ function bootKeys() {
     if (e.code === 'KeyT' && mode > 0) {
       if (e.shiftKey) stepHour(true);
       else {
-        document.body.classList.remove('places-open', 'spaces-open', 'weather-open');
+        document.body.classList.remove('places-open', 'weather-open');
         document.body.classList.toggle('hour-open');
         paintPickMenus();
       }
@@ -2943,20 +2910,20 @@ function bootKeys() {
     if (e.code === 'KeyR' && mode > 0) {
       if (e.shiftKey) stepWeather(true);
       else {
-        document.body.classList.remove('places-open', 'spaces-open', 'hour-open');
+        document.body.classList.remove('places-open', 'hour-open');
         document.body.classList.toggle('weather-open');
         paintPickMenus();
       }
     }
-    // 1–7 snap the camera to that cinematic space's viewpoint. Weather, clouds, and hour
-    // stay as they are. Shift+1–6 still jumps to a Place. Spaces strip still eases light.
+    // 1–7 (and the Places strip) snap the camera instantly. Weather, clouds, and hour stay put.
+    // Shift+1–6 still jumps to the six geographic spots (incl. Coral Garden).
     if (e.code >= 'Digit1' && e.code <= 'Digit7' && mode === 2) {
       const n = e.code.charCodeAt(5) - 49;
       if (e.shiftKey && n < PLACES.length) {
-        document.body.classList.remove('spaces-open', 'hour-open', 'weather-open');
+        document.body.classList.remove('hour-open', 'weather-open');
         goPlace(n, false);
       } else {
-        document.body.classList.remove('places-open', 'hour-open', 'weather-open');
+        document.body.classList.remove('hour-open', 'weather-open');
         applySpace(n, { cam: true, keepEnv: true });
       }
     }
@@ -3053,7 +3020,7 @@ let introT = 0, introFrom = null, introTo = null;
 function openMenu() {
   if (mode === 0) return;
   mode = 0;
-  document.body.classList.remove('playing', 'places-open', 'spaces-open', 'cinema', 'cinema-peek', 'locked');
+  document.body.classList.remove('playing', 'places-open', 'cinema', 'cinema-peek', 'locked');
   velX = velY = velZ = 0;
   if (document.pointerLockElement) document.exitPointerLock();
 }
@@ -3483,6 +3450,7 @@ async function main() {
     const treeIds = [31, 48, 65, 82, 99, 116, 133, 150, 167, 184, 201, 218].map((sd) => scatter.proto([makeTree(sd, 0), makeTree(sd, 1), makeTree(sd, 2)], 7.5, [48, 130], [28, 95]));
     let trees = 0;
     const treeSites = [];
+    const treeWindIx = [];
     for (let i = 0; i < q.forest * 32 && trees < q.forest; i++) {
       const x = (rnd() - 0.5) * 470;
       const z = (rnd() - 0.5) * 410;
@@ -3517,6 +3485,7 @@ async function main() {
       const flex = [0.75, 0.5, 0.6, 0.8, 0.9, 1][seeds[treeIds.indexOf(pid)] % 6] * (0.5 + 0.5 * tall / 19);
       // Buttress flare ≈ 0.05·tall; old 0.15 m bury left the downhill rim floating on slopes.
       scatter.add(pid, x, stemY(x, z, h, 0.055 * tall * sy), z, rnd() * 6.28, tall, tint, sy, flex * (0.85 + rnd() * 0.3), rnd());
+      treeWindIx.push(scatter.kind.length - 1);
       walkHits.push(x, z, 0.03 * tall);
       treeSites.push(x, z, h, tall);
       trees++;
@@ -3774,6 +3743,12 @@ async function main() {
       let lee = 0;
       for (const d of [14, 32, 60]) lee = Math.max(lee, (fieldSample(world, x - 0.94 * d, z - 0.35 * d) - y - 1.5) / d);
       scatter.data[o + 6] = Math.max(0.3, 1 - lee * 4) * (y > 2 && scatter.data[o + 4] < 3 ? 0.6 : 1);
+    }
+    // Scale, exposure, stiffness — the same three the crown shader uses — so a perched bird can ride it.
+    const treeWind = new Float32Array(treeWindIx.length * 3);
+    for (let i = 0; i < treeWindIx.length; i++) {
+      const o = treeWindIx[i] * ISTRIDE, D = scatter.data;
+      treeWind[i * 3] = D[o + 4]; treeWind[i * 3 + 1] = D[o + 6]; treeWind[i * 3 + 2] = D[o + 7];
     }
     for (let i = 3; i < perch.length; i += 5) perch[i] = scatter.data[perch[i] * ISTRIDE + 6];
     scatter.finish();
@@ -4083,11 +4058,19 @@ async function main() {
     const grassVB = upload(grassVert, GPUBufferUsage.VERTEX);
     const grassIB = upload(g.idx, GPUBufferUsage.INDEX);
     const grassInstB = upload(grassInst, GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST);
+    // Contact shadows only need tufts inside the near box. The colour pass still draws the meadow.
+    const NEAR_GRASS_MAX = 2048;
+    const nearGrassArr = new Float32Array(NEAR_GRASS_MAX * 4);
+    const nearGrassB = device.createBuffer({ size: nearGrassArr.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+    const nearHits = [];
+    let nearGrassCount = 0, nearGrassKey = '';
     const fishVB = upload(fishPack.vert, GPUBufferUsage.VERTEX);
     const fishIB = upload(fishPack.idx, GPUBufferUsage.INDEX);
     const bugLife = new BugLife(world, blooms, perch);
     const birdLife = new BirdLife(world, q, beach, treeSites, blooms);
     birdLife.bugLife = bugLife;
+    birdLife.treeWind = treeWind;
+    birdLife.fishLife = fishLife;
     const birdPack = packMeshes(birdMeshes());
     const birdVB = upload(birdPack.vert, GPUBufferUsage.VERTEX);
     const birdIB = upload(birdPack.idx, GPUBufferUsage.INDEX);
@@ -4189,6 +4172,8 @@ async function main() {
     function destroyTex(t) { if (t) t.destroy(); }
     // The share of the preset's resolution being drawn. It follows the frame rate (frameBody).
     let dynScale = 1;
+    // Fresh colour targets must be drawn before a skipped frame is allowed to keep them.
+    let paceFresh = 0;
     function resize() {
       const dpr = Math.min(window.devicePixelRatio || 1, q.dpr);
       let w = Math.max(2, Math.floor(innerWidth * dpr * q.scale));
@@ -4249,6 +4234,7 @@ async function main() {
       bgUB = groupOf(device, ubLayout, [ubuf]);
       bgUBR = groupOf(device, ubLayout, [rbuf]);
       bgWater = groupOf(device, waterLayout, [sv, sd, rv, samp, cascades[0].view, cascades[1].view, cascades[2].view, av]);
+      paceFresh = 2;
     }
     resize();
     addEventListener('resize', resize);
@@ -4322,15 +4308,27 @@ async function main() {
       if (SPACES[si]) applySpace(si, { snap: qstr.has('shot') || qstr.has('read'), quiet: true });
     }
     let last = performance.now();
-    // Resolution follows the frame rate, so a machine the preset is too much for gets a
-    // softer picture and not a slide show. Captures and the benchmark are left alone, and
-    // ?dyn=0 turns it off.
+    // Resolution follows the frame rate toward about 30. Under that, clouds, the water
+    // mirror, and then the air march take turns instead of redrawing every frame. The
+    // plants stay. Captures and the benchmark are left alone, and ?dyn=0 turns it off.
     const DYN = !READ && !qstr.has('shot') && qstr.get('dyn') !== '0';
-    let dynHold = 6, dynT = 0, dynN = 0, dynPrev = 0, dynUndo = 1, dynLock = false, dynCeil = 1, dynUpAt = -1e9, dynGood = 0, dynLow = 0, dynTold = false;
+    let dynHold = 2, dynT = 0, dynN = 0, dynPrev = 0, dynUndo = 1, dynLock = false, dynCeil = 1, dynUpAt = -1e9, dynGood = 0;
     document.addEventListener('visibilitychange', () => { dynHold = 1; dynT = 0; dynN = 0; });
     const ft = new Float32Array(40);
     let ftI = 0, ftN = 0, frames = 0, ready = false;
     let showHint = 0;
+    // 0 draws every pass. 1 skips clouds on odd frames, 2 the mirror as well, 3 the air march.
+    let costPace = DYN ? 1 : 0;
+    function passLive(kind) {
+      if (paceFresh > 0 || frames < 2 || READ || qstr.has('shot')) return true;
+      if (typeof WW_BENCH !== 'undefined' && WW_BENCH.active()) return true;
+      if (bolt.now > 0.004 && (kind === 'cloud' || kind === 'air')) return true;
+      if ((frames & 1) === 0) return true;
+      if (kind === 'cloud') return costPace < 1;
+      if (kind === 'refl') return costPace < 2;
+      if (kind === 'air') return costPace < 3;
+      return true;
+    }
     let shoreWarm = 200;
     let fishCam = null, birdNear = 0;
 
@@ -4420,6 +4418,36 @@ async function main() {
     }
 
     device.lost.then((info) => { window.__gpuerr = 'lost ' + (info && info.message); console.error('LOST', info && info.message); });
+    // Tufts that can cast into the near box, closest first if the box is crowded.
+    function packNearGrass() {
+      const cx = nearCand[0], cz = nearCand[2];
+      const key = (cx | 0) + ',' + (cz | 0) + '|' + grassCount + '|' + (stream.enabled ? grassKey : '');
+      if (key === nearGrassKey) return;
+      nearGrassKey = key;
+      const src = (stream.enabled && grassKey) ? grassDraw : grassInst;
+      const rad = NEAR_R * 1.45, r2 = rad * rad;
+      nearHits.length = 0;
+      for (let i = 0; i < grassCount; i++) {
+        const o = i * 4, dx = src[o] - cx, dz = src[o + 1] - cz, d2 = dx * dx + dz * dz;
+        if (d2 <= r2) nearHits.push(d2, i);
+      }
+      let n = nearHits.length >> 1;
+      const copyAt = (slot, srcIndex) => {
+        const s = srcIndex * 4, d = slot * 4;
+        nearGrassArr[d] = src[s]; nearGrassArr[d + 1] = src[s + 1]; nearGrassArr[d + 2] = src[s + 2]; nearGrassArr[d + 3] = src[s + 3];
+      };
+      if (n > NEAR_GRASS_MAX) {
+        const order = new Uint32Array(n);
+        for (let i = 0; i < n; i++) order[i] = i;
+        order.sort((a, b) => nearHits[a * 2] - nearHits[b * 2]);
+        n = NEAR_GRASS_MAX;
+        for (let i = 0; i < n; i++) copyAt(i, nearHits[order[i] * 2 + 1]);
+      } else {
+        for (let i = 0; i < n; i++) copyAt(i, nearHits[i * 2 + 1]);
+      }
+      nearGrassCount = n;
+      if (n) device.queue.writeBuffer(nearGrassB, 0, nearGrassArr.subarray(0, n * 4));
+    }
     function frame(now) {
       const c0 = performance.now();
       try { frameBody(now); if (frames > 4) { PERF.cpuN = (PERF.cpuN || 0) + 1; PERF.cpuMs = (PERF.cpuMs || 0) + performance.now() - c0; } } catch (err) { window.__gpuerr = String(err && err.stack || err); console.error('FRAME', err); }
@@ -4471,6 +4499,7 @@ async function main() {
     }
 
     function frameBody(now) {
+      if (paceFresh > 0) paceFresh--;
       // A capture steps the clock by a fixed amount, so two captures of one build are the same picture.
       const dt = READ ? 1 / 30 : Math.min(0.05, (now - last) / 1000);
       const rawDt = (now - last) / 1000;
@@ -4480,38 +4509,27 @@ async function main() {
         else if ((dynT += rawDt, ++dynN, dynT >= 1)) {
           const fps = dynN / dynT;
           dynT = 0; dynN = 0;
-          if (dynPrev && fps < dynPrev * 1.05) {
-            // Fewer pixels bought nothing: the frame is waiting on the processor, the
-            // geometry or the display, not on the fill. They are put back and not taken again.
+          // Shed one whole-frame pass while under 30, and give it back once the picture is ahead.
+          // A second that changes pass pace does not also change pixels, so the two are not stacked blind.
+          let changedPace = false;
+          if (fps < 28 && costPace < 3) { costPace++; changedPace = true; }
+          else if (fps > 40 && costPace > 0) { costPace--; changedPace = true; }
+          if (changedPace) { dynPrev = 0; dynGood = 0; }
+          else if (dynPrev && fps < dynPrev * 1.04 && fps >= 30) {
+            // Already at the target, and fewer pixels bought nothing. Put them back.
             dynScale = dynUndo; dynLock = true; dynPrev = 0; dynGood = 0; resize(); dynHold = 1;
           } else {
             dynPrev = 0;
-            if (fps < 40 && dynScale > 0.5 && !dynLock) {
+            if (fps < 33 && dynScale > 0.5 && !dynLock) {
               dynPrev = fps; dynUndo = dynScale;
-              dynScale = Math.max(0.5, dynScale * (fps < 24 ? 0.7 : 0.85));
-              // A step up that had to be taken straight back is not tried again.
+              const cut = fps < 18 ? 0.62 : fps < 26 ? 0.75 : 0.86;
+              dynScale = Math.max(0.5, dynScale * cut);
               if (now - dynUpAt < 6000) dynCeil = dynScale;
               dynGood = 0; resize(); dynHold = 1;
-            } else if (fps > 55 && dynScale < dynCeil) {
-              if (++dynGood >= 8) { dynScale = Math.min(dynCeil, dynScale / 0.85); dynUpAt = now; dynGood = 0; resize(); dynHold = 1; }
+            } else if (fps > 40 && dynScale < dynCeil && costPace === 0) {
+              if (++dynGood >= 4) { dynScale = Math.min(dynCeil, dynScale / 0.86); dynUpAt = now; dynGood = 0; resize(); dynHold = 1; }
             } else dynGood = 0;
           }
-          // Slow even so: the level of detail is too much for the machine. On the menu, a
-          // level nobody chose steps down by itself; in play the walker is told how.
-          if (fps < 22 && (dynScale <= 0.5 || dynLock) && q.name !== 'low') {
-            if (++dynLow >= 4) {
-              if (mode === 0 && autoQ) {
-                let kept = false;
-                try { sessionStorage.setItem('ww-auto', q.name === 'high' ? 'med' : 'low'); kept = true; } catch (e) {}
-                if (kept) { location.reload(); return; }
-              }
-              if (mode === 2 && !dynTold) {
-                dynTold = true;
-                hintEl.textContent = 'Slow frame rate · Esc, then choose ' + (q.name === 'high' ? 'Medium or Low' : 'Low');
-                showHint = 10; hintEl.classList.add('show');
-              }
-            }
-          } else dynLow = 0;
         }
       } else { dynT = 0; dynN = 0; }
       if (mode === 2) { if (!wp.paused) time += dt * wp.sim; }
@@ -4977,46 +4995,39 @@ async function main() {
         }
         spass.end();
       }
-      // Near cascade: redraw when the eye or sun moved enough; adopt candidate VP then bake.
-      {
+      // Leaflet shadows, every frame while the eye is near the ground so the blades can sway.
+      // Above that the island map is enough. Only tufts inside the box are drawn into it.
+      if (frames < 3 || camY - fieldSample(world, camX, camZ) < 36) {
+        packNearGrass();
         const nsk = nearShadowKey || (nearShadowKey = [0, 0, 0, 0, 0, 0]);
-        const eyeMove = Math.hypot(camX - nsk[0], camY - nsk[1], camZ - nsk[2]);
-        const sunDot = uf[52] * nsk[3] + uf[53] * nsk[4] + uf[54] * nsk[5];
-        const underFlip = nearShadowUnder !== under;
-        // Drawn every frame. What casts into it sways, and a map kept until the eye had moved
-        // held those shadows still and then let them jump. The box moves in whole texels, so
-        // what stands still casts a shadow that stands still.
-        {
-          nsk[0] = camX; nsk[1] = camY; nsk[2] = camZ;
-          nsk[3] = uf[52]; nsk[4] = uf[53]; nsk[5] = uf[54];
-          nearShadowUnder = under;
-          lockedNEARVP.set(NEARVP);
-          lockedNearC[0] = nearCand[0]; lockedNearC[1] = nearCand[1]; lockedNearC[2] = nearCand[2];
-          haveLockedNear = true;
-          nearC[0] = lockedNearC[0]; nearC[1] = lockedNearC[1]; nearC[2] = lockedNearC[2];
-          uf.set(lockedNEARVP, 172);
-          // Uniforms only needed when this pass actually runs — near pipe reads shadowVP slot as its light VP.
-          un.set(uf); un.set(lockedNEARVP, 156);
-          device.queue.writeBuffer(nbuf, 0, un);
-          device.queue.writeBuffer(ubuf, 0, uf);
-          const np = enc.beginRenderPass(nearPass);
-          np.setPipeline(pipes.shadowTerrain); np.setBindGroup(0, bgUBN);
-          np.setVertexBuffer(0, terrainVB); np.setIndexBuffer(terrainIB, 'uint32');
-          np.drawIndexed(nearRows[1], 1, nearRows[0]);
-          if (!NO.near) drawMeshes(np, pipes.shadowMesh, bgUBN, meshVB, meshIB, instB, nearDraws);
-          // Nearby grass and flower-shrub meshes (in nearDraws) both darken the ground.
-          if (pipes.shadowGrass && grassCount && !NO.grass) {
-            np.setPipeline(pipes.shadowGrass); np.setBindGroup(0, bgGroundN);
-            np.setVertexBuffer(0, grassVB); np.setVertexBuffer(1, grassInstB);
-            np.setIndexBuffer(grassIB, 'uint16');
-            np.drawIndexed(g.idx.length, grassCount);
-          }
-          if (under) drawMeshes(np, pipes.shadowFish, bgUBN, fishVB, fishIB, fishInstB, fishDraws);
-          else drawMeshes(np, pipes.shadowBug, bgUBN, bugVB, bugIB, bugInstB, bugDraws);
-          np.end();
+        nsk[0] = camX; nsk[1] = camY; nsk[2] = camZ;
+        nsk[3] = uf[52]; nsk[4] = uf[53]; nsk[5] = uf[54];
+        nearShadowUnder = under;
+        lockedNEARVP.set(NEARVP);
+        lockedNearC[0] = nearCand[0]; lockedNearC[1] = nearCand[1]; lockedNearC[2] = nearCand[2];
+        haveLockedNear = true;
+        nearC[0] = lockedNearC[0]; nearC[1] = lockedNearC[1]; nearC[2] = lockedNearC[2];
+        uf.set(lockedNEARVP, 172);
+        // Uniforms only needed when this pass actually runs — near pipe reads shadowVP slot as its light VP.
+        un.set(uf); un.set(lockedNEARVP, 156);
+        device.queue.writeBuffer(nbuf, 0, un);
+        device.queue.writeBuffer(ubuf, 0, uf);
+        const np = enc.beginRenderPass(nearPass);
+        np.setPipeline(pipes.shadowTerrain); np.setBindGroup(0, bgUBN);
+        np.setVertexBuffer(0, terrainVB); np.setIndexBuffer(terrainIB, 'uint32');
+        np.drawIndexed(nearRows[1], 1, nearRows[0]);
+        if (!NO.near) drawMeshes(np, pipes.shadowMesh, bgUBN, meshVB, meshIB, instB, nearDraws);
+        if (pipes.shadowGrass && nearGrassCount && !NO.grass) {
+          np.setPipeline(pipes.shadowGrass); np.setBindGroup(0, bgGroundN);
+          np.setVertexBuffer(0, grassVB); np.setVertexBuffer(1, nearGrassB);
+          np.setIndexBuffer(grassIB, 'uint16');
+          np.drawIndexed(g.idx.length, nearGrassCount);
         }
+        if (under) drawMeshes(np, pipes.shadowFish, bgUBN, fishVB, fishIB, fishInstB, fishDraws);
+        else drawMeshes(np, pipes.shadowBug, bgUBN, bugVB, bugIB, bugInstB, bugDraws);
+        np.end();
       }
-      if (uf[86] > 0.5 && !NO.refl) {
+      if (uf[86] > 0.5 && !NO.refl && passLive('refl')) {
         const rp = enc.beginRenderPass(reflPass);
         drawWorld(rp, bgUBR, bgGeoR, false, reflDraws, false);
         rp.end();
@@ -5036,7 +5047,7 @@ async function main() {
         bp.setPipeline(pipes.bolt); bp.setBindGroup(0, bgUB); bp.setBindGroup(1, bgBolt);
         bp.draw(3); bp.end();
       }
-      {
+      if (passLive('cloud')) {
         const cp = enc.beginRenderPass(cloudPass);
         if (pipes.cloud && !NO.cloud && uf[265] > 0.5) {
           cp.setPipeline(pipes.cloud); cp.setBindGroup(0, bgUB); cp.setBindGroup(1, bgCloud);
@@ -5044,7 +5055,7 @@ async function main() {
         }
         cp.end();
       }
-      {
+      if (passLive('air')) {
         const ap = enc.beginRenderPass(airPass);
         // Until its pipeline is built the pass only clears, which reads as clear air.
         if (pipes.air && !NO.air) {
@@ -5130,6 +5141,9 @@ async function main() {
         window.__frameMs = (sum / ftN) * 1000;
         window.__cpuFrameMs = cpuFrameMs;
         window.__gpuMs = gpuMs;
+        window.__pace = costPace;
+        window.__dyn = dynScale;
+        window.__view = viewW + 'x' + viewH;
         PERF.frameMs = window.__frameMs;
         PERF.cpuFrameLastMs = cpuFrameMs;
         PERF.cpuCullLastMs = cpuCullMs;
@@ -5197,7 +5211,7 @@ async function main() {
         } else if (cpuFrameMs > 12 || sum / ftN > 0.02) {
           bound = cpuCullMs > 4 ? '  ·  CPU cull heavy' : '  ·  check GPU timing';
         }
-        statsEl.textContent = fps + ' fps  ·  ' + q.name + '  ·  ' + viewW + '×' + viewH + (dynScale < 1 ? ' (' + Math.round(dynScale * 100) + '%)' : '') + gpu + cpu + bound
+        statsEl.textContent = fps + ' fps  ·  ' + q.name + '  ·  ' + viewW + '×' + viewH + (dynScale < 1 ? ' (' + Math.round(dynScale * 100) + '%)' : '') + (costPace ? '  ·  pace ' + costPace : '') + gpu + cpu + bound
           + '  ·  ' + stream.line();
       }
       if (score) score.setAudible(mode > 0 && musicOn && !muted, musicVol);
@@ -5314,7 +5328,7 @@ async function main() {
           showCaption(spPhone);
         }
         showHint = 7;
-        $('hint').textContent = 'Drag to look round · Spaces for the light · Places to travel · Walk to go on foot';
+        $('hint').textContent = 'Drag to look round · Places to travel · Walk to go on foot';
       } else {
         putPlace(WATER);
         const sp = env.spacePick >= 0 ? SPACES[env.spacePick] : null;

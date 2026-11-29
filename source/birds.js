@@ -224,8 +224,8 @@ BirdLife.prototype.newHome = function (a) {
   const T = this.trees;
   if (T.length >= 4) {
     const i = ((rnd() * (T.length / 4)) | 0) * 4;
-    a.hx = T[i]; a.hz = T[i + 1]; a.hy = T[i + 2] + 2.5 + rnd() * Math.min(8, T[i + 3] * 0.4);
-    a.x = a.hx + (rnd() - 0.5) * 2; a.z = a.hz + (rnd() - 0.5) * 2; a.y = a.hy;
+    a.hx = T[i]; a.hz = T[i + 1]; a.hy = T[i + 2] + T[i + 3] * (0.62 + rnd() * 0.2);
+    a.x = a.hx; a.z = a.hz; a.y = a.hy;
     a.perch = i; a.mode = 3; a.st = 3;
     return true;
   }
@@ -295,10 +295,14 @@ BirdLife.prototype.updateFlocks = function (dt) {
     // Wide orbit / cruise; wind drift.
     const sp = B.cruise * 0.55;
     f.vx = Math.cos(f.face) * sp; f.vz = Math.sin(f.face) * sp;
-    const drift = envWindAt(f.cx, f.cz) * 0.25;
+    const gust = envWindAt(f.cx, f.cz);
+    const drift = gust * 0.25;
     f.cx += (f.vx + env.wx0 * drift) * dt;
     f.cz += (f.vz + env.wz0 * drift) * dt;
-    f.cy = B.alt[0] + (B.alt[1] - B.alt[0]) * (0.45 + 0.35 * Math.sin(this.time * 0.07 + f.cx * 0.02));
+    let band = 0.45 + 0.35 * Math.sin(this.time * 0.07 + f.cx * 0.02);
+    // Coastal flocks drop into the same blow that folds the palms. Frigates stay up and ride it.
+    if (gust > 8 && B.habitat !== 'sea') band = Math.min(band, 0.28);
+    f.cy = B.alt[0] + (B.alt[1] - B.alt[0]) * band;
     const dist = Math.hypot(f.cx, f.cz);
     if (dist > 180) {
       const home = Math.atan2(-f.cz, -f.cx);
@@ -319,12 +323,15 @@ BirdLife.prototype.soar = function (a, dt, B) {
   const ground = this.ground(a.x, a.z);
   if (a.y < ground + 6) { a.y = ground + 6; if (a.vy < 0) a.vy = 0; }
   const beat = Math.sin(this.time * B.flap * 0.35 + a.seed * 20);
-  a.mode = beat > B.glide * 2 - 1 ? 0 : 1;
+  const gust = envWindAt(a.x, a.z);
+  const flick = Math.max(0, gust - env.speed);
+  a.mode = gust > 8 ? 1 : (beat > B.glide * 2 - 1 ? 0 : 1);
   a.amp = a.mode === 0 ? 0.55 + 0.25 * Math.max(0, beat) : 0.06 + 0.04 * Math.abs(a.roll);
   a.ph += dt * (a.mode === 0 ? B.flap : B.flap * 0.12);
-  a.roll = Math.max(-0.9, Math.min(0.9, a.roll * 0.9 + Math.sin(w * 0.5) * 0.08));
-  const drift = envWindAt(a.x, a.z) * 0.3;
-  a.x += env.wx0 * drift * dt; a.z += env.wz0 * drift * dt;
+  const cross = env.wz0 * Math.cos(a.yaw) - env.wx0 * Math.sin(a.yaw);
+  a.roll = Math.max(-0.9, Math.min(0.9, a.roll * 0.9 + Math.sin(w * 0.5) * 0.08 + cross * Math.min(0.35, flick * 0.1)));
+  a.x += env.wx0 * flick * 0.85 * dt; a.z += env.wz0 * flick * 0.85 * dt;
+  if (gust > 10 && B.habitat !== 'sea' && a.y > B.alt[0] + 2) a.vy -= dt * 3;
 };
 
 BirdLife.prototype.beachWalk = function (a, dt, B) {
@@ -353,7 +360,8 @@ BirdLife.prototype.beachWalk = function (a, dt, B) {
       a.tz = a.z + Math.sin(along + (rnd() - 0.5)) * (0.6 + rnd() * 1.8);
       a.ty = Math.max(this.ground(a.tx, a.tz), 0) + 0.05;
       a.t = 0.6 + rnd() * 1.4;
-      if (rnd() < 0.12) { a.st = 0; a.t = 3 + rnd() * 4; a.mode = 0; a.ty = a.y + 4 + rnd() * 6; }
+      // A hard gust keeps them on the sand instead of lifting off over the bent grass.
+      if (rnd() < 0.12 && envWindAt(a.x, a.z) < 9) { a.st = 0; a.t = 3 + rnd() * 4; a.mode = 0; a.ty = a.y + 4 + rnd() * 6; }
     }
     const sp = 0.55 + a.seed * 0.4;
     const dx = a.tx - a.x, dz = a.tz - a.z, d = Math.hypot(dx, dz);
@@ -363,7 +371,7 @@ BirdLife.prototype.beachWalk = function (a, dt, B) {
       a.gait += dt * sp / 0.04;
     }
     a.y = Math.max(this.ground(a.x, a.z), 0) + 0.05;
-    a.pitch = 0.05; a.roll = 0; a.mode = 2; a.amp = 0; a.ph = a.gait;
+    a.pitch = envWindAt(a.x, a.z) > 8 ? 0.28 : 0.05; a.roll = 0; a.mode = 2; a.amp = 0; a.ph = a.gait;
   } else {
     // Short flight relocate along beach.
     a.tx = this.beach.x + (rnd() - 0.5) * 36;
@@ -382,6 +390,20 @@ BirdLife.prototype.wader = function (a, dt, B) {
   if (a.st === 3 || a.st === 2) {
     a.y = Math.max(this.ground(a.x, a.z), -0.15) + 0.12;
     a.mode = 2; a.amp = 0; a.pitch = 0.15 + 0.1 * Math.sin(this.time * 0.7 + a.seed); a.roll = 0;
+    // A strike into the shallows: the school under the bill bolts and drops.
+    if (this.fishLife && a.t < 4 && a.t > 3.65) {
+      const S = this.fishLife.schools;
+      for (let i = 0; i < S.length; i++) {
+        const s = S[i];
+        if (s.cy < -1.2) continue;
+        if (Math.hypot(s.cx - a.x, s.cz - a.z) < 3.5) {
+          s.alarm = Math.max(s.alarm, 1.3);
+          if (s.cy > -0.9) s.cy -= 0.12;
+          a.pitch = 1.05; a.amp = 0.25;
+          break;
+        }
+      }
+    }
     if (a.t < 0) {
       if (rnd() < 0.55) {
         a.st = 0; a.t = 4 + rnd() * 5; a.mode = 0; a.amp = 0.9; a.vy = B.burst * 0.45;
@@ -402,15 +424,27 @@ BirdLife.prototype.forest = function (a, dt, B) {
   const rnd = this.rnd;
   a.t -= dt;
   if (a.st === 3) {
-    // Perched: ride tree height; occasional hop / song pose.
+    // Perched in the crown: the same shift the shader applies to that tree.
     const T = this.trees, i = a.perch;
     if (i >= 0 && T.length > i + 3) {
-      const lean = Math.sin(this.time * 0.9 + a.seed) * 0.15;
-      a.x = T[i] + lean * 0.4; a.z = T[i + 1];
-      a.y = T[i + 2] + 2.2 + a.seed * 5; a.hx = T[i]; a.hz = T[i + 1];
+      const tw = this.treeWind, ti = i >> 2;
+      let sx = 0, sy = 0, sz = 0;
+      if (tw && (ti + 1) * 3 <= tw.length) {
+        const o = ti * 3;
+        const sh = envCrownShift(T[i], T[i + 1], tw[o], tw[o + 1], tw[o + 2], 0.46, this.time, a.seed * 1.7);
+        sx = sh[0]; sy = sh[1]; sz = sh[2];
+      }
+      a.x = T[i] + sx; a.z = T[i + 1] + sz;
+      a.y = T[i + 2] + T[i + 3] * (0.62 + a.seed * 0.2) + sy;
+      a.hx = T[i]; a.hz = T[i + 1];
+      let face = Math.atan2(-env.wz0, -env.wx0) - a.yaw;
+      face -= Math.round(face / 6.2831853) * 6.2831853;
+      a.yaw += face * Math.min(1, dt * 0.8);
     }
-    a.mode = 3; a.amp = 0; a.pitch = 0.1; a.roll = 0;
+    a.mode = 3; a.amp = 0; a.pitch = 0.12; a.roll = 0;
     a.vx = a.vy = a.vz = 0;
+    // Grip the branch while the gust that bends it is still up.
+    if ((a.t < 0 || a.scare) && !a.scare && envWindAt(a.x, a.z) > 9) a.t = 1.5 + rnd() * 3;
     if (a.t < 0 || a.scare) {
       if (B.hunt && rnd() < 0.55) { a.st = 4; a.t = 2 + rnd() * 3; a.mode = 0; this.pickPrey(a); }
       else {
@@ -418,7 +452,7 @@ BirdLife.prototype.forest = function (a, dt, B) {
         const T2 = this.trees;
         if (T2.length >= 4) {
           const j = ((rnd() * (T2.length / 4)) | 0) * 4;
-          a.tx = T2[j]; a.tz = T2[j + 1]; a.ty = T2[j + 2] + 3 + rnd() * 4; a.perch = j;
+          a.tx = T2[j]; a.tz = T2[j + 1]; a.ty = T2[j + 2] + T2[j + 3] * (0.62 + rnd() * 0.2); a.perch = j;
         } else { a.tx = a.x + (rnd() - 0.5) * 20; a.tz = a.z + (rnd() - 0.5) * 20; a.ty = a.y + 2; }
       }
     }
@@ -430,6 +464,7 @@ BirdLife.prototype.forest = function (a, dt, B) {
     if (a.t < 0) { a.st = 3; a.t = 2 + rnd() * 6; a.mode = 3; }
   } else {
     const d = Math.hypot(a.tx - a.x, a.ty - a.y, a.tz - a.z), land = d < 2.2;
+    if (envWindAt(a.x, a.z) > 9) a.t = Math.min(a.t, 0.35);
     a.mode = land && d < 0.9 ? 1 : 0; a.amp = land && d < 0.9 ? 0.15 : 0.65;
     if (land) a.pitch = 0.35 + (1.2 - Math.min(d, 1.2)) * 0.35;
     a.ph += dt * B.flap * (land && d < 0.9 ? 0.4 : 1);
@@ -473,6 +508,38 @@ BirdLife.prototype.chasePrey = function (a, dt, B) {
   if (a.t < 0) { a.st = 3; a.t = 2 + this.rnd() * 5; a.mode = 3; }
 };
 
+// Terns and pelicans drop on a school in the shallows. The fish sim reads alarm next step.
+BirdLife.prototype.maybeFish = function (a, dt) {
+  if (!this.fishLife) return;
+  if (a.cool == null) a.cool = 1 + a.seed * 5;
+  a.cool -= dt;
+  if (a.cool > 0) return;
+  a.cool = 5 + this.rnd() * 7;
+  const S = this.fishLife.schools;
+  let best = null, bd = 18;
+  for (let i = 0; i < S.length; i++) {
+    const s = S[i];
+    if (s.level > 1 || s.cy > -0.05 || s.cy < -3) continue;
+    const d = Math.hypot(s.cx - a.x, s.cz - a.z);
+    if (d < bd) { bd = d; best = s; }
+  }
+  if (!best || this.ground(best.cx, best.cz) > 0.35) return;
+  a.st = 6; a.t = 2.2; a.school = best; a.mode = 0; a.amp = 0.95;
+};
+BirdLife.prototype.diveFish = function (a, dt, B) {
+  const s = a.school;
+  a.t -= dt;
+  if (!s) { a.st = 0; return; }
+  a.mode = 0; a.amp = 0.9; a.ph += dt * B.flap * 1.25;
+  const d = this.steer(a, s.cx, 0.25, s.cz, B.burst, 16, dt);
+  if (a.y < 0.7 || d < 1.1 || a.t < 0) {
+    if (a.y < 1.4) {
+      s.alarm = Math.max(s.alarm, 1.8);
+      if (s.cy > -1.3) s.cy -= 0.28;
+    }
+    a.st = 0; a.school = null; a.vy = Math.max(a.vy, B.burst * 0.5); a.mode = 0;
+  }
+};
 BirdLife.prototype.aerialHunt = function (a, dt, B) {
   this.soar(a, dt, B);
   a.t -= dt;
@@ -512,8 +579,11 @@ BirdLife.prototype.update = function (dt, time, cx, cy, cz) {
     if (d < 35 && (heard[B.id] == null || d < heard[B.id])) heard[B.id] = d;
     if (a.mode >= 2 && d < 40 && B.role >= 4) this.singers.push(a);
 
-    if (B.role === 0 || B.role === 1) this.soar(a, dt, B);
-    else if (B.role === 2) this.beachWalk(a, dt, B);
+    if (B.role === 0 || B.role === 1) {
+      if (a.st !== 6 && B.habitat === 'coast') this.maybeFish(a, dt);
+      if (a.st === 6) this.diveFish(a, dt, B);
+      else this.soar(a, dt, B);
+    } else if (B.role === 2) this.beachWalk(a, dt, B);
     else if (B.role === 3) this.wader(a, dt, B);
     else if (B.role === 6) this.aerialHunt(a, dt, B);
     else this.forest(a, dt, B);

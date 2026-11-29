@@ -326,7 +326,7 @@ fn airKeep(dist: f32, dy: f32) -> vec3<f32> {
   let hb = max(F.camPos.y + dy, 0.0) * 0.001;
   let t = dist * 0.001;
   let humid = sat(F.wx.w);
-  let veil = (0.16 * humid * humid + 1.35 * sat(F.wx.z) + 2.9 * F.wx.x + 0.08 * sat(F.day.w))
+  let veil = (0.16 * humid * humid + 1.35 * sat(F.wx.z) + 2.9 * F.wx.x + 0.15 * sat(F.day.w))
     * layerMean(ha, hb, 0.16) * mix(1.0, 0.42, sat(F.sunTrue.w));
   return pathKeep(t, ha, hb) * exp(-t * veil);
 }
@@ -684,6 +684,12 @@ fn sandRelief(p: vec2<f32>, foot: f32) -> f32 {
   h += (n2(p * 31.0) - 0.5) * 0.006 * sat(1.4 - foot * 70.0);
   return h;
 }
+// Warped macro / mid / fine break-up so sand, turf and rock do not tile.
+fn grain3(p: vec2<f32>) -> vec3<f32> {
+  let w = n2(p * 0.11);
+  let q = p + vec2<f32>(w, n2(p * 0.11 + vec2<f32>(4.7, 1.3))) * 2.8;
+  return vec3<f32>(n2(q * 0.29), n2(q * 1.35), n2(q * 5.6));
+}
 fn terrainAlbedo(xz: vec2<f32>, y: f32, n: vec3<f32>) -> vec3<f32> {
   let slope = sat(1.0 - n.y);
   let rock = smoothstep(0.5, 0.82, slope) * smoothstep(1.2, 5.0, y);
@@ -691,47 +697,53 @@ fn terrainAlbedo(xz: vec2<f32>, y: f32, n: vec3<f32>) -> vec3<f32> {
   // below the waterline the bottom is sand unless it is steep
   if (y < 0.3) { sandW = max(sandW, 1.0 - rock); }
   let grassW = sat(1.0 - rock - sandW);
-  let m = n2(xz * 0.11);
-  var sandC = mix(vec3<f32>(0.74, 0.66, 0.52), vec3<f32>(0.58, 0.5, 0.37), n2(xz * 0.23) * 0.55 + n2(xz * 0.9) * 0.3);
-  let wash = sin(dot(xz, vec2<f32>(0.42, 0.07)) + n2(xz * 0.15) * 3.0);
-  sandC *= 0.93 + 0.055 * wash + 0.045 * (n2(xz * 18.0) - 0.5);
-  sandC = mix(sandC, sandC * vec3<f32>(0.76, 0.72, 0.64), smoothstep(0.76, 0.93, n2(xz * 6.5)) * 0.4);
-  sandC *= 0.97 + 0.06 * (n2(xz * 42.0) - 0.5);
-  sandC = mix(sandC, sandC + vec3<f32>(0.08, 0.07, 0.05), smoothstep(0.9, 0.98, n2(xz * 28.0)) * 0.35);
-  let damp = 1.0 - smoothstep(-0.035, 0.035, y - dampLine(xz));
-  sandC = mix(sandC, sandC * vec3<f32>(0.52, 0.51, 0.49), damp * 0.9);
-  let wet = smoothstep(0.2, 0.0, y);
-  sandC = mix(sandC, sandC * vec3<f32>(0.58, 0.64, 0.66), wet * 0.78);
-  if (y < 0.05) { sandC = mix(vec3<f32>(0.72, 0.66, 0.52), sandC, sat(-y * 0.4 + 0.3)); }
-  var grassC = mix(vec3<f32>(0.07, 0.115, 0.038), vec3<f32>(0.16, 0.19, 0.075), m);
-  grassC *= 0.78 + 0.32 * n2(xz * 0.22);
-  grassC = mix(grassC, vec3<f32>(0.32, 0.3, 0.13), smoothstep(3.5, 0.9, y) * 0.28);
-  grassC = mix(grassC, grassC * 0.72, smoothstep(0.55, 0.85, n2(xz * 1.4)) * 0.45);
-  grassC = mix(grassC, vec3<f32>(dot(grassC, vec3<f32>(0.3, 0.55, 0.15))), 0.28);
+  let g = grain3(xz);
+  // Cream coral sand, ochre pockets, dark mineral streaks. Same tropical beach.
+  var sandC = mix(vec3<f32>(0.78, 0.69, 0.52), vec3<f32>(0.54, 0.46, 0.32), g.x * 0.62 + g.y * 0.24);
+  sandC = mix(sandC, vec3<f32>(0.3, 0.27, 0.22), smoothstep(0.58, 0.82, g.x) * smoothstep(0.28, 0.62, g.y) * 0.58);
+  sandC = mix(sandC, vec3<f32>(0.88, 0.8, 0.66), smoothstep(0.7, 0.9, g.y) * 0.3);
+  sandC = mix(sandC, sandC * vec3<f32>(1.12, 0.9, 0.84), smoothstep(0.74, 0.92, g.z) * 0.26);
+  let wash = sin(dot(xz, vec2<f32>(0.42, 0.07)) + g.x * 4.0);
+  sandC *= 0.9 + 0.07 * wash + 0.06 * (g.z - 0.5);
+  let damp = 1.0 - smoothstep(-0.04, 0.05, y - dampLine(xz));
+  sandC = mix(sandC, sandC * vec3<f32>(0.46, 0.48, 0.47), damp * (0.55 + 0.45 * g.y));
+  let wet = smoothstep(0.22, -0.02, y) * (0.5 + 0.5 * g.x);
+  sandC = mix(sandC, sandC * vec3<f32>(0.52, 0.6, 0.64), wet * 0.8);
+  if (y < 0.05) { sandC = mix(vec3<f32>(0.7, 0.64, 0.5), sandC, sat(-y * 0.4 + 0.3)); }
+  var grassC = mix(vec3<f32>(0.055, 0.12, 0.032), vec3<f32>(0.2, 0.23, 0.07), g.x);
+  grassC *= 0.72 + 0.4 * g.y;
+  grassC = mix(grassC, grassC * vec3<f32>(1.22, 1.04, 0.62), smoothstep(2.8, 0.55, y) * (1.0 - slope) * 0.32);
+  grassC = mix(grassC, grassC * 0.7, smoothstep(0.52, 0.82, g.z) * 0.4);
+  grassC = mix(grassC, vec3<f32>(dot(grassC, vec3<f32>(0.3, 0.55, 0.15))), 0.2);
+  let laterite = vec3<f32>(0.3, 0.12, 0.045);
+  let soilK = smoothstep(0.64, 0.86, g.y) * (1.0 - smoothstep(0.12, 0.42, slope)) * smoothstep(0.35, 2.0, y);
+  grassC = mix(grassC, laterite * (0.72 + 0.4 * g.z), soilK * 0.5);
   let forest = smoothstep(1.9, 4.4, y) * (1.0 - smoothstep(0.12, 0.29, slope)) * smoothstep(-0.62, -0.12, forestNoise(xz));
   let clump = clusterField(xz);
-  let moist = smoothstep(0.2, 2.2, y) * (1.0 - smoothstep(0.2, 0.7, slope)) * (0.45 + 0.55 * n2(xz * 0.02 + vec2<f32>(3.0, 0.0)));
-  let soil = mix(vec3<f32>(0.055, 0.042, 0.028), vec3<f32>(0.1, 0.078, 0.045), n2(xz * 1.7));
-  let debris = mix(vec3<f32>(0.08, 0.055, 0.03), vec3<f32>(0.14, 0.1, 0.055), n2(xz * 3.2 + vec2<f32>(2.0, 5.0)));
-  let debrisK = forest * smoothstep(0.35, 0.7, clump) * (0.35 + 0.45 * n2(xz * 2.4));
-  grassC = mix(grassC, mix(soil, debris, n2(xz * 0.8)), debrisK * 0.85);
-  let mossC = mix(vec3<f32>(0.035, 0.15, 0.03), vec3<f32>(0.09, 0.22, 0.055), n2(xz * 2.1));
-  let mossK = sat(moist * 0.65 + forest * 0.85) * smoothstep(0.18, 0.55, clump)
-    * (0.45 + 0.55 * n2(xz * 0.9 + vec2<f32>(4.0, 1.0))) * (1.0 - smoothstep(0.35, 0.7, slope));
-  grassC = mix(grassC, mossC, mossK * 0.88);
-  // Leaf litter on top of moss/soil in deep canopy.
-  let litter = mix(vec3<f32>(0.035, 0.045, 0.022), vec3<f32>(0.075, 0.062, 0.035), n2(xz * 0.9));
-  grassC = mix(grassC, litter, forest * 0.72 * smoothstep(0.2, 0.6, clump));
-  let beachFringe = smoothstep(2.6, 0.4, y) * (1.0 - forest) * smoothstep(0.3, 0.7, n2(xz * 0.05));
-  grassC = mix(grassC, grassC * vec3<f32>(1.15, 1.05, 0.85), beachFringe * 0.22);
-  var rockC = mix(vec3<f32>(0.42, 0.39, 0.35), vec3<f32>(0.2, 0.19, 0.17), m);
-  rockC *= 0.82 + 0.22 * sin(y * 1.4 + m * 5.0) + 0.1 * (n2(xz * 4.2) - 0.5);
-  rockC = mix(rockC, rockC * vec3<f32>(0.72, 0.7, 0.68), smoothstep(0.62, 0.88, n2(xz * 9.5)) * 0.45);
-  rockC = mix(rockC, vec3<f32>(0.34, 0.36, 0.22), smoothstep(0.62, 0.86, n2(xz * 0.35)) * (1.0 - slope));
-  rockC = mix(rockC, rockC * vec3<f32>(0.68, 0.76, 0.6), smoothstep(0.55, 0.2, n.y) * smoothstep(0.45, 0.8, n2(xz * 1.1)) * 0.45);
-  let rockMoss = smoothstep(0.4, 0.9, n.y) * smoothstep(0.3, 0.75, moist + clump * 0.5)
-    * (0.35 + 0.65 * n2(xz * 1.4 + vec2<f32>(6.0, 2.0)));
-  rockC = mix(rockC, mossC * 0.85, rockMoss * 0.6);
+  let moist = smoothstep(0.2, 2.2, y) * (1.0 - smoothstep(0.2, 0.7, slope)) * (0.45 + 0.55 * g.x);
+  let soil = mix(vec3<f32>(0.06, 0.042, 0.024), laterite * 0.5, g.x);
+  let debris = mix(vec3<f32>(0.08, 0.052, 0.026), vec3<f32>(0.16, 0.11, 0.048), g.z);
+  let debrisK = forest * smoothstep(0.32, 0.7, clump) * (0.4 + 0.45 * g.y);
+  grassC = mix(grassC, mix(soil, debris, g.y), debrisK * 0.9);
+  let mossC = mix(vec3<f32>(0.028, 0.16, 0.026), vec3<f32>(0.1, 0.24, 0.048), g.z);
+  let mossK = sat(moist * 0.65 + forest * 0.85) * smoothstep(0.16, 0.52, clump)
+    * (0.4 + 0.6 * g.x) * (1.0 - smoothstep(0.35, 0.7, slope));
+  grassC = mix(grassC, mossC, mossK * 0.9);
+  var litter = mix(vec3<f32>(0.038, 0.048, 0.02), vec3<f32>(0.09, 0.068, 0.032), g.y);
+  litter = mix(litter, vec3<f32>(0.16, 0.12, 0.05), smoothstep(0.78, 0.94, g.z) * 0.7);
+  grassC = mix(grassC, litter, forest * 0.68 * smoothstep(0.14, 0.55, clump));
+  let beachFringe = smoothstep(2.6, 0.4, y) * (1.0 - forest) * g.x;
+  grassC = mix(grassC, grassC * vec3<f32>(1.18, 1.02, 0.78), beachFringe * 0.26);
+  var rockC = mix(vec3<f32>(0.4, 0.36, 0.32), vec3<f32>(0.16, 0.15, 0.13), g.x);
+  rockC *= (0.76 + 0.24 * sin(y * 2.5 + g.y * 7.0)) * (0.84 + 0.24 * g.z);
+  let crack = smoothstep(0.07, 0.0, abs(n2(xz * 2.4 + vec2<f32>(y * 0.75, 0.0)) - 0.5));
+  rockC *= mix(1.0, 0.46, crack * 0.9);
+  rockC = mix(rockC, rockC * vec3<f32>(1.35, 0.66, 0.4), smoothstep(0.55, 0.82, g.y) * slope * 0.38);
+  let salt = smoothstep(1.5, 0.2, y) * smoothstep(-0.12, 0.18, y) * smoothstep(0.6, 0.88, g.z);
+  rockC = mix(rockC, vec3<f32>(0.7, 0.68, 0.62), salt * 0.48);
+  rockC = mix(rockC, vec3<f32>(0.32, 0.36, 0.2), smoothstep(0.58, 0.84, g.x) * (1.0 - slope) * 0.42);
+  let rockMoss = smoothstep(0.32, 0.82, n.y) * smoothstep(0.22, 0.68, moist + clump * 0.5) * (0.28 + 0.72 * g.z);
+  rockC = mix(rockC, mossC * 0.9, rockMoss * 0.68);
   return sandC * sandW + grassC * grassW + rockC * rock;
 }
 
@@ -780,6 +792,11 @@ struct GeoV {
   let gx = n2(in.world.xz * 5.5 + vec2<f32>(0.18, 0.0)) - g0;
   let gz = n2(in.world.xz * 5.5 + vec2<f32>(0.0, 0.18)) - g0;
   n = normalize(n + vec3<f32>(gx, 0.0, gz) * (1.0 - slope) * 0.55);
+  if (slope > 0.32) {
+    let rq = in.world.xz * 2.7 + vec2<f32>(in.world.y * 0.9, 0.0);
+    let c0 = n2(rq);
+    n = normalize(n + vec3<f32>(c0 - n2(rq + vec2<f32>(0.2, 0.0)), 0.0, c0 - n2(rq + vec2<f32>(0.0, 0.2))) * slope * 1.5);
+  }
   let distG = length(in.world - F.camPos);
   let foot = distG * F.tanHalf * 2.0 / max(F.res.y, 1.0);
   let line = dampLine(in.world.xz);
@@ -846,6 +863,11 @@ struct GeoV {
     let near = sat(1.3 - foot * 26.0);
     let wrack = sat(band * clump * 1.6) * mix(0.3, smoothstep(0.5, 0.58, bit), near);
     alb = mix(alb, mix(vec3<f32>(0.05, 0.038, 0.025), vec3<f32>(0.16, 0.12, 0.07), bit), wrack * sandy * 0.85);
+    let shell = n2(in.world.xz * 5.5 + vec2<f32>(3.0, 8.0));
+    let reachS = sat(2.4 - foot * 8.0);
+    alb = mix(alb, vec3<f32>(0.92, 0.86, 0.72), smoothstep(0.78, 0.93, shell) * reachS * 0.55);
+    alb = mix(alb, alb * vec3<f32>(0.55, 0.5, 0.42), smoothstep(0.16, 0.02, shell) * reachS * 0.38);
+    alb *= 1.0 + sin(dot(in.world.xz, vec2<f32>(1.65, 0.42)) * 2.8 + n2(in.world.xz * 0.33) * 6.0) * 0.05 * sat(1.6 - foot * 3.5);
   }
   let sh = shoreFetch(in.world.xz);
   var washFoam = 0.0;
@@ -1269,6 +1291,10 @@ struct MeshOut {
     let cavity = sat(0.46 - n.y);
     alb *= mix(1.0, 0.5, cavity);
     if (dot(n, Vv) < 0.0) { n = -n; alb *= 0.5; }
+    let canopy = n2(in.rest.xz * 0.07);
+    alb *= 0.86 + 0.28 * canopy;
+    alb = mix(alb, alb * vec3<f32>(0.75, 1.15, 0.68), canopy * 0.34);
+    alb = mix(alb, alb * vec3<f32>(1.22, 0.96, 0.58), smoothstep(0.58, 0.82, n2(in.rest.xz * 0.4)) * 0.26);
   } else if (kind == 2) {
     let upper = dot(n, Vv) > 0.0;
     if (!upper) {
@@ -1287,6 +1313,10 @@ struct MeshOut {
     n = normalize(n + side * cross(n, vec3<f32>(0.0, 1.0, 0.0)) * (0.2 + 0.24 * (1.0 - rib) + vein) * select(-0.4, 1.0, upper));
     let tip = sat(in.uv.y);
     let blotch = 0.72 + 0.55 * n2(in.rest.xz * 3.1 + in.uv * 2.4);
+    let greenish = sat((alb.g * 1.4 - alb.r) * 5.0);
+    alb = mix(alb, alb * vec3<f32>(1.32, 1.05, 0.42), smoothstep(0.66, 0.84, n2(in.uv * vec2<f32>(3.5, 11.0))) * tip * greenish * 0.42);
+    alb = mix(alb, vec3<f32>(0.2, 0.13, 0.05), smoothstep(0.9, 0.98, n2(in.rest.xz * 1.8 + in.uv * 8.0)) * greenish * 0.3);
+    alb *= mix(1.0, 0.86 + 0.28 * n2(in.rest.xz * 0.22), greenish);
     let thick = mix(1.28, 0.42, tip) * mix(1.18, 0.78, rib) * blotch;
     leaf = select(1.9, 0.38, upper) * (0.65 + 0.55 * tip) / max(thick, 0.28);
     gloss = select(0.001, 0.0025 + 0.004 * rib, upper) * (1.0 + 0.7 * F.wx.y) * thick;
@@ -1303,9 +1333,27 @@ struct MeshOut {
       let lip = smoothstep(0.7, 0.95, ring);
       alb *= (0.5 + 0.5 * groove) * (0.78 + 0.34 * fibre) * (0.75 + 0.5 * blotch) * (0.82 + 0.36 * crack) * (1.0 + 0.22 * lip);
       alb = mix(alb, vec3<f32>(0.40, 0.42, 0.33), smoothstep(0.58, 0.85, blotch) * 0.35);
+      let lichen = smoothstep(0.55, 0.8, blotch) * smoothstep(0.4, 2.2, in.uv.y) * (1.0 - smoothstep(5.5, 8.5, in.uv.y));
+      alb = mix(alb, alb * vec3<f32>(0.7, 1.08, 0.58) + vec3<f32>(0.012, 0.035, 0.008), lichen * 0.55);
       alb *= mix(0.62, 1.0, smoothstep(0.0, 1.4, in.uv.y));
       n = normalize(n + vec3<f32>(0.0, (ring - 0.5) * 1.1 * groove + (crack - 0.5) * 0.3, 0.0) + ((fibre - 0.5) * 0.4 + (crack - 0.5) * 0.25) * cross(n, vec3<f32>(0.0, 1.0, 0.0)));
       gloss = 0.04 + 0.06 * F.wx.y * groove;
+    }
+    if (kind == 4) {
+      let p = in.world;
+      let g0 = n2(p.xz * 1.7 + vec2<f32>(p.y, 0.0));
+      let mid = n2(p.xz * 6.2 + vec2<f32>(p.y * 2.4, 1.7));
+      let fine = n2(p.xy * 16.0 + vec2<f32>(p.z, 0.0));
+      let strata = 0.72 + 0.28 * sin(p.y * 8.0 + g0 * 6.0);
+      alb *= strata * (0.68 + 0.48 * g0) * (0.82 + 0.3 * mid);
+      alb *= mix(0.52, 1.0, smoothstep(0.46, 0.56, mid));
+      let up = sat(n.y);
+      alb = mix(alb, alb * vec3<f32>(0.58, 0.98, 0.46) + vec3<f32>(0.012, 0.045, 0.008), up * smoothstep(0.5, 0.78, g0) * 0.62);
+      alb = mix(alb, alb * vec3<f32>(1.32, 0.64, 0.38), (1.0 - up) * smoothstep(0.64, 0.88, fine) * 0.34);
+      let salt = smoothstep(1.05, 0.15, p.y) * smoothstep(-0.35, 0.08, p.y);
+      alb = mix(alb, vec3<f32>(0.64, 0.61, 0.55), salt * smoothstep(0.42, 0.74, mid) * 0.48);
+      n = normalize(n + vec3<f32>(mid - 0.5, (strata - 0.85) * 0.4, fine - 0.5) * 0.9);
+      gloss = 0.02 + salt * 0.08 + 0.03 * F.wx.y;
     }
     if (kind == 9) {
       let wy = in.world.y * 1.3;
@@ -1496,9 +1544,16 @@ struct GrassV {
   if (in.kind > 0.5) {
     col = mix(vec3<f32>(0.035, 0.15, 0.085), vec3<f32>(0.16, 0.36, 0.15), in.uv.y);
     col = mix(col, vec3<f32>(0.05, 0.22, 0.12), mott * 0.35);
+    col = mix(col, col * vec3<f32>(0.72, 1.16, 0.82), n2(in.world.xz * 0.2) * 0.4);
+    col *= 0.88 + 0.24 * n2(in.world.xz * 3.6 + vec2<f32>(in.uv.y, 0.0));
+  } else {
+    let clump = n2(in.world.xz * 0.16);
+    col = mix(col, col * vec3<f32>(1.24, 1.04, 0.55), clump * in.uv.y * 0.38);
+    col = mix(col, vec3<f32>(0.22, 0.18, 0.07), smoothstep(0.86, 0.97, n2(floor(in.world.xz * 1.35))) * (1.0 - in.uv.y) * 0.4);
+    col = mix(col, vec3<f32>(0.46, 0.6, 0.15), smoothstep(0.88, 0.98, n2(in.world.xz * 2.8 + vec2<f32>(in.uv.y * 3.0, 1.1))) * in.uv.y * 0.38);
   }
-  let rib = smoothstep(0.08, 0.0, abs(in.uv.x - 0.5));
-  col *= 0.46 + 0.14 * n2(in.world.xz * 1.6 + in.uv.y) - rib * 0.08;
+  let rib = smoothstep(0.1, 0.0, abs(in.uv.x - 0.5));
+  col *= 0.44 + 0.16 * n2(in.world.xz * 1.6 + vec2<f32>(in.uv.y, 0.3)) + 0.08 * n2(in.uv * vec2<f32>(18.0, 7.0)) - rib * 0.14;
   col *= mix(0.3, 1.0, smoothstep(0.0, 0.5, in.uv.y));
   if (in.kind < 0.5) {
     col *= mix(0.26, 1.0, smoothstep(0.0, 0.8, max(in.world.y - ground, 0.0)));

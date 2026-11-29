@@ -84,12 +84,13 @@
       if (a.st === 0) {
         const w = Math.sin(this.time * 4.2 + a.seed * 11) * 0.03;
         const d = this.fly(a, S[i] + S[i + 3] * 0.03 + w, S[i + 1] + 0.05 + Math.abs(w) * 0.4, S[i + 2] + S[i + 4] * 0.03, 2.8, 12, dt);
-        this.blow(a, 0.05, dt);
-        if (d < 0.06 || a.t < -6) { a.st = 1; a.t = 0.6 + rnd() * 1.8; }
+        const gust = this.blow(a, 0.05, dt);
+        if (d < 0.06 || a.t < -6 || (gust > 10 && d < 0.4)) { a.st = 1; a.t = (gust > 10 ? 2 : 0.6) + rnd() * (gust > 10 ? 4 : 1.8); }
       } else {
         const w = Math.sin(this.time * 3.5 + a.seed * 7) * 0.02;
         this.fly(a, S[i] + w, S[i + 1] + 0.04, S[i + 2] - w * 0.5, 0.55, 9, dt);
         a.pitch = 0.15; a.roll = Math.sin(this.time * 5 + a.seed) * 0.15;
+        if ((a.t < 0 || a.scare) && !a.scare && envWindAt(a.x, a.z) > 10) a.t = 1.5 + rnd() * 2;
         if (a.t < 0 || a.scare) { this.bloom(a, rnd() < 0.7 ? 1.5 : 12); a.st = 0; a.t = 0; }
       }
     };
@@ -98,13 +99,16 @@
       a.t -= dt;
       if (a.st === 0) {
         a.amp = 0.55; a.ph += dt * 90; a.wing = 0.15; a.sweep = 0.3;
-        if (this.fly(a, S[i], S[i + 1] + 0.01, S[i + 2], 1.4, 8, dt) < 0.03 || a.t < -5) {
-          a.st = 1; a.t = 2 + rnd() * 6; a.x = S[i]; a.y = S[i + 1] + 0.006; a.z = S[i + 2];
+        const gust = envWindAt(a.x, a.z);
+        const d = this.fly(a, S[i], S[i + 1] + 0.01, S[i + 2], 1.4, 8, dt);
+        if (d < 0.03 || a.t < -5 || (gust > 10 && d < 0.45)) {
+          a.st = 1; a.t = (gust > 10 ? 4 : 2) + rnd() * 6; a.x = S[i]; a.y = S[i + 1] + 0.006; a.z = S[i + 2];
           a.vx = a.vy = a.vz = 0; a.amp = 0; a.sweep = 1.1;
         }
       } else {
         a.amp = 0; a.sweep = 1.15; a.wing = 0.1; a.pitch = 0.2; a.roll = 0;
         a.yaw += Math.sin(this.time * 0.8 + a.seed * 20) * 0.4 * dt; a.gait += dt * 2.5;
+        if ((a.t < 0 || a.scare) && !a.scare && envWindAt(a.x, a.z) > 10) a.t = 2 + rnd() * 3;
         if (a.t < 0 || a.scare) { this.bloom(a, rnd() < 0.6 ? 1.2 : 10); a.st = 0; a.t = 0; }
       }
     };

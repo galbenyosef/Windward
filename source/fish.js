@@ -1183,6 +1183,8 @@ FishLife.prototype.update = function (dt, time, ex, ey, ez) {
       s.face += Math.sin(time * 0.05 + s.id) * 0.02 * dt;
     }
     s.cx += mx; s.cy += my; s.cz += mz;
+    // A blow lays the surface schools down, the way it lays the seagrass. Anemones and gobies stay.
+    if (env.speed > 9 && sp.role !== 1 && sp.role !== 3 && s.cy > -1.6) s.cy -= (env.speed - 9) * 0.018 * dt;
     const dc = Math.hypot(s.cx - ex, s.cz - ez);
     const level = dc < 24 + s.r ? 0 : dc < 52 + s.r ? 1 : 2;
     if (level === 2) {
@@ -1200,6 +1202,7 @@ FishLife.prototype.update = function (dt, time, ex, ey, ez) {
       if ((this.frame + s.id) % 3) continue;
       step = dt * 3;
     }
+    s.wind = envWindAt(s.cx, s.cz);
     // The heading the school shares, for its fish to line up with.
     let ax = 0, az = 0;
     for (let i = s.first; i < s.first + s.n; i++) { ax += this.vx[i]; az += this.vz[i]; }
@@ -1227,6 +1230,12 @@ FishLife.prototype.stepFish = function (i, s, sp, dt, time, level, ex, ey, ez) {
   let tx = s.cx + Math.sin(w + sd * 40) * R * rr;
   let ty = s.cy + Math.sin(w * 1.37 + sd * 17) * R * 0.4 * rr;
   let tz = s.cz + Math.cos(w * 0.71 + sd * 29) * R * rr;
+  // Lean the slot downwind with the same trades that bend the weed. The school holds its home.
+  if (s.wind && s.cy > -2.2) {
+    const skin = Math.max(0, Math.min(1, (y + 2.2) / 2.2));
+    const lean = (0.35 + 0.08 * s.wind) * 0.55 * skin;
+    tx += env.wx0 * lean; tz += env.wz0 * lean;
+  }
   if (sp.role === 1 && alarmed) ty -= 0.08;
   if (s.feed && sp.graze) ty -= 0.3 * sp.graze;
   const dx = tx - x, dy = ty - y, dz = tz - z, dd = Math.hypot(dx, dy, dz) + 1e-5;
@@ -1352,7 +1361,7 @@ FishLife.prototype.stepBottom = function (i, s, sp, dt, time, ex, ey, ez) {
   let x = this.px[i], z = this.pz[i], ux = this.vx[i], uz = this.vz[i];
   this.timer[i] -= dt;
   const qx = x - ex, qz = z - ez, dcam = Math.hypot(qx, this.py[i] - ey, qz);
-  const startled = !this.calm && ey < 0.5 && dcam < sp.shy;
+  const startled = !this.calm && ((ey < 0.5 && dcam < sp.shy) || s.alarm > 0.5);
   const spd = Math.hypot(ux, uz);
   if ((this.timer[i] < 0 || startled) && spd < 0.02) {
     let a = Math.sin(time * 1.7 + sd * 99) * 3.2 + sd * 6.2832;

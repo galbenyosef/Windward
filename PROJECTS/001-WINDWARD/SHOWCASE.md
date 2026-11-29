@@ -26,6 +26,6 @@ WebGPU shaders and JS modules build terrain, spectral sea, shore run-up, sky, li
 
 1. Visit https://jordanz00.github.io/Windward/ (Chrome recommended)  
 2. Or clone the repo and open `index.html` via a local server (`python3 -m http.server 4177`)  
-3. Enter → look with mouse, move with WASD; Spaces (`1`–`7`) / Places (Shift+`1`–`6`) / Fly / Watch as on the card  
+3. Enter → look with mouse, move with WASD; Places (`1`–`7`, Shift+`1`–`6`) / Fly / Watch as on the card  
 
 Full controls: [README](../../README.md). Profile: [PROJECT_PROFILE.md](PROJECT_PROFILE.md).

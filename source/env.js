@@ -90,7 +90,9 @@ function envLight(cover) {
   const up = smooth01(-0.02, 0.05, sy);
   const night = smooth01(0.02, -0.18, sy), moonUp = smooth01(0.02, 0.2, moon[1]);
   // Whichever is up lights the ground. Through twilight neither does, and the sky is all there is.
-  const day = sy > -0.06, src = day ? sun : moon, ky = Math.max(src[1], day ? 0.12 : 0.2);
+  // Follow the sun down to ~4.6 deg so golden hour rakes. Below that the key is
+  // lifted just enough that the shadow maps stay stable. Afternoon is above this.
+  const day = sy > -0.06, src = day ? sun : moon, ky = Math.max(src[1], day ? 0.08 : 0.2);
   const f = src[1] >= ky ? 1 : Math.sqrt(1 - ky * ky) / (Math.hypot(src[0], src[2]) || 1);
   env.key = [src[0] * f, f === 1 ? src[1] : ky, src[2] * f];
   // Moonlight is the same air path as sunlight, scaled by how much of the disc is lit.
@@ -107,10 +109,15 @@ function envLight(cover) {
   env.astro.moonK = 0.048 * moonUp * phaseK * colM[1];
   // Ambient carries shade detail; keep contrast via key strength, not by crushing fill.
   const amb = [
-    dayK * (0.32 + 0.04 * low) * (1 - 0.2 * gold) + tw * 0.045 + nk * 0.004,
-    dayK * (0.48 - 0.02 * low) * (1 + 0.05 * gold) + tw * 0.055 + nk * 0.006,
-    dayK * (0.7 - 0.08 * low) * (1 + 0.32 * gold) + tw * 0.11 + nk * 0.012
+    dayK * (0.32 + 0.04 * low) * (1 - 0.2 * gold) + tw * 0.045 + nk * 0.006,
+    dayK * (0.48 - 0.02 * low) * (1 + 0.05 * gold) + tw * 0.055 + nk * 0.009,
+    dayK * (0.7 - 0.08 * low) * (1 + 0.32 * gold) + tw * 0.11 + nk * 0.020
   ];
+  // Blue hour: the shade is the sky, indigo, and it is gone again by full night.
+  const blueH = smooth01(0.02, -0.08, sy) * smooth01(-0.34, -0.12, sy);
+  amb[0] *= 1 - 0.28 * blueH;
+  amb[1] *= 1 - 0.05 * blueH;
+  amb[2] *= 1 + 0.38 * blueH;
   // Under cloud the sky is a grey lamp. Storm / heavy rain goes darker still — charcoal
   // decks by day, not a bright overcast that exposure opens into midday sun.
   const rain = env.v ? env.v[1] : 0;
@@ -147,6 +154,9 @@ function envLight(cover) {
     * Math.pow(Lc / Math.max(L, 1e-4), 0.22);
   // A daytime storm stays gloomy, but not so shut that the cloud deck becomes a hole.
   expo *= mix(1, 0.52, stormK * dayK);
+  // The aureole is brighter than the ground this meter was built on. A small close
+  // keeps that glow coloured. env.low is 0 with the sun above ~24 deg.
+  expo *= mix(1, 0.94, env.low);
   env.expo = expo;
   // The bake's sun. Enough remains that an anvil and its billows read as cloud.
   const discK = mix(1, 0.55, stormK * dayK);
@@ -397,14 +407,50 @@ function envSky(dt, placeCover) {
   k.evo = (k.evo + dt / 7200) % 1;
   k.rise = (k.rise + 0.0013 * dt) % 9.6;
 }
-// The wind at a place in m/s. Matches the GPU windAt gust cells so plants, insects, spray
-// and audio all feel the same travelling weather.
+// GPU hash21 / n2, in f32, so a gust cell here is the same cell windAt bends a plant with.
+const _f = Math.fround;
+function _fr(v) { v = _f(v); return _f(v - Math.floor(v)); }
+function _h21(x, z) {
+  const s = _f(0.1031), c = _f(33.33);
+  let ax = _fr(_f(_f(x) * s)), ay = _fr(_f(_f(z) * s)), az = ax;
+  const d = _f(_f(_f(ax * _f(ay + c)) + _f(ay * _f(az + c))) + _f(az * _f(ax + c)));
+  ax = _f(ax + d); ay = _f(ay + d); az = _f(az + d);
+  return _fr(_f(_f(ax + ay) * az));
+}
+function _n2(x, z) {
+  x = _f(x); z = _f(z);
+  const ix = Math.floor(x), iz = Math.floor(z);
+  const fx = _f(x - ix), fz = _f(z - iz);
+  const ux = _f(_f(fx * fx) * _f(3 - _f(2 * fx))), uz = _f(_f(fz * fz) * _f(3 - _f(2 * fz)));
+  const a = _h21(ix, iz), b = _h21(ix + 1, iz), c = _h21(ix, iz + 1), d = _h21(ix + 1, iz + 1);
+  const ab = _f(a + _f((b - a) * ux)), cd = _f(c + _f((d - c) * ux));
+  return _f(ab + _f((cd - ab) * uz));
+}
+// The wind at a place in m/s. Same expression as the GPU windAt, so plants, insects,
+// birds, fish and the air all meet the same travelling gust.
 function envWindAt(x, z) {
-  const px = x - env.gustOff[0], pz = z - env.gustOff[1];
-  const g0 = vnoise(px * 0.018, pz * 0.018);
-  const g1 = vnoise(px * 0.07 + 7, pz * 0.07 + 3);
-  const g = g0 * 0.6 + g1 * 0.4;
+  const px = _f(_f(x) - _f(env.gustOff[0])), pz = _f(_f(z) - _f(env.gustOff[1]));
+  const g = _n2(_f(px * _f(0.018)), _f(pz * _f(0.018))) * 0.6 + _n2(_f(_f(px * _f(0.07)) + 7), _f(_f(pz * _f(0.07)) + 3)) * 0.4;
   return env.speed * (1 + (g * g * 2.6 - 0.7) * env.gust);
+}
+// Metres a crown moves. plantLeanFromV + plantShift, so a perched animal rides that branch.
+function envCrownShift(x, z, scale, expo, soft, sway, time, ph) {
+  const v = envWindAt(x, z) * expo;
+  const id = _fr(_f(_f(_f(x) * _f(0.137)) + _f(_f(z) * _f(0.291))));
+  const sat = soft < 0 ? 0 : soft > 1 ? 1 : soft;
+  const stiff = 0.55 + 0.8 * sat;
+  const vv = v * v;
+  const push = vv * 0.011 / (1 + vv * 0.012) * stiff;
+  const rate = (1.35 + 0.9 * id) / (Math.sqrt(Math.max(scale, 0.3)) * (0.75 + 0.5 * sat));
+  const rock = Math.sin(time * rate + id * 40) * 0.45 + Math.sin(time * rate * 0.37 + id * 11) * 0.25;
+  const rb = rate * 2.6 + 0.5;
+  const bough = Math.sin(time * rb + ph + id * 17) * 0.3 + Math.sin(time * rb * 1.71 + ph * 1.9 + id * 29) * 0.16;
+  const side = Math.sin(time * rb * 0.83 + ph * 1.4 + id * 7) * 0.26;
+  const along = push * (0.75 + rock + bough);
+  const across = push * (0.3 * Math.sin(time * rate * 0.61 + id * 23) + side);
+  const wx = env.wx0, wz = env.wz0;
+  const dx = wx * along - wz * across, dz = wz * along + wx * across;
+  return [dx * sway * 1.15, -Math.hypot(dx, dz) * sway * sway * 0.28, dz * sway * 1.15];
 }
 function envLabel() {
   const h = env.goal != null ? env.goal : env.hour;

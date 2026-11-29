@@ -372,15 +372,16 @@ BugLife.prototype.blow = function (a, k, dt) {
   const speed = envWindAt(a.x, a.z);
   const base = env.speed * 0.35;
   const gust = Math.max(0, speed - base);
-  // Hold against the mean breeze; ride the gust excess.
-  const push = (gust * 0.85 + speed * 0.15) * k * dt;
+  // Same cell that bends the plant: mean breeze is fought, the gust excess is ridden.
+  const kk = speed > 8 ? k * (1 + (speed - 8) * 0.12) : k;
+  const push = (gust * 1.1 + speed * 0.12) * kk * dt;
   a.x += env.wx0 * push; a.z += env.wz0 * push;
   a.y += Math.sin(this.time * 2.1 + a.seed * 17) * push * 0.1;
-  // Hovering species fight harder to stay put.
   if (a.st === 0 && k < 0.06) {
     a.vx -= env.wx0 * gust * 0.15 * dt;
     a.vz -= env.wz0 * gust * 0.15 * dt;
   }
+  return speed;
 };
 BugLife.prototype.newHome = function (a, cx, cz) {
   const B = BUGS[a.sp], S = this.sites[B.site], rnd = this.rnd;
@@ -475,8 +476,9 @@ BugLife.prototype.dragonfly = function (a, dt, B) {
     a.pitch *= e; a.roll *= e;
     if (a.k > 0) { const s = Math.min(a.k, dt * 8); a.yaw += s * a.dir; a.k -= s; }
     else if (rnd() < dt * (slim ? 0.55 : 0.85)) { a.k = 0.4 + rnd() * (slim ? 0.9 : 1.6); a.dir = rnd() < 0.5 ? -1 : 1; }
-    this.blow(a, slim ? 0.02 : 0.04, dt);
-    if (a.t < 0) {
+    const gust = this.blow(a, slim ? 0.02 : 0.04, dt);
+    if (gust > 10) { a.st = 2; a.t = 4 + rnd() * 5; }
+    else if (a.t < 0) {
       if (rnd() < (slim ? 0.55 : 0.18) || env.cover > 0.75) { a.st = 2; a.t = 5 + rnd() * 4; }
       else {
         a.st = 1; a.t = slim ? 3 + rnd() * 3 : 4 + rnd() * 4;
@@ -500,7 +502,10 @@ BugLife.prototype.dragonfly = function (a, dt, B) {
     if (this.fly(a, a.px, py, a.pz, slim ? 0.7 : 2.2, 10, dt) < 0.014 || a.t < 0) {
       a.st = 3; a.t = 3 + rnd() * 12; a.x = a.px; a.y = py; a.z = a.pz; a.vx = a.vy = a.vz = 0; a.pitch = 0; a.roll = 0;
     }
-  } else if (a.t < 0 || a.scare) { a.st = 1; a.t = 4; a.tx = a.hx; a.tz = a.hz; a.ty = slim ? 0.35 : 0.7; }
+  } else if (a.t < 0 || a.scare) {
+    if (!a.scare && envWindAt(a.x, a.z) > 10) a.t = 2 + rnd() * 3;
+    else { a.st = 1; a.t = 4; a.tx = a.hx; a.tz = a.hz; a.ty = slim ? 0.35 : 0.7; }
+  }
   const up = a.st < 3;
   a.amp = up ? (slim ? 0.42 : 0.55) : 0; a.wing = up ? 0.05 : slim ? 0.3 : -0.16; a.sweep = up ? 0 : slim ? 1.3 : -0.22;
   if (up) a.ph += dt * (slim ? 128 : 175);
@@ -530,14 +535,17 @@ BugLife.prototype.butterfly = function (a, dt) {
     a.by += (goal - a.by) * Math.min(1, dt * (d > 0.45 ? 1.8 : 4.5));
     a.x += Math.cos(a.yaw) * sp * dt; a.z += Math.sin(a.yaw) * sp * dt;
     a.y = Math.max(this.ground(a.x, a.z) + 0.05, a.by + 0.022 * Math.sin(a.ph + 1.1) * Math.min(1, d * 2.5));
-    this.blow(a, 0.14, dt);
+    const gust = this.blow(a, 0.14, dt);
     a.pitch = 0.25 + 0.28 * Math.sin(a.ph); a.roll = Math.max(-0.55, Math.min(0.55, -a.k * 0.18));
     a.wing = 0.32; a.amp = 0.92; a.sweep = 0;
-    if (d < 0.035 && Math.abs(a.by - a.ty) < 0.035) { a.st = 1; a.t = 2.5 + rnd() * 9; a.x = a.tx; a.z = a.tz; a.y = a.ty + 0.0075 * a.sc; }
-    else if (a.t < -18) { this.bloom(a, 14); a.t = 0; }
+    if ((d < 0.035 && Math.abs(a.by - a.ty) < 0.035) || (gust > 10 && d < 0.55)) {
+      a.st = 1; a.t = (gust > 10 ? 4 : 2.5) + rnd() * (gust > 10 ? 8 : 9);
+      a.x = a.tx; a.z = a.tz; a.y = a.ty + 0.0075 * a.sc;
+    } else if (a.t < -18) { this.bloom(a, 14); a.t = 0; }
   } else {
     a.amp = 0; a.pitch = 0.45; a.roll = 0; a.sweep = 0;
     a.wing = 1.42 - 1.0 * Math.pow(Math.max(0, Math.sin(this.time * 0.75 + a.seed * 20)), 3);
+    if ((a.t < 0 || a.scare) && !a.scare && envWindAt(a.x, a.z) > 10) a.t = 2 + rnd() * 4;
     if (a.t < 0 || a.scare) { this.bloom(a, rnd() < 0.55 ? 1.8 : 18); a.st = 0; a.t = 0; a.by = a.y + 0.06; }
   }
 };
@@ -553,8 +561,11 @@ BugLife.prototype.bee = function (a, dt, B) {
     const weave = Math.sin(this.time * 3.4 + a.seed * 14) * (moth ? 0.04 : 0.025);
     const d = this.fly(a, S[i] + ox + weave * S[i + 4], S[i + 1] + 0.04 + Math.abs(weave) * 0.3, S[i + 2] + oz - weave * S[i + 3],
       a.k > 0 ? 0.85 : (moth ? 3.2 : 4.0), moth ? 11 : 14, dt);
-    this.blow(a, moth ? 0.06 : 0.035, dt);
-    if (d < 0.055 || a.t < -9) { a.st = 1; a.t = 0.35 + rnd() * (moth ? 2.8 : 1.0); }
+    const gust = this.blow(a, moth ? 0.06 : 0.035, dt);
+    if (d < 0.055 || a.t < -9 || (gust > 10 && d < 0.45 && !moth)) {
+      a.st = gust > 10 && !moth ? 2 : 1;
+      a.t = gust > 10 ? 2.5 + rnd() * 5 : 0.35 + rnd() * (moth ? 2.8 : 1.0);
+    }
   } else if (a.st === 1) {
     const w = Math.sin(this.time * 2.1 + a.seed * 9) * 0.016;
     this.fly(a, S[i] + ox - S[i + 4] * w, S[i + 1] + 0.028 + 0.005 * Math.sin(this.time * 2.8 + a.seed), S[i + 2] + oz + S[i + 3] * w, 0.45, 8, dt);
@@ -565,6 +576,7 @@ BugLife.prototype.bee = function (a, dt, B) {
     const fx = S[i + 3], fz = S[i + 4], hh = Math.hypot(fx, fz), fy = Math.sqrt(Math.max(0, 1 - hh * hh)), up = (0.006 * a.sc + 0.0015) / Math.max(hh, 0.2), e = Math.min(1, dt * 8);
     a.x += (S[i] - fx * fy * up - a.x) * e; a.y += (S[i + 1] + hh * hh * up - a.y) * e; a.z += (S[i + 2] - fz * fy * up - a.z) * e;
     a.yaw += angTo(a.yaw, Math.atan2(-fz, -fx) + 0.3 * Math.sin(this.time * 1.7 + a.seed * 30)) * e; a.pitch = -Math.asin(Math.min(1, fy)); a.roll = 0; a.amp = 0; a.sweep = 1.15; a.wing = 0.12;
+    if ((a.t < 0 || a.scare) && !a.scare && !moth && envWindAt(a.x, a.z) > 10) a.t = 1.5 + rnd() * 3;
     if (a.t < 0 || a.scare) { const hop = rnd() < 0.75; this.bloom(a, hop ? 1.6 : 14); a.st = 0; a.k = hop ? 1 : 0; a.t = 0; }
   }
 };
@@ -581,6 +593,8 @@ BugLife.prototype.gnat = function (a, dt, B) {
     cz = s.z + Math.cos(t * 0.15 + s.seed * 5) * 0.55 + Math.cos(t * 0.11 + s.seed * 2) * 0.18;
     cy = this.ground(cx, cz) + 1.35 + 0.35 * Math.sin(t * 0.12 + s.seed * 7) + 0.15 * env.humid;
     r = 0.24 + 0.16 * Math.sin(t * 0.27 + s.seed * 3);
+    const g = envWindAt(cx, cz), flick = Math.max(0, g - env.speed) * 0.08;
+    cx += env.wx0 * flick; cz += env.wz0 * flick;
   } else if (a.t < 0) {
     a.t = 2 + rnd() * 4;
     a.tx = a.hx + (rnd() - 0.5) * 3; a.tz = a.hz + (rnd() - 0.5) * 3;

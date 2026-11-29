@@ -18,7 +18,7 @@ Open the [live page](https://jordanz00.github.io/Windward/), or clone the repo a
 python3 -m http.server 4177
 ```
 
-Wait for the coast to finish generating, then press **Enter**. First person on the beach: mouse looks, `W` `A` `S` `D` or arrows move. Click the view if look is not locked. **Spaces** (`1`–`7`) eases seven cinematic looks and flies to each viewpoint. **Places** jumps to one of six spots (`Shift`+`1`–`6`). **Fly** (`F`) leaves the ground. **Watch** (`C`) hides the UI. Music and ambience start with the island — `N` toggles the score, `M` mutes.
+Wait for the coast to finish generating, then press **Enter**. First person on the beach: mouse looks, `W` `A` `S` `D` or arrows move. Click the view if look is not locked. **Places** (`1`–`7`) snaps the camera to each look instantly without changing weather, clouds, or hour. `Shift`+`1`–`6` still jumps to the six geographic spots. **Fly** (`F`) leaves the ground. **Watch** (`C`) hides the UI.
 
 | | |
 |---|---|
@@ -26,12 +26,11 @@ Wait for the coast to finish generating, then press **Enter**. First person on t
 | Move | `W` `A` `S` `D` or arrows · Shift run / boost |
 | Jump | Space (on dry ground) |
 | Ripple | Click the water (or tap on a phone) |
-| Travel | Places · Shift+`1`–`6` |
-| Spaces | `1`–`7` ease light and fly to that look. Cards change light only; Shift-click or double-click also flies |
+| Travel | Places · `1`–`7` snap instantly (weather/clouds/hour unchanged) · Shift+`1`–`6` geographic spots |
 | Fly | `F` · `W` follows look · Space up · `Q` down |
 | Dive / rise | `Q` dive · Space rise while swimming |
 | Watch | `C` · Esc restores controls |
-| Time of day | Hour, or `T` (Shift reverses) |
+| Time of day | Hour menu or `T` snaps instantly to a stop (Shift reverses); no full-day chase |
 | Weather | Weather, or `R` (Shift reverses) |
 | Mute / audio | `M` mute · `N` music · `X` effects · `[` `]` music level |
 | Frame time | `H` — FPS, CPU/GPU ms when available |
@@ -42,7 +41,7 @@ On a phone, drag to look; tap water to ripple. **Walk** puts you on foot; **Menu
 
 Low, Medium, and High are the same island with less or more detail. The choice is remembered; a failed load steps down one level.
 
-Step into the water to swim; hold `Q` to dive. `Shift+6` puts you beside a coral head. `1`–`7` run the cinematic spaces. `F` frees the camera from the ground.
+Step into the water to swim; hold `Q` to dive. `Shift+6` puts you beside a coral head. `1`–`7` change the light in place. `F` frees the camera from the ground.
 
 | | |
 |---|---|

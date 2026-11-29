@@ -248,6 +248,28 @@ fn atmosphere(rd: vec3<f32>, h0: f32) -> Air {
   // without bleaching midday blue (sS already carries sun-path reddening).
   let ms = mix(0.02, 0.028, sat(F.day.w));
   a.c = F.disc.rgb * 5.6 * (sR * BR * pR + sM * bM * pM * 0.44 + sS * ms);
+  // Once the sun leaves the high sky the long path is the horizon, not the dome.
+  // Overhead stays blue; the glow sits on the sun; the opposite horizon takes the
+  // earth's shadow and the pink arch above it. Above ~24 deg this factor is zero,
+  // so the framed afternoon is the same sky.
+  let lowEl = smoothstep(0.42, 0.06, F.sunTrue.y);
+  if (lowEl > 0.001) {
+    let away = 1.0 - pow(sat(mu), 4.0);
+    let zen = smoothstep(0.04, 0.58, d.y) * away;
+    a.c = mix(a.c, a.c * vec3<f32>(0.76, 0.86, 1.24) + vec3<f32>(0.006, 0.014, 0.042), zen * lowEl * 0.72);
+    let toSun = pow(sat(mu), 6.0) * exp(-d.y * 6.5);
+    a.c += F.disc.rgb * sunT(h0, max(F.sunTrue.y, 0.0)) * toSun * lowEl * 0.26;
+    let belt = smoothstep(0.18, 0.0, F.sunTrue.y) * smoothstep(-0.30, -0.06, F.sunTrue.y);
+    if (belt > 0.001) {
+      let horiz = normalize(F.sunTrue.xz + vec2<f32>(1e-4, 0.0));
+      let opp = sat(-dot(d.xz, horiz));
+      let edge = sat(-F.sunTrue.y) * 0.36;
+      let arch = exp(-abs(d.y - edge - 0.04) * 18.0) * opp;
+      let shade = smoothstep(edge + 0.09, edge - 0.015, d.y) * opp;
+      a.c += vec3<f32>(0.20, 0.07, 0.045) * arch * belt;
+      a.c *= mix(vec3<f32>(1.0), vec3<f32>(0.60, 0.68, 0.92), shade * belt * 0.85);
+    }
+  }
   a.t = exp(-((BR + BO) * od.x + bM * od.y));
   return a;
 }
@@ -478,7 +500,7 @@ fn shadeDir() -> vec3<f32> {
   if (F.sunTrue.y < -0.02 && F.moon.y > 0.04) {
     return normalize(vec3<f32>(F.moon.x, max(F.moon.y, 0.08), F.moon.z));
   }
-  return normalize(vec3<f32>(F.sunTrue.x, max(F.sunTrue.y, 0.09), F.sunTrue.z));
+  return normalize(vec3<f32>(F.sunTrue.x, max(F.sunTrue.y, 0.08), F.sunTrue.z));
 }
 @fragment fn fsCloudShadow(in: SkyV) -> @location(0) vec4<f32> {
   let g = mapPlace(in.ndc, CS_K);
@@ -547,7 +569,8 @@ fn cloudEnergy(mu: f32, tau: f32, d: f32, stormK: f32) -> f32 {
   let body = p0 * beer * (0.72 + 0.28 * powder) + 0.62 * p1 * multi;
   let glow = mix(0.28, 0.08, stormK) / (1.0 + mix(0.16, 0.55, stormK) * tau);
   let skin = sat(d * 2.2) * exp(-d * 0.55);
-  let rim = pow(sat(mu), 4.5) * exp(-tau * 0.35) * skin * mix(0.95, 0.2, stormK) * (0.5 + 0.5 * fwd);
+  // A low sun opens the silver edge so the same cloud reads gold without a tint.
+  let rim = pow(sat(mu), mix(4.5, 3.1, sat(F.day.w))) * exp(-tau * 0.35) * skin * mix(0.95, 0.2, stormK) * (0.5 + 0.5 * fwd) * mix(1.0, 1.4, sat(F.day.w));
   return body + glow + rim;
 }
 
@@ -1073,12 +1096,18 @@ fn skyLook(rd: vec3<f32>, disc: f32) -> vec3<f32> {
   let s = skyBlend(skyMap, skySamp, skyUV(rd));
   var col = s.rgb;
   let mu = dot(rd, F.sunTrue.xyz);
-  if (disc > 0.0 && mu > 0.9992) {
-    // The disc, a little dimmer at its limb, with the same air between it and the eye as
-    // lights everything else, so it dims and reddens as it sinks and goes out behind cloud.
-    let r = acos(min(mu, 1.0)) / 0.0075;
-    let face = smoothstep(1.0, 0.85, r) * (0.55 + 0.45 * sqrt(max(1.0 - r * r, 0.0)));
-    col += F.disc.rgb * sunT(max(F.camPos.y, 0.0) * 0.001, F.sunTrue.y) * (16.0 * face + 0.5 * exp(-r * 0.9)) * s.a * disc;
+  // Limb-darkened disc at the true solar radius, plus an aureole that widens with
+  // air mass (F.disc.a). A high sun stays inside a tight glow; golden hour opens it.
+  if (disc > 0.0 && mu > 0.90 && F.sunTrue.y > -0.045) {
+    let ang = acos(min(mu, 1.0));
+    let tr = sunT(max(F.camPos.y, 0.0) * 0.001, max(F.sunTrue.y, 0.0));
+    let rad = 0.00465;
+    let u = min(ang / rad, 1.0);
+    let face = smoothstep(1.12, 0.78, ang / rad) * (0.42 + 0.58 * sqrt(max(1.0 - u * u, 0.0)));
+    let am = sat((F.disc.a - 1.15) / 9.0);
+    let w = mix(0.010, 0.062, am);
+    let halo = exp(-ang / w) * mix(0.28, 1.25, am);
+    col += F.disc.rgb * tr * (15.0 * face + halo) * s.a * disc;
   }
   col *= max(F.lit.y, 0.0);
   if (rd.y > 0.0) { col += nightSky(rd, s.a); }

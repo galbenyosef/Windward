@@ -196,8 +196,7 @@ const html = `<!DOCTYPE html>
 <b>Look</b><span>Move the mouse. If it is not looking, click the view. Esc releases.</span>
 <b>Walk</b><span>WASD or arrow keys. Shift runs. Space jumps. In water, Q dives and Space rises.</span>
 <b>Fly</b><span>F or Fly. W flies where you look. Space up, Q down, Shift faster.</span>
-<b>Places</b><span>Six places worth the trip. Pick one, or Shift and its number, and the camera jumps there.</span>
-<b>Spaces</b><span>1–7, or Spaces. Keys jump the camera to each look's view; weather, clouds, and hour stay put. A Spaces card changes light only; Shift-click or double-click also flies. 7 is Moonlit Island.</span>
+<b>Places</b><span>One control. Places or keys 1–7 snap the camera to that look instantly; weather, clouds, and hour stay put. 7 is Moonlit Island. Shift+1–6 still jumps to the six geographic spots.</span>
 <b>Watch</b><span>Hide the interface. C does the same.</span>
 <b>Day</b><span>T next hour, R weather. N music. X sound effects.</span>
 <b>Shift 1 – 6</b><span>Palm beach, cliff overlook, from above, lagoon shallows, offshore, coral garden</span>
@@ -207,13 +206,11 @@ const html = `<!DOCTYPE html>
 <p class="fine">Best in Chrome. On a phone, drag to look while walking; tap the water. One HTML file, MIT licensed.</p>
 </div>
 <nav id="places" aria-label="Places"></nav>
-<nav id="spaces" aria-label="Spaces"></nav>
 <div id="chrome">
 <nav id="hourmenu" aria-label="Time of day"></nav>
 <nav id="weathermenu" aria-label="Weather"></nav>
 <div id="chromebar">
 <button id="placebtn" type="button">Places</button>
-<button id="spacebtn" type="button">Spaces</button>
 <button id="walkbtn" type="button" aria-pressed="true">Walk</button>
 <button id="flybtn" type="button" aria-pressed="false">Fly</button>
 <button id="watchbtn" type="button">Watch</button>
