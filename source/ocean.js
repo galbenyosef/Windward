@@ -16,6 +16,13 @@ fn oceanTap(tex: texture_2d<f32>, p: vec2<f32>) -> vec4<f32> {
   return mix(mix(textureLoad(tex, k, 0), textureLoad(tex, vec2<i32>(j.x, k.y), 0), f.x),
              mix(textureLoad(tex, vec2<i32>(k.x, j.y), 0), textureLoad(tex, j, 0), f.x), f.y);
 }
+// Tile slopes live in the rotated spectrum frame. R^T brings ∂η back to world XZ
+// so chop leans the crest along the swell, not along world X.
+fn oceanGradWorld(g: vec2<f32>, ang: f32) -> vec2<f32> {
+  let cs = cos(ang);
+  let sn = sin(ang);
+  return vec2<f32>(cs * g.x + sn * g.y, -sn * g.x + cs * g.y);
+}
 `;
 
 const OCEAN_WGSL = `

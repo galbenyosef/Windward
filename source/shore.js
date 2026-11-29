@@ -71,18 +71,21 @@ fn coupleAmp(kUse: f32, th: f32, depth: f32) -> f32 {
   return mix(1.0, grow, smoothstep(1.95, 0.15, kh));
 }
 fn depthAmpCap(As: f32, depth: f32) -> f32 {
-  return min(As, 0.42 * depth + 0.14);
+  return min(As, 0.85 * depth + 0.62);
 }
 fn travelPhase(xz: vec2<f32>, depth: f32, omega: f32) -> f32 {
   let dSea = dot(xz - U.origin, U.sea);
   let c = max(sqrt(9.81 * max(depth, 0.08)), 0.45);
-  return omega * (dSea / c);
+  // Crests move toward decreasing dSea (onshore). The old positive sign
+  // ran the surf backward and left a swell standing on the beach.
+  return -omega * (dSea / c);
 }
 fn ocean(xz: vec2<f32>, depth: f32) -> vec3<f32> {
-  var eta = oceanSample(xz);
+  let D = max(depth, 0.25);
+  let shoalF = clamp(pow(2.2 / max(D, 0.4), 0.25), 1.0, 1.65);
+  var eta = oceanSample(xz) * shoalF;
   var vel = vec2<f32>(0.0);
   let frq = max(U.frq, 0.2);
-  let D = max(depth, 0.25);
   let deepW = smoothstep(1.6, 7.5, D);
   let shoreTrain = smoothstep(0.05, 0.55, D) * (1.0 - smoothstep(4.5, 9.0, D));
   for (var i = 0; i < 4; i++) {
@@ -126,7 +129,9 @@ fn ocean(xz: vec2<f32>, depth: f32) -> vec3<f32> {
     vel += (-U.sea) * Q * As * max(s, 0.0) * omega * 0.72 * shoreTrain;
   }
   let r = vec2<f32>(xz.x * 0.82 - xz.y * 0.57, xz.x * 0.57 + xz.y * 0.82);
-  eta += oceanSample(r * (220.0 / 151.0)) * 0.42 * mix(1.0, 0.35, shoreTrain);
+  eta += oceanSample(r * (220.0 / 151.0)) * 0.42 * mix(1.0, 0.35, shoreTrain) * shoalF;
+  let gW = oceanGradWorld(oceanTap(shapeTex, rot2(xz) / 220.0).yz, U.dir);
+  vel += (-U.sea) * max(dot(gW, -U.sea), 0.0) * shoalF * 2.2 * shoreTrain;
   return vec3<f32>(eta, vel);
 }
 fn at(ix: i32, iz: i32) -> vec4<f32> {
@@ -361,10 +366,6 @@ fn shoreStep(@builtin(global_invocation_id) id: vec3<u32>) {
     }
   }
   let off = f32(z) / max(U.nz - 1.0, 1.0);
-  if (b > -0.12 && hN > 0.26) {
-    let hCap = mix(0.28, 0.12, smoothstep(-0.12, 0.22, b));
-    hN = mix(hN, min(hN, hCap), smoothstep(-0.12, 0.14, b) * 0.85);
-  }
   let inlandK = smoothstep(0.22, 0.04, off) * smoothstep(-0.02, 0.28, b);
   if (inlandK > 0.01) {
     hN *= 1.0 - 0.22 * inlandK;
@@ -422,24 +423,28 @@ fn shoreStep(@builtin(global_invocation_id) id: vec3<u32>) {
   ground *= exp(-dt * 0.032);
   if (hN > 0.08) { ground *= exp(-dt * 0.28); }
 
-  let wRow = smoothstep(0.72, 0.98, off);
-  let wDepth = smoothstep(0.12, -0.55, b);
-  let w = wRow * wDepth;
-  if (w > 0.001 && b < 0.28) {
+  // Submerged face only — the FFT mesh owns the wave. Sand stays free so a
+  // thin bore can run up, and foam is the fold, not every positive crest.
+  let face = smoothstep(0.04, -0.35, b) * smoothstep(-1.3, -0.45, b);
+  let swash = smoothstep(-0.02, 0.06, b) * smoothstep(0.42, 0.08, b);
+  if (face > 0.02 || swash > 0.02) {
     let posC = cellPos(x, z);
-    let depthDrive = max(-b, 0.25);
-    let sea = ocean(posC, depthDrive);
-    let crestGate = smoothstep(0.0, 0.1, sea.x);
-    let waveH = max(abs(sea.x) * 2.0, 0.02);
-    let depthLim = smoothstep(0.35, 0.7, waveH / max(depthDrive, 0.2));
-    let coupleSteep = abs(sea.x) * length(sea.yz) / max(depthDrive, 0.3);
-    let steepLim = smoothstep(0.06, 0.32, coupleSteep);
-    let fold = fftFold(posC);
-    let brkEvt = max(max(depthLim, steepLim), fold * 0.85) * smoothstep(2.8, 0.2, depthDrive) * crestGate;
-    let hO = max(sea.x * (1.0 + 0.2 * brkEvt) - b, 0.0);
-    hN = mix(hN, hO, w);
-    vel = mix(vel, sea.yz * (1.0 + 0.35 * brkEvt), w);
-    foamN = mix(foamN, max(foamN, brkEvt * 0.9), w * 0.6 * clamp(brkEvt + 0.1, 0.0, 1.0));
+    let sea = ocean(posC, max(-b, 0.35));
+    if (face > 0.02) {
+      let hO = max(sea.x - b, 0.0);
+      hN = mix(hN, hO, face);
+      vel = mix(vel, sea.yz, face);
+      foamN = max(foamN, fftFold(posC) * face * smoothstep(0.06, 0.22, sea.x));
+    }
+    if (swash > 0.02) {
+      let crest = smoothstep(0.04, 0.22, sea.x);
+      hN = max(hN, crest * swash * 0.055);
+      vel += (-U.sea) * crest * swash * 1.1;
+      foamN = max(foamN, fftFold(posC) * crest * swash);
+    }
+  }
+  if (b > 0.0 && hN > 0.08) {
+    hN = mix(hN, 0.08, smoothstep(0.0, 0.2, b));
   }
   if (x < 4u || x + 4u >= NX) {
     let edge = select(f32(x) / 4.0, f32(NX - 1u - x) / 4.0, x + 4u >= NX);
@@ -466,37 +471,6 @@ fn copy(@builtin(global_invocation_id) id: vec3<u32>) {
 `;
 }
 
-
-function bakeShoreBreaker(nx, np) {
-  const data = new Float32Array(nx * np * 4);
-  for (let p = 0; p < np; p++) {
-    const ph = p / Math.max(np - 1, 1);
-    const crest = 0.26 + 0.5 * (ph < 0.72 ? ph / 0.72 : 1 - (ph - 0.72) / 0.55);
-    const amp = Math.sin(Math.PI * Math.min(ph / 0.52, 1)) * (1 - 0.4 * Math.max(0, (ph - 0.55) / 0.45));
-    const leanK = Math.max(0, Math.min(1, (ph - 0.16) / 0.28)) * (1 - Math.max(0, Math.min(1, (ph - 0.48) / 0.22)));
-    const foamK = Math.max(0, Math.min(1, (ph - 0.4) / 0.16)) * (1 - Math.max(0, Math.min(1, (ph - 0.72) / 0.22)));
-    const wetK = Math.max(0, Math.min(1, (ph - 0.48) / 0.22)) * (1 - 0.35 * Math.max(0, Math.min(1, (ph - 0.86) / 0.14)));
-    for (let i = 0; i < nx; i++) {
-      const s = i / Math.max(nx - 1, 1);
-      const d = (s - crest) * 7;
-      let h = amp * Math.exp(-d * d * (0.7 + leanK));
-      if (d < 0) h *= 1 + leanK * (-d) * 1.1;
-      else h *= 1 - leanK * 0.4;
-      const lean = leanK * Math.exp(-d * d * 2.2) * (d < 0 ? 1 : -0.35);
-      const foam = Math.max(
-        foamK * Math.exp(-Math.pow((s - crest - 0.05) * 9, 2)),
-        foamK * 0.55 * Math.exp(-d * d * 3)
-      );
-      const wet = wetK * Math.max(0, Math.min(1, (s - crest + 0.08) / 0.35)) * (1 - Math.max(0, (s - 0.92) / 0.08));
-      const o = (p * nx + i) * 4;
-      data[o] = h * 2.35;
-      data[o + 1] = lean;
-      data[o + 2] = Math.min(1, foam * 1.15);
-      data[o + 3] = Math.max(wet, wetK * 0.35 * Math.max(0, Math.min(1, (s - 0.45) / 0.4)));
-    }
-  }
-  return { data, nx, np };
-}
 
 async function createShore(device, world, anchor, shapeView, rocks) {
   const nx = SHORE_NX, nz = SHORE_NZ, dx = SHORE_DX;
@@ -653,24 +627,10 @@ async function createShore(device, world, anchor, shapeView, rocks) {
     run(enc, steps);
   }
 
-  const bake = bakeShoreBreaker(64, 48);
-  const bakeTex = device.createTexture({
-    size: [bake.nx, bake.np],
-    format: 'rgba32float',
-    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
-  });
-  device.queue.writeTexture(
-    { texture: bakeTex },
-    bake.data,
-    { bytesPerRow: bake.nx * 16, rowsPerImage: bake.np },
-    { width: bake.nx, height: bake.np }
-  );
-
   return {
     ubuf: ubuf,
     stateView: showS.createView(),
     wetView: showW.createView(),
-    bakeView: bakeTex.createView(),
     module: module,
     solverSteps: ['shoreStep'],
     seed: seed,
