@@ -291,7 +291,7 @@ BirdLife.prototype.flockForces = function (a, B, dt) {
 BirdLife.prototype.updateFlocks = function (dt) {
   for (const f of this.flocks) {
     const B = BIRD_SPECIES[f.sp];
-    f.face += Math.sin(this.time * 0.11 + f.cx * 0.01) * 0.35 * dt;
+    f.face += Math.sin(this.time * 0.17 + f.cx * 0.01) * 0.85 * dt;
     // Wide orbit / cruise; wind drift.
     const sp = B.cruise * 0.55;
     f.vx = Math.cos(f.face) * sp; f.vz = Math.sin(f.face) * sp;
@@ -299,7 +299,7 @@ BirdLife.prototype.updateFlocks = function (dt) {
     const drift = gust * 0.25;
     f.cx += (f.vx + env.wx0 * drift) * dt;
     f.cz += (f.vz + env.wz0 * drift) * dt;
-    let band = 0.45 + 0.35 * Math.sin(this.time * 0.07 + f.cx * 0.02);
+    let band = 0.38 + 0.42 * Math.sin(this.time * 0.13 + f.cx * 0.02);
     // Coastal flocks drop into the same blow that folds the palms. Frigates stay up and ride it.
     if (gust > 8 && B.habitat !== 'sea') band = Math.min(band, 0.28);
     f.cy = B.alt[0] + (B.alt[1] - B.alt[0]) * band;
@@ -319,14 +319,14 @@ BirdLife.prototype.soar = function (a, dt, B) {
   const f = a.fk;
   const pulse = 0.75 + 0.35 * Math.sin(this.time * 0.22 + f.cx * 0.01);
   const w = this.time * (0.15 + a.seed * 0.1) + a.seed * 40;
-  this.steer(a, f.cx + Math.sin(w) * f.r * 0.7 * pulse, f.cy + Math.sin(w * 1.3) * 2.5, f.cz + Math.cos(w * 0.83) * f.r * 0.7 * pulse, B.cruise * (0.9 + 0.2 * pulse), 4, dt);
+  this.steer(a, f.cx + Math.sin(w) * f.r * 0.9 * pulse, f.cy + Math.sin(w * 1.7) * 4.2, f.cz + Math.cos(w * 0.7) * f.r * 0.9 * pulse, B.cruise * (0.8 + 0.4 * pulse), 5, dt);
   const ground = this.ground(a.x, a.z);
   if (a.y < ground + 6) { a.y = ground + 6; if (a.vy < 0) a.vy = 0; }
   const beat = Math.sin(this.time * B.flap * 0.35 + a.seed * 20);
   const gust = envWindAt(a.x, a.z);
   const flick = Math.max(0, gust - env.speed);
   a.mode = gust > 8 ? 1 : (beat > B.glide * 2 - 1 ? 0 : 1);
-  a.amp = a.mode === 0 ? 0.55 + 0.25 * Math.max(0, beat) : 0.06 + 0.04 * Math.abs(a.roll);
+  a.amp = a.mode === 0 ? 0.72 + 0.38 * Math.max(0, beat) : 0.1 + 0.08 * Math.abs(a.roll);
   a.ph += dt * (a.mode === 0 ? B.flap : B.flap * 0.12);
   const cross = env.wz0 * Math.cos(a.yaw) - env.wx0 * Math.sin(a.yaw);
   a.roll = Math.max(-0.9, Math.min(0.9, a.roll * 0.9 + Math.sin(w * 0.5) * 0.08 + cross * Math.min(0.35, flick * 0.1)));
@@ -672,9 +672,9 @@ fn birdPlace(in: MeshIn) -> BirdAt {
     let side = sign(in.c.w);
     var flap = 0.0;
     if (mode < 0.5) { flap = sin(ph) * amp; }
-    else if (mode < 1.5) { flap = 0.12 + amp * 0.2; }
-    else { flap = -0.35; }
-    let hand = flap * (0.55 + 0.45 * in.uv.x);
+    else if (mode < 1.5) { flap = 0.08 + amp * 0.3; }
+    else { flap = -0.42; }
+    let hand = flap * (0.25 + 0.95 * in.uv.x);
     let ct = cos(hand); let st = sin(hand);
     let y1 = p.y * ct - p.x * side * st;
     let x1 = p.x * side * ct + p.y * st;

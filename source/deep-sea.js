@@ -40,7 +40,48 @@
       { name: 'portuguese dogfish', len: [0.7, 0.95], sb: 0.8, top: [0.11, 0.38, 0.6], bot: [0.1, 0.4, 0.65], wid: [0.075, 0.36, 0.6], ped: 0.025,
         tail: [0.7, 0.32, 0.1], dorsal: [0.3, 0.55, 0.09, 2], anal: [0.52, 0.72, 0.04, 2], pect: [0.23, -0.03, 0.2, 0.38], eye: [0.075, 0.035, 0.018, 0.05],
         fin: [[0.2, 0.18, 0.16], [0.08, 0.07, 0.06]],
-        role: 4, cruise: 0.38, burst: 1.45, turn: 1.5, sep: 1.6, clear: 0.4, top_: 3.2, shy: 3.6, wander: 0.1, idle: 0.8, coh: 0.45, ali: 0.35, wag: 0.9, scull: 0.18, prey: 0, coarse: 1, shapeOf: 10 }
+        role: 4, cruise: 0.38, burst: 1.45, turn: 1.5, sep: 1.6, clear: 0.4, top_: 3.2, shy: 3.6, wander: 0.1, idle: 0.8, coh: 0.45, ali: 0.35, wag: 0.9, scull: 0.18, prey: 0, coarse: 1, shapeOf: 10 },
+      // Tropical colour families 21–30. shapeOf reuses a critical mesh; fishSkin paints the body.
+      { name: 'lagoon chromis', len: [0.07, 0.1], sb: 0.72, top: [0.15, 0.42, 0.8], bot: [0.15, 0.45, 0.85], wid: [0.06, 0.38, 0.7], ped: 0.036,
+        tail: [0.6, 0.4, 0], dorsal: [0.24, 0.7, 0.085, 3], anal: [0.47, 0.7, 0.075, 0], pect: [0.27, -0.03, 0.17, 0.5], eye: [0.085, 0.035, 0.026, 0.1],
+        fin: [[0.1, 0.4, 0.55], [0.05, 0.2, 0.3]],
+        role: 0, cruise: 0.24, burst: 1.15, turn: 6.2, sep: 0.08, clear: 0.1, top_: 0.28, shy: 1.4, wander: 0.55, idle: 0.28, coh: 1.3, ali: 0.6, wag: 1.25, scull: 1.15, prey: 1, shapeOf: 0 },
+      { name: 'lemon butterflyfish', len: [0.12, 0.16], sb: 0.8, top: [0.27, 0.52, 1.15], bot: [0.25, 0.55, 1.2], wid: [0.05, 0.4, 0.8], ped: 0.045,
+        tail: [0.05, 0.2, 0.25], dorsal: [0.3, 0.8, 0.07, 3], anal: [0.52, 0.8, 0.075, 3], pect: [0.3, -0.04, 0.16, 0.5], eye: [0.115, 0.04, 0.028, 0.05],
+        fin: [[0.9, 0.75, 0.1], [0.95, 0.8, 0.2]],
+        role: 2, cruise: 0.22, burst: 0.95, turn: 4.2, sep: 0.18, clear: 0.12, top_: 0.32, shy: 1.35, wander: 0.3, idle: 0.28, coh: 1, ali: 0.3, wag: 1.05, scull: 1.1, prey: 1, graze: 0.5, shapeOf: 2 },
+      { name: 'reef fusilier', len: [0.18, 0.24], sb: 0.76, top: [0.1, 0.42, 0.9], bot: [0.095, 0.45, 0.95], wid: [0.055, 0.38, 0.8], ped: 0.022,
+        tail: [0.74, 0.3, 0], dorsal: [0.3, 0.74, 0.036, 0], anal: [0.54, 0.74, 0.03, 0], pect: [0.25, -0.02, 0.15, 0.35], eye: [0.07, 0.03, 0.023, 0.05],
+        fin: [[0.85, 0.7, 0.1], [0.2, 0.35, 0.45]],
+        role: 5, cruise: 0.5, burst: 1.9, turn: 3.4, sep: 0.15, clear: 0.35, top_: 0.45, shy: 2.1, wander: 0.22, idle: 0.85, coh: 1.05, ali: 0.95, wag: 1.15, scull: 0.25, prey: 1, shapeOf: 7 },
+      { name: 'barred dascyllus', len: [0.08, 0.12], sb: 0.78, top: [0.16, 0.42, 0.65], bot: [0.16, 0.45, 0.7], wid: [0.075, 0.36, 0.6], ped: 0.05,
+        tail: [0.0, 0.27, 0.5], dorsal: [0.22, 0.76, 0.08, 3], anal: [0.5, 0.76, 0.085, 0], pect: [0.28, -0.04, 0.2, 0.75], eye: [0.09, 0.04, 0.025, 0.1],
+        fin: [[0.9, 0.9, 0.88], [0.08, 0.08, 0.08]],
+        role: 1, cruise: 0.14, burst: 0.8, turn: 7.2, sep: 0.06, clear: 0.03, top_: 0.28, shy: 0.85, wander: 0.45, idle: 0.55, coh: 2.1, ali: 0.15, wag: 1.35, scull: 1.45, prey: 1, shapeOf: 1 },
+      { name: 'ember parrotfish', len: [0.28, 0.4], sb: 0.8, top: [0.15, 0.34, 0.55], bot: [0.14, 0.4, 0.6], wid: [0.085, 0.36, 0.55], ped: 0.05,
+        tail: [0.28, 0.3, 0.1], dorsal: [0.24, 0.76, 0.034, 3], anal: [0.54, 0.76, 0.03, 3], pect: [0.26, -0.01, 0.2, 0.6], eye: [0.1, 0.065, 0.02, 0.05],
+        fin: [[0.85, 0.35, 0.12], [0.4, 0.55, 0.2]],
+        role: 2, cruise: 0.3, burst: 1.4, turn: 2.5, sep: 0.48, clear: 0.16, top_: 0.48, shy: 1.8, wander: 0.22, idle: 0.28, coh: 0.85, ali: 0.28, wag: 0.6, scull: 1.7, prey: 0, graze: 0.7, shapeOf: 4 },
+      { name: 'blue angelfish', len: [0.18, 0.24], sb: 0.78, top: [0.26, 0.5, 0.7], bot: [0.26, 0.52, 0.72], wid: [0.06, 0.4, 0.7], ped: 0.055,
+        tail: [0.0, 0.26, 0.45], dorsal: [0.22, 0.78, 0.13, 1], anal: [0.44, 0.78, 0.13, 1], pect: [0.27, -0.05, 0.17, 0.55], eye: [0.085, 0.07, 0.026, 0.05],
+        fin: [[0.1, 0.35, 0.7], [0.85, 0.7, 0.15]],
+        role: 2, cruise: 0.22, burst: 0.95, turn: 3.1, sep: 0.32, clear: 0.16, top_: 0.4, shy: 1.5, wander: 0.24, idle: 0.32, coh: 0.8, ali: 0.22, wag: 0.9, scull: 1.2, prey: 0, graze: 0.4, shapeOf: 3 },
+      { name: 'silver trevally', len: [0.36, 0.52], sb: 0.76, top: [0.165, 0.42, 0.7], bot: [0.14, 0.45, 0.8], wid: [0.06, 0.36, 0.7], ped: 0.017,
+        tail: [0.86, 0.44, 0], dorsal: [0.34, 0.75, 0.11, 2], anal: [0.5, 0.75, 0.09, 2], pect: [0.25, -0.03, 0.27, 0.22], eye: [0.075, 0.05, 0.022, 0.05],
+        fin: [[0.3, 0.34, 0.3], [0.42, 0.4, 0.18]],
+        role: 5, cruise: 0.62, burst: 2.1, turn: 2.2, sep: 0.45, clear: 0.3, top_: 0.5, shy: 2.2, wander: 0.16, idle: 0.7, coh: 0.9, ali: 0.7, wag: 0.85, scull: 0.25, prey: 0, shapeOf: 6 },
+      { name: 'queen angelfish', len: [0.2, 0.28], sb: 0.78, top: [0.26, 0.5, 0.7], bot: [0.26, 0.52, 0.72], wid: [0.06, 0.4, 0.7], ped: 0.055,
+        tail: [0.0, 0.26, 0.45], dorsal: [0.22, 0.78, 0.13, 1], anal: [0.44, 0.78, 0.13, 1], pect: [0.27, -0.05, 0.17, 0.55], eye: [0.085, 0.07, 0.026, 0.05],
+        fin: [[0.05, 0.09, 0.28], [0.25, 0.42, 0.62]],
+        role: 2, cruise: 0.24, burst: 1.0, turn: 2.8, sep: 0.38, clear: 0.18, top_: 0.45, shy: 1.6, wander: 0.2, idle: 0.32, coh: 0.8, ali: 0.22, wag: 0.75, scull: 1.15, prey: 0, graze: 0.35, shapeOf: 3 },
+      { name: 'azure chromis', len: [0.07, 0.1], sb: 0.72, top: [0.15, 0.42, 0.8], bot: [0.15, 0.45, 0.85], wid: [0.06, 0.38, 0.7], ped: 0.036,
+        tail: [0.6, 0.4, 0], dorsal: [0.24, 0.7, 0.085, 3], anal: [0.47, 0.7, 0.075, 0], pect: [0.27, -0.03, 0.17, 0.5], eye: [0.085, 0.035, 0.026, 0.1],
+        fin: [[0.1, 0.4, 0.55], [0.05, 0.2, 0.3]],
+        role: 0, cruise: 0.26, burst: 1.15, turn: 6, sep: 0.075, clear: 0.1, top_: 0.28, shy: 1.25, wander: 0.55, idle: 0.25, coh: 1.35, ali: 0.7, wag: 1.3, scull: 1.05, prey: 1, shapeOf: 0 },
+      { name: 'longnose butterflyfish', len: [0.12, 0.16], sb: 0.8, top: [0.27, 0.52, 1.15], bot: [0.25, 0.55, 1.2], wid: [0.05, 0.4, 0.8], ped: 0.045,
+        tail: [0.05, 0.2, 0.25], dorsal: [0.3, 0.8, 0.07, 3], anal: [0.52, 0.8, 0.075, 3], pect: [0.3, -0.04, 0.16, 0.5], eye: [0.115, 0.04, 0.028, 0.05],
+        fin: [[0.9, 0.75, 0.1], [0.95, 0.8, 0.2]],
+        role: 2, cruise: 0.21, burst: 0.9, turn: 4.1, sep: 0.18, clear: 0.12, top_: 0.33, shy: 1.35, wander: 0.28, idle: 0.3, coh: 1, ali: 0.3, wag: 1, scull: 1, prey: 1, graze: 0.4, shapeOf: 2 }
     ]);
   }
 
@@ -61,20 +102,40 @@
       { id: 'dove', role: 4, n: 8, len: 0.22, reach: 40, cruise: 6, burst: 10, flap: 7, glide: 0.2,
         sep: 1.2, coh: 0.45, ali: 0.25, alt: [3, 14], habitat: 'forest',
         body: [0.55, 0.52, 0.48], belly: [0.78, 0.76, 0.72], tip: [0.35, 0.32, 0.28], beak: [0.35, 0.28, 0.18],
-        span: 0.42, fork: 0.05, neck: 0.06 }
+        span: 0.42, fork: 0.05, neck: 0.06 },
+      { id: 'noddy', role: 0, n: 14, len: 0.4, reach: 180, cruise: 9.5, burst: 14, flap: 4.2, glide: 0.5,
+        sep: 3.2, coh: 0.7, ali: 0.8, alt: [12, 48], habitat: 'sea',
+        body: [0.12, 0.1, 0.09], belly: [0.22, 0.18, 0.14], tip: [0.05, 0.05, 0.05], beak: [0.15, 0.12, 0.1],
+        span: 0.85, fork: 0.2, neck: 0.06 },
+      { id: 'whittern', role: 1, n: 16, len: 0.32, reach: 130, cruise: 11, burst: 17, flap: 8.2, glide: 0.28,
+        sep: 2, coh: 0.95, ali: 1, alt: [5, 26], habitat: 'coast',
+        body: [0.94, 0.95, 0.96], belly: [0.98, 0.98, 0.97], tip: [0.15, 0.15, 0.16], beak: [0.15, 0.15, 0.16],
+        span: 0.78, fork: 0.35, neck: 0.06, cap: 1 },
+      { id: 'lorikeet', role: 4, n: 12, len: 0.24, reach: 42, cruise: 7, burst: 12, flap: 9, glide: 0.1,
+        sep: 1.1, coh: 0.4, ali: 0.25, alt: [4, 16], habitat: 'forest',
+        body: [0.15, 0.55, 0.22], belly: [0.85, 0.25, 0.12], tip: [0.1, 0.25, 0.7], beak: [0.8, 0.25, 0.1],
+        span: 0.48, fork: 0.12, neck: 0.04 },
+      { id: 'plover', role: 2, n: 12, len: 0.22, reach: 50, cruise: 8, burst: 13, flap: 9.5, glide: 0.12,
+        sep: 0.8, coh: 0.65, ali: 0.35, alt: [0.05, 0.25], habitat: 'beach',
+        body: [0.55, 0.42, 0.16], belly: [0.9, 0.86, 0.7], tip: [0.2, 0.16, 0.08], beak: [0.15, 0.12, 0.08],
+        span: 0.58, fork: 0.04, neck: 0.05, legs: 1 }
     ]);
   }
   if (typeof g.__wwBM === 'function') g.__wwBM(function (BUGS) {
-    BUGS[0].n = 12; BUGS[0].tints.push([0.55, 0.55, 0.58], [0.35, 0.08, 0.4]);
-    BUGS[1].n = 9; BUGS[1].tints.push([0.55, 0.08, 0.45]);
-    BUGS[2].n = 14; BUGS[2].tints.push([0.72, 0.08, 0.12, 0], [0.85, 0.55, 0.08, 0]);
-    BUGS[3].n = 16; BUGS[4].n = 7; BUGS[4].tints.push([0.45, 0.28, 0.12, 3]);
-    BUGS[7].n = 10; BUGS[7].tints.push([0.08, 0.22, 0.28]);
+    BUGS[0].n = 14; BUGS[0].tints.push([0.55, 0.55, 0.58], [0.35, 0.08, 0.4], [0.15, 0.45, 0.22]);
+    BUGS[1].n = 11; BUGS[1].tints.push([0.55, 0.08, 0.45], [0.1, 0.55, 0.35]);
+    BUGS[2].n = 18; BUGS[2].tints.push([0.72, 0.08, 0.12, 0], [0.85, 0.55, 0.08, 0], [0.15, 0.35, 0.55, 1], [0.9, 0.75, 0.2, 2]);
+    BUGS[3].n = 20; BUGS[4].n = 8; BUGS[4].tints.push([0.45, 0.28, 0.12, 3], [0.2, 0.22, 0.18, 3]);
+    BUGS[7].n = 12; BUGS[7].tints.push([0.08, 0.22, 0.28], [0.45, 0.12, 0.08]);
   });
   if (typeof g.__wwAB === 'function') {
     g.__wwAB([
-      { id: 'hoverfly', site: 'bloom', n: 10, len: 0.01, reach: 14, tints: [[0.85, 0.75, 0.15], [0.9, 0.55, 0.08]], mesh: 5 },
-      { id: 'ladybug', site: 'bloom', n: 8, len: 0.008, reach: 10, tints: [[0.75, 0.08, 0.05], [0.55, 0.05, 0.04]], mesh: 7 }
+      { id: 'hoverfly', site: 'bloom', n: 12, len: 0.01, reach: 14, tints: [[0.85, 0.75, 0.15], [0.9, 0.55, 0.08]], mesh: 5 },
+      { id: 'ladybug', site: 'bloom', n: 10, len: 0.008, reach: 10, tints: [[0.75, 0.08, 0.05], [0.55, 0.05, 0.04]], mesh: 7 },
+      { id: 'glasswing', site: 'bloom', n: 8, len: 0.038, reach: 32, tints: [[0.75, 0.88, 0.7, 1], [0.65, 0.45, 0.85, 2]], mesh: 2 },
+      { id: 'wasp', site: 'bloom', n: 8, len: 0.016, reach: 18, tints: [[0.12, 0.1, 0.08], [0.55, 0.32, 0.05]], mesh: 3 },
+      { id: 'katydid', site: 'litter', n: 10, len: 0.028, reach: 12, tints: [[0.14, 0.42, 0.1], [0.22, 0.5, 0.12]], mesh: 7 },
+      { id: 'jewel', site: 'shade', n: 8, len: 0.014, reach: 11, tints: [[0.05, 0.38, 0.28], [0.12, 0.18, 0.48], [0.48, 0.12, 0.32]], mesh: 7 }
     ]);
   }
   if (typeof g.BugLife === 'function') {
@@ -94,6 +155,25 @@
         if (a.t < 0 || a.scare) { this.bloom(a, rnd() < 0.7 ? 1.5 : 12); a.st = 0; a.t = 0; }
       }
     };
+    g.BugLife.prototype.glasswing = function (a, dt) {
+      g.BugLife.prototype.butterfly.call(this, a, dt);
+      if (a.st === 0) {
+        a.roll = Math.max(-0.7, Math.min(0.7, a.roll + Math.sin(this.time * 2.4 + a.seed * 8) * 0.18));
+        a.amp = Math.min(1, a.amp + 0.1);
+      }
+    };
+    g.BugLife.prototype.wasp = function (a, dt) {
+      g.BugLife.prototype.bee.call(this, a, dt);
+      a.ph += dt * 55;
+      a.amp = Math.min(1, a.amp + 0.12);
+    };
+    g.BugLife.prototype.katydid = function (a, dt) {
+      g.BugLife.prototype.beetle.call(this, a, dt);
+      if (a.hop == null) a.hop = 0;
+      if (a.st === 0 && a.hop <= 0 && this.rnd() < dt * 0.8) a.hop = 0.18;
+      if (a.hop > 0) { a.y += Math.sin((a.hop / 0.18) * 3.1416) * 0.08; a.hop -= dt * 0.55; }
+    };
+    g.BugLife.prototype.jewel = g.BugLife.prototype.beetle;
     g.BugLife.prototype.ladybug = function (a, dt) {
       const rnd = this.rnd, S = this.sites.bloom, i = a.site;
       a.t -= dt;
@@ -124,6 +204,23 @@
       if (twin % 5 === 1 && rnd() < f) school(12, 1 + ((rnd() * 2) | 0), [h.x, Math.min(h.top + 0.35, -0.55), h.z], 0.65, tour(h, 28, 4, 1.0, 0.35), 8);
       if (twin % 4 === 2 && rnd() < f) school(14, 2, [h.x, Math.min(h.top + 0.28, -0.5), h.z], 0.4, tour(h, 22, 4, 0.9, 0.25), 7);
       if (h.anemone && rnd() < 0.45 * f) school(15, 1 + ((rnd() * 2) | 0), [h.anemone[0], h.anemone[1] + 0.12, h.anemone[2]], 0.55, tour(h, 18, 3, 0.85, 0.2), 5);
+      // More reef fish. Shared meshes; fishSkin maps 21–30 onto painted bodies (sharks 16–20 stay put).
+      if (h.branchy && twin % 3 === 0 && rnd() < 0.62 * f) school(21, (8 + rnd() * 10) * Math.min(f, 1.15), [h.x, Math.min(h.top + 0.32, -0.48), h.z], 0.55, null, 0);
+      if (h.anemone && rnd() < 0.55 * f) school(24, 2 + ((rnd() * 2) | 0), [h.anemone[0], h.anemone[1] + 0.08, h.anemone[2]], 0.28, null, 0);
+      if (twin % 5 === 1 && rnd() < 0.5 * f) school(22, 2, [h.x, Math.min(h.top + 0.22, -0.5), h.z], 0.4, tour(h, 24, 4, 0.9, 0.28), 8);
+      if (twin % 6 === 3 && rnd() < 0.4 * f) school(25, 2, [h.x, Math.min(h.top + 0.2, -0.55), h.z], 0.7, tour(h, 26, 4, 1.0, 0.25), 10);
+      if (twin % 7 === 4 && rnd() < 0.4 * f) school(26, 1 + ((rnd() * 2) | 0), [h.x, Math.min(h.top + 0.26, -0.5), h.z], 0.5, tour(h, 22, 4, 0.9, 0.25), 8);
+      if (twin % 5 === 2 && rnd() < 0.35 * f) school(27, 3 + ((rnd() * 3) | 0), [h.x + 2, Math.min(h.top + 0.15, -0.7), h.z], 1.4, tour(h, 36, 4, 1.2, 0.4), 0);
+      if (twin % 6 === 0 && rnd() < 0.35 * f) school(28, 1 + ((rnd() * 2) | 0), [h.x, Math.min(h.top + 0.24, -0.5), h.z], 0.55, tour(h, 24, 3, 0.9, 0.25), 8);
+      if (h.branchy && twin % 8 === 5 && rnd() < 0.4 * f) school(29, (6 + rnd() * 8) * Math.min(f, 1.1), [h.x + 1.2, Math.min(h.top + 0.4, -0.48), h.z], 0.45, null, 0);
+      if (twin % 4 === 3 && rnd() < 0.3 * f) school(30, 2, [h.x, Math.min(h.top + 0.22, -0.5), h.z], 0.4, tour(h, 22, 3, 0.9, 0.25), 7);
+    }
+    // A couple of fusilier rivers along the outer heads, not one school per head.
+    if (heads.length > 4) {
+      const h = heads[(rnd() * heads.length) | 0];
+      school(23, (24 + rnd() * 28) * Math.min(f, 1.25), [h.x + 8, Math.min(h.top + 0.15, -0.7), h.z], 2.2, tour(h, 42, 5, 1.3, 0.45), 0);
+      const h2 = heads[(rnd() * heads.length) | 0];
+      if (h2 && h2 !== h) school(23, (18 + rnd() * 20) * Math.min(f, 1.2), [h2.x - 6, Math.min(h2.top + 0.2, -0.65), h2.z], 1.8, tour(h2, 36, 4, 1.2, 0.4), 0);
     }
   };
 

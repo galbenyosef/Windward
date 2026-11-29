@@ -224,15 +224,15 @@ function bugBlade(m, o, d, up, len, wid, shape, colAt, sway, fold, bend, rows, c
 // Flower shrub (seed%6).
 function makeFlowerShrub(seed, lod) {
   const rnd = seeded(seed * 7919 + 3), m = new Mesh(), blooms = [];
-  const kind = seed % 6, hues = [[0.5,0.025,0.04],[0.7,0.2,0.32],[0.72,0.5,0.05],[0.74,0.72,0.64],[0.75,0.24,0.04]], hue = hues[seed % hues.length];
+  const kind = seed % 8, hue = [0.48 + (kind % 5) * 0.09, 0.04 + (kind % 4) * 0.16, 0.05 + (kind % 3) * 0.18];
   const norm = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
   const ovate = (t) => Math.pow(Math.sin(Math.PI * Math.pow(t * 0.97 + 0.015, 0.62)), 0.8);
   const petal = (t) => 0.3 + 0.7 * Math.pow(Math.sin(Math.PI * Math.min(1, Math.pow(t, 1.25) * 0.86)), 0.7);
   const flower = (c, f, R, sw) => {
     const side = norm([-f[2], 0, f[0] + 1e-4]), w = [f[1] * side[2] - f[2] * side[1], f[2] * side[0] - f[0] * side[2], f[0] * side[1] - f[1] * side[0]];
     const spin = rnd() * 6.28, open = 0.9 + (kind % 3) * 0.1 + rnd() * 0.2;
-    for (let k = 0; k < 5; k++) {
-      const a = spin + k * 1.2566, ca = Math.cos(a), sa = Math.sin(a), r = [side[0] * ca + w[0] * sa, side[1] * ca + w[1] * sa, side[2] * ca + w[2] * sa];
+    for (let k = 0, n = 4 + kind % 3; k < n; k++) {
+      const a = spin + k * 6.2832 / n, ca = Math.cos(a), sa = Math.sin(a), r = [side[0] * ca + w[0] * sa, side[1] * ca + w[1] * sa, side[2] * ca + w[2] * sa];
       const co = Math.cos(open), so = Math.sin(open), tw = 0.3;
       // Each petal overlaps the next: it is turned a little about its own length.
       const t2 = [-side[0] * sa + w[0] * ca, -side[1] * sa + w[1] * ca, -side[2] * sa + w[2] * ca];

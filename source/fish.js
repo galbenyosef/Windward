@@ -474,7 +474,7 @@ function makeSeagrass(seed, lod) {
       const ww = w * (1 - 0.55 * t * t * t);
       const g = 0.75 + rnd() * 0.3;
       const c = [(0.03 + 0.1 * t) * g, (0.16 + 0.22 * t) * g, (0.05 + 0.05 * t) * g];
-      const sw = t * t * (0.2 + form * 0.03);
+      const sw = t * t * (0.3 + form * 0.05);
       const l = m.v(cx - fz * ww, h * t - 0.02, cz + fx * ww, fx, 0.15, fz, c[0], c[1], c[2], sw, LEAF, -1, t);
       const r = m.v(cx + fz * ww, h * t - 0.02, cz - fx * ww, fx, 0.15, fz, c[0], c[1], c[2], sw, LEAF, 1, t);
       if (prev) { m.tri(prev[0], l, prev[1]); m.tri(prev[1], l, r); }
@@ -501,7 +501,7 @@ function makeFlowingWeed(seed, lod) {
       const ww = w0 * (1 - 0.6 * t);
       const g = 0.65 + rnd() * 0.4;
       const c = [0.03 * g, (0.2 + 0.32 * t) * g, (0.1 + 0.08 * t) * g];
-      const sw = t * t * (0.32 + 0.12 * rnd());
+      const sw = t * t * (0.45 + 0.16 * rnd());
       const fx = Math.cos(a0), fz = Math.sin(a0);
       const l = m.v(cx - fz * ww, h * t - 0.015, cz + fx * ww, fx, 0.25, fz, c[0], c[1], c[2], sw, LEAF, -1, t);
       const r = m.v(cx + fz * ww, h * t - 0.015, cz - fx * ww, fx, 0.25, fz, c[0], c[1], c[2], sw, LEAF, 1, t);
@@ -584,7 +584,7 @@ function makeKelp(seed, lod) {
       const ww = w0 * (1 - 0.55 * t);
       const g = 0.7 + rnd() * 0.35;
       const c = [0.04 * g, (0.22 + 0.3 * t) * g, 0.08 * g];
-      const sw = t * t * 0.38;
+      const sw = t * t * 0.48;
       const fx = Math.cos(a), fz = Math.sin(a);
       const l = m.v(cx - fz * ww, bh * t - 0.02, cz + fx * ww, fx, 0.2, fz, c[0], c[1], c[2], sw, LEAF, -1, t);
       const r = m.v(cx + fz * ww, bh * t - 0.02, cz - fx * ww, fx, 0.2, fz, c[0], c[1], c[2], sw, LEAF, 1, t);
@@ -682,7 +682,7 @@ function plantReef(world, scatter, q) {
   const grass = [1, 2, 3, 4].map((s) => scatter.proto([makeSeagrass(s, 0), makeSeagrass(s, 1)], 0.5, [8]));
   const flow = [1, 2, 3, 5].map((s) => scatter.proto([makeFlowingWeed(s, 0), makeFlowingWeed(s, 1)], 0.7, [12, 28]));
   const seaVine = [2, 6, 9, 14].map((s) => scatter.proto([makeSeaVine(s, 0), makeSeaVine(s, 1)], 0.95, [14, 32]));
-  const kelpN = Math.max(8, Math.round((q.reef || 40) * 0.85));
+  const kelpN = Math.max(8, Math.round((q.reef || 40) * 1.15));
   const kelp = [1, 2, 3, 4, 5].map((s) => scatter.proto([makeKelp(s, 0), makeKelp(s, 1)], 1.25, [18, 40]));
   const wreckA = scatter.proto([makeWreck(1, 0), makeWreck(1, 1)], 3.2, [40, 90]);
   const wreckB = scatter.proto([makeWreck(7, 0), makeWreck(7, 1)], 3.4, [42, 95]);
@@ -795,7 +795,7 @@ function plantReef(world, scatter, q) {
   }
   // Sea vines climb submerged rock / reef feet — upward growth stays underwater, off dry sand.
   let vinesUw = 0;
-  const vineBudget = Math.max(10, Math.round((q.reef || 40) * 1.1));
+  const vineBudget = Math.max(10, Math.round((q.reef || 40) * 1.4));
   for (let i = 0; i < vineBudget * 28 && vinesUw < vineBudget; i++) {
     const nearReef = rnd() < 0.62;
     const x = nearReef ? 40 + rnd() * 220 : -160 + rnd() * 200;
@@ -818,7 +818,7 @@ function plantReef(world, scatter, q) {
   }
   // Flowing seaweed ribbons in lagoon / reef shallows (current sway).
   let flows = 0;
-  const flowBudget = Math.max(24, Math.round((q.seagrass || 1000) * 0.22));
+  const flowBudget = Math.max(28, Math.round((q.seagrass || 1000) * 0.34));
   for (let i = 0; i < flowBudget * 16 && flows < flowBudget; i++) {
     const x = 25 + rnd() * 200, z = (rnd() - 0.5) * 210;
     const bed = fieldSample(world, x, z), sl = fieldSlope(world, x, z);
@@ -1527,7 +1527,7 @@ fn fishPlace(in: MeshIn) -> FishAt {
 // Colour of the flank at u along the body (0 snout, 1 tail stalk) and v up it (-1 belly, 1 back).
 // rgb, and in a how much of a mirror the scales are.
 fn fishSkin(sp0: i32, u: f32, v: f32, seed: f32) -> vec4<f32> {
-  let sp = select(sp0, array<i32, 4>(3, 0, 2, 7)[min(sp0 - 12, 3)], sp0 >= 12 && sp0 <= 15);
+  let sp = select(sp0, array<i32, 8>(3, 0, 2, 7, 1, 4, 3, 6)[(sp0 + 4) % 8], sp0 >= 12 && (sp0 < 16 || sp0 > 20));
   let back = smoothstep(0.1, 0.95, v);
   let belly = smoothstep(-0.1, -0.9, v);
   var c = vec3<f32>(0.5);
