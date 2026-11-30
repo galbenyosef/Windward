@@ -74,7 +74,7 @@ fn evolve(@builtin(global_invocation_id) id: vec3<u32>) {
   let len = length(k);
   // web-ocean: deep-water + capillary; shore SWE still owns nearshore free surface.
   let w = select(0.0, omegaOf(len), len > 1e-5);
-  let ph = w * U.time;
+  let ph = -w * U.time;
   let e = vec2<f32>(cos(ph), sin(ph));
   let en = vec2<f32>(e.x, -e.y);
   let a = cmul(h0, e);

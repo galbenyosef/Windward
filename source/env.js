@@ -13,14 +13,14 @@ const WEATHER = {
   // Cumulus, deck, instability and cirrus are the coverage. Storm and shower stay dark
   // and dense for the thundercloud march; this row does not brighten them.
   clear: ['Clear', 0.08, 0, 0, 0.25, 4.5, 0.35, 0.24, 0, 0.3, 0.52],
-  clouds: ['Passing clouds', 0.38, 0, 0, 0.35, 6, 0.5, 0.48, 0.26, 0.55, 0.46],
-  gusts: ['Wind gusts', 0.34, 0, 0, 0.3, 11, 1, 0.4, 0.12, 0.42, 0.55],
+  clouds: ['Clouds', 0.38, 0, 0, 0.35, 6, 0.5, 0.48, 0.26, 0.55, 0.46],
+  gusts: ['Gusts', 0.34, 0, 0, 0.3, 11, 1, 0.4, 0.12, 0.42, 0.55],
   overcast: ['Overcast', 0.8, 0, 0, 0.55, 5, 0.4, 0.35, 0.92, 0.3, 0.1],
   drizzle: ['Light rain', 0.86, 0.3, 0.06, 0.8, 4, 0.35, 0.3, 1, 0.35, 0],
-  shower: ['Tropical shower', 0.95, 1, 0.05, 1, 9, 0.9, 0.55, 0.85, 1, 0.2],
+  shower: ['Shower', 0.95, 1, 0.05, 1, 9, 0.9, 0.55, 0.85, 1, 0.2],
   // Thunderstorm: full deck, heavy rain, strong trades — sea amp boosts from speed + stormK.
   storm: ['Thunderstorm', 1, 1, 0.04, 1, 15.5, 1, 0.7, 1, 1.15, 0],
-  after: ['After the rain', 0.3, 0, 0.12, 0.8, 2.5, 0.25, 0.28, 0.1, 0.85, 0.45],
+  after: ['After rain', 0.3, 0, 0.12, 0.8, 2.5, 0.25, 0.28, 0.1, 0.85, 0.45],
   mist: ['Mist', 0.08, 0, 1, 0.85, 1.2, 0.1, 0.1, 0.1, 0.1, 0.2]
 };
 // What tends to follow what. A shower builds, falls and clears; it does not switch on.

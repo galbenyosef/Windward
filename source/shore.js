@@ -366,7 +366,7 @@ fn shoreStep(@builtin(global_invocation_id) id: vec3<u32>) {
     }
   }
   let off = f32(z) / max(U.nz - 1.0, 1.0);
-  let inlandK = smoothstep(0.22, 0.04, off) * smoothstep(-0.02, 0.28, b);
+  let inlandK = smoothstep(0.07, 0.02, off) * smoothstep(-0.02, 0.28, b);
   if (inlandK > 0.01) {
     hN *= 1.0 - 0.22 * inlandK;
     vel *= 1.0 - 0.16 * inlandK;
@@ -476,7 +476,7 @@ async function createShore(device, world, anchor, shapeView, rocks) {
   const nx = SHORE_NX, nz = SHORE_NZ, dx = SHORE_DX;
   const seaX = anchor.fx, seaZ = anchor.fz;
   const alongX = -seaZ, alongZ = seaX;
-  const inland = 13;
+  const inland = 3;
   const originX = anchor.x - alongX * nx * dx * 0.5 - seaX * inland;
   const originZ = anchor.z - alongZ * nx * dx * 0.5 - seaZ * inland;
   const bedData = new Float32Array(nx * nz * 2);

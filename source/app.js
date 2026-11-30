@@ -2548,7 +2548,7 @@ function setSfx(on) {
 function paintSfx() {
   const b = $('sfxbtn');
   if (!b) return;
-  b.textContent = sfxOn ? 'SFX On' : 'SFX Off';
+  b.textContent = sfxOn ? 'Sound' : 'Muted';
   b.setAttribute('aria-pressed', sfxOn ? 'true' : 'false');
 }
 function paintMusic() {
@@ -2657,7 +2657,7 @@ function bindPickMenus() {
     const auto = document.createElement('button');
     auto.type = 'button';
     auto.dataset.wx = 'auto';
-    auto.textContent = 'Auto weather';
+    auto.textContent = 'Auto';
     auto.addEventListener('click', () => pickWeather('auto'));
     wxMenu.append(auto);
     Object.keys(WEATHER).forEach((id) => {
@@ -2701,8 +2701,8 @@ function setFlyMode(on) {
 }
 function showModeHint(flying) {
   hintEl.textContent = flying
-    ? 'Mouse look · W flies where you look · Space up · Q down · Shift fast · F walk'
-    : 'Mouse look · WASD or arrows move · Shift run · Space jump · Q dive · F fly';
+    ? 'Mouse looks. W flies. Space up, Q down. F walks.'
+    : 'Mouse looks. WASD moves. Shift runs. F flies.';
   showHint = 6;
   hintEl.classList.add('show');
 }
@@ -2710,7 +2710,7 @@ function tryLockPointer() {
   const canvas = $('c');
   if (!canvas || document.pointerLockElement === canvas || qstr.has('shot')) return;
   const fail = () => {
-    hintEl.textContent = 'Click the view to look around';
+    hintEl.textContent = 'Click the picture to look';
     showHint = 4;
     hintEl.classList.add('show');
   };
@@ -2896,6 +2896,13 @@ function bootKeys() {
       musicVol = Math.min(1, Math.max(0.15, musicVol + (e.code === 'BracketRight' ? 0.08 : -0.08)));
     }
     if (e.repeat) return;
+    if (e.code === 'Enter' && mode === 0 && goEl && !goEl.hidden) {
+      const t = e.target;
+      if (t && t.closest && t.closest('button, summary, a, input')) return;
+      e.preventDefault();
+      goEl.click();
+      return;
+    }
     if (e.code === 'KeyM') { muted = !muted; if (audio) audio.master.gain.value = muted ? 0 : 0.9; }
     if (e.code === 'KeyN') {
       musicOn = !musicOn;
@@ -3027,13 +3034,13 @@ function bootKeys() {
     const locked = document.pointerLockElement === $('c');
     document.body.classList.toggle('locked', locked);
     if (!locked && mode === 2 && !orbit && !qstr.has('shot')) {
-      hintEl.textContent = 'Click to look · Esc menu';
+      hintEl.textContent = 'Click to look. Esc opens the menu.';
       showHint = 4;
       hintEl.classList.add('show');
     }
   });
   document.addEventListener('pointerlockerror', () => {
-    hintEl.textContent = 'Click the view to look around';
+    hintEl.textContent = 'Click the picture to look';
     showHint = 4;
     hintEl.classList.add('show');
   });
@@ -3114,10 +3121,10 @@ async function main() {
         const u = new URL(location.href); u.searchParams.set('q', b.dataset.q); location.href = u.pathname + '?' + u.searchParams.toString();
       });
     });
-    if (!navigator.gpu) { fail('This browser has no WebGPU. Chrome or Edge on a current machine will open it.'); return; }
-    setStatus('Asking the graphics driver', 0.06);
+    if (!navigator.gpu) { fail('No WebGPU in this browser. Chrome or Edge will open it.'); return; }
+    setStatus('Opening WebGPU', 0.06);
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-    if (!adapter) { fail('WebGPU is switched off in this browser. In Chrome, it is on by default.'); return; }
+    if (!adapter) { fail('WebGPU is off in this browser. Chrome leaves it on.'); return; }
     // Timestamp queries when the adapter offers them (Abyssal Garden GPU timing path).
     const hasTS = adapter.features.has('timestamp-query');
     const device = await adapter.requestDevice(hasTS ? { requiredFeatures: ['timestamp-query'] } : undefined);
@@ -3307,11 +3314,11 @@ async function main() {
     Promise.all(lateJobs).catch((err) => console.error(err));
     mark('kick');
 
-    setStatus('Sculpting the coast', 0.1);
-    world = await buildWorldAsync(q.hres, q.span, (t) => setStatus('Sculpting the coast', 0.1 + t * 0.45));
+    setStatus('Shaping the coast', 0.1);
+    world = await buildWorldAsync(q.hres, q.span, (t) => setStatus('Shaping the coast', 0.1 + t * 0.45));
 
     mark('heights');
-    setStatus('Planting the ridge', 0.58);
+    setStatus('Planting', 0.58);
     await new Promise((r) => setTimeout(r, 0));
     const rnd = mulberry32(0x51A7C0DE);
     const sunYaw = Math.atan2(SUN[0], -SUN[2]);
@@ -3949,7 +3956,7 @@ async function main() {
     let grassCount = grassInst.length / 4;
 
     mark('planting');
-    setStatus('Tuning the swell', 0.78);
+    setStatus('Setting the water', 0.78);
     await new Promise((r) => setTimeout(r, 0));
 
     const infos = await Promise.all([mod, simMod, oceanMod].map((m) => m.getCompilationInfo()));
@@ -4150,7 +4157,7 @@ async function main() {
     let fishDraws = [];
 
     mark('buffers');
-    setStatus('Warming the light', 0.9);
+    setStatus('Setting the light', 0.9);
     const samp = device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
     const shadowSamp = device.createSampler({ compare: 'less-equal', magFilter: 'linear', minFilter: 'linear' });
     const shadowView = targetOf(device, 2048, 2048, shadowFmt).createView();
@@ -4379,16 +4386,17 @@ async function main() {
     const ft = new Float32Array(40);
     let ftI = 0, ftN = 0, frames = 0, ready = false;
     let showHint = 0;
-    // 0 draws every pass. 1 skips clouds on odd frames, 2 the mirror as well, 3 the air march.
-    let costPace = DYN ? 1 : 0;
+    // 0 draws every pass. Above that, each shed pass keeps its own frames so they are not
+    // stacked into one stall: clouds on even frames, the mirror on odd, the air march on even.
+    let costPace = DYN ? 1 : 0, paceFloor = 0, undoPace = -1;
     function passLive(kind) {
       if (paceFresh > 0 || frames < 2 || READ || qstr.has('shot')) return true;
       if (typeof WW_BENCH !== 'undefined' && WW_BENCH.active()) return true;
       if (bolt.now > 0.004 && (kind === 'cloud' || kind === 'air')) return true;
-      if ((frames & 1) === 0) return true;
-      if (kind === 'cloud') return costPace < 1;
-      if (kind === 'refl') return costPace < 2;
-      if (kind === 'air') return costPace < 3;
+      if (costPace <= 0) return true;
+      if (kind === 'cloud') return (frames & 1) === 0;
+      if (kind === 'refl') return costPace < 2 || (frames & 1) === 1;
+      if (kind === 'air') return costPace < 3 || (frames & 1) === 0;
       return true;
     }
     let shoreWarm = 200;
@@ -4551,10 +4559,11 @@ async function main() {
       window.__gpuLost = { reason, message, at: Date.now(), recover: reason !== 'destroyed' };
       window.__gpuerr = 'lost ' + message;
       console.error('LOST', reason, message);
-      if (reason === 'destroyed' || lossHandled) return;
-      lossHandled = true;
+      // A dead device cannot take another submit. Stop either way; only an unexpected loss reloads.
       frameStop = true;
       if (rafId) cancelAnimationFrame(rafId);
+      if (reason === 'destroyed' || lossHandled) return;
+      lossHandled = true;
       let n = 1;
       try {
         n = (parseInt(sessionStorage.getItem('wwgln') || '0', 10) || 0) + 1;
@@ -4670,8 +4679,14 @@ async function main() {
           // Shed one whole-frame pass while under 30, and give it back once the picture is ahead.
           // A second that changes pass pace does not also change pixels, so the two are not stacked blind.
           let changedPace = false;
-          if (fps < 28 && costPace < 3) { costPace++; changedPace = true; }
-          else if (fps > 40 && costPace > 0) { costPace--; changedPace = true; }
+          if (fps > 55) paceFloor = 0;
+          if (undoPace >= 0) {
+            // The pass that was just put back dropped the second under 32. Leave it off.
+            if (fps < 32) { costPace = undoPace; paceFloor = costPace; }
+            undoPace = -1;
+            changedPace = true;
+          } else if (fps < 28 && costPace < 3) { costPace++; changedPace = true; }
+          else if (fps > 46 && costPace > paceFloor) { undoPace = costPace; costPace--; changedPace = true; }
           if (changedPace) { dynPrev = 0; dynGood = 0; }
           else if (dynPrev && fps < dynPrev * 1.04 && fps >= 30) {
             // Already at the target, and fewer pixels bought nothing. Put them back.
@@ -5103,8 +5118,9 @@ async function main() {
         cp.end();
       }
       // The surf starts from still water and is run forward over the first frames,
-      // so the first picture does not wait for it.
-      for (let k = 0; k < 11 && shoreWarm > 0; k++, shoreWarm--) {
+      // so the first picture does not wait for it. A handful of steps, not a dozen submits,
+      // or that catch-up is a stall on the opening frames.
+      for (let k = 0; k < 4 && shoreWarm > 0; k++, shoreWarm--) {
         const e = device.createCommandEncoder();
         shoreSim.encode(e, time - shoreWarm * 0.04, 0.04);
         device.queue.submit([e.finish()]);
@@ -5153,7 +5169,16 @@ async function main() {
       }
       // Leaflet shadows, every frame while the eye is near the ground so the blades can sway.
       // Above that the island map is enough. Only tufts inside the box are drawn into it.
-      if (frames < 3 || camY - fieldSample(world, camX, camZ) < 36) {
+      // While passes are already taking turns, this 2048 map takes the odd frames — the ones
+      // the clouds sit out — unless the eye or the light has moved.
+      let nearOn = frames < 3 || camY - fieldSample(world, camX, camZ) < 36;
+      if (nearOn && costPace > 0 && frames >= 3 && nearShadowKey && (frames & 1) === 0) {
+        const nsk0 = nearShadowKey;
+        const eyeMove = Math.hypot(camX - nsk0[0], camY - nsk0[1], camZ - nsk0[2]);
+        const sunDot = uf[52] * nsk0[3] + uf[53] * nsk0[4] + uf[54] * nsk0[5];
+        if (eyeMove <= 0.45 && sunDot >= 0.9999 && nearShadowUnder === under) nearOn = false;
+      }
+      if (nearOn) {
         packNearGrass();
         const nsk = nearShadowKey || (nearShadowKey = [0, 0, 0, 0, 0, 0]);
         nsk[0] = camX; nsk[1] = camY; nsk[2] = camZ;
@@ -5481,7 +5506,7 @@ async function main() {
           showCaption(spPhone);
         }
         showHint = 7;
-        $('hint').textContent = 'Drag to look round · Places to travel · Walk to go on foot';
+        $('hint').textContent = 'Drag to look. Places moves you. Walk sets you down.';
       } else {
         putPlace(WATER);
         const sp = env.spacePick >= 0 ? SPACES[env.spacePick] : null;

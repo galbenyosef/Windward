@@ -1,14 +1,16 @@
 # Windward
 
-A tropical island you can walk, swim, and fly — drawn in the browser with WebGPU as a single HTML file. Coast, ocean, reef, plants, weather, wildlife, and sound are generated when the page opens. No image, model, or audio assets.
+A tropical island in the browser, drawn with WebGPU.
 
-In the same spirit as [Abyssal Garden](https://github.com/Noniv/abyssal-garden): one self-contained page, no engine, everything procedural. Shared techniques — water fog, caustics, plant sway, surface refraction, procedural ambience — are adapted here for a tropical island above and below the waterline.
+Walk the beach, swim, or fly. Coast, weather, plants, and sound are generated when the page opens. One HTML file: no images, models, or audio files.
+
+In the same spirit as [Abyssal Garden](https://github.com/Noniv/abyssal-garden): one self-contained page, no engine, everything procedural.
 
 **[Try it in your browser](https://jordanz00.github.io/Windward/)** · Best in Chrome. Also runs in Edge, and on a phone at Low detail. Free, MIT license.
 
 Studio operating documents: [OPERATIONS/](OPERATIONS/).
 
-![Palm Beach at golden hour — ocean and late sun](media/golden-hour.jpg)
+![Lagoon shallows under passing clouds](media/lagoon.jpg)
 
 ## Try it
 
@@ -18,30 +20,28 @@ Open the [live page](https://jordanz00.github.io/Windward/), or clone the repo a
 python3 -m http.server 4177
 ```
 
-Wait for the coast to finish generating, then press **Enter**. First person on the beach: mouse looks, `W` `A` `S` `D` or arrows move. Click the view if look is not locked. **Places** (`1`–`7`) snaps to seven different framings of the island, without changing weather, clouds, or hour. `Shift`+`1`–`6` still jumps to the six geographic spots. **Fly** (`F`) leaves the ground. **Watch** (`C`) hides the UI and letterboxes the frame.
+Wait until **Enter** appears, then press Enter or click it. You start on the beach. The mouse looks; `W` `A` `S` `D` or arrows move. Click the picture if look is not locked. **Places** (`1`–`7`) changes the view and leaves the weather and the hour alone. `Shift`+`1`–`6` goes to six places on the island. **Fly** (`F`) leaves the ground. **Watch** (`C`) hides the controls.
 
 | | |
 |---|---|
-| Look | Mouse (click the view if needed). Esc releases |
-| Move | `W` `A` `S` `D` or arrows · Shift run / boost |
-| Jump | Space (on dry ground) |
-| Ripple | Click the water (or tap on a phone) |
-| Travel | Places · `1`–`7` seven framings (weather/clouds/hour unchanged) · Shift+`1`–`6` geographic spots |
-| Fly | `F` · `W` follows look · Space up · `Q` down |
-| Dive / rise | `Q` dive · Space rise while swimming |
-| Watch | `C` hides the UI and letterboxes · Esc restores |
-| Time of day | Hour menu or `T` snaps instantly to a stop (Shift reverses); no full-day chase |
-| Weather | Weather, or `R` (Shift reverses) |
-| Mute / audio | `M` mute · `N` music · `X` effects · `[` `]` music level |
+| Look | Mouse. Click the picture if it is not looking. Esc releases |
+| Move | `W` `A` `S` `D` or arrows. Shift runs. Space jumps |
+| Water | Step in to swim. `Q` dives, Space rises. Click or tap the water |
+| Places | `1`–`7` change the view. Weather and the hour stay. Shift+`1`–`6` are six places |
+| Fly | `F`. `W` follows your look. Space up, `Q` down |
+| Watch | `C` hides the controls. Esc brings them back |
+| Hour | Hour menu, or `T`. Shift+`T` steps back |
+| Weather | Weather menu, or `R`. Shift+`R` steps back |
+| Sound | `N` music · `X` effects · `M` mute · `[` `]` music level |
 | Frame time | `H` — FPS, CPU/GPU ms when available |
-| Benchmark | `B` timed fly-through · `G` same path · `?bench=1` after Enter |
-| Menu | `Esc` |
+| Bench | `B` times a fly-through. `G` flies the same path |
+| Menu | Esc releases the mouse, then opens the card |
 
-On a phone, drag to look; tap water to ripple. **Walk** puts you on foot; **Menu** brings the card back.
+On a phone, drag to look and tap the water. **Walk** puts you on foot. **Menu** brings the card back.
 
 Low, Medium, and High are the same island with less or more detail. The choice is remembered; a failed load steps down one level.
 
-Step into the water to swim; hold `Q` to dive. `Shift+6` puts you beside a coral head. `1`–`7` change the light in place. `F` frees the camera from the ground.
+Step into the water to swim; hold `Q` to dive. `Shift+6` stands you by a coral head. `F` leaves the ground.
 
 | | |
 |---|---|
@@ -51,9 +51,9 @@ Step into the water to swim; hold `Q` to dive. `Shift+6` puts you beside a coral
 
 Real frames from the running app — UI hidden, no AI art.
 
-### Current tip (`426f8bf` · shoreline #72)
+### Current tip (`426f8bf` · [#72](https://cursor.com/codebase/jordan-zabady/windward-8148/pull/72))
 
-Cinematic viewpoints from the GTA VI shoreline tip, labeled with build version. SwiftShader GPU `__png` readbacks (not a discrete-GPU photoreal claim).
+Viewpoints from this build, labeled with the version. SwiftShader GPU `__png` readbacks, not a discrete-GPU review.
 
 ![Cinematic viewpoints build 426f8bf](media/readme-showcase/cinematic-views.jpg)
 
@@ -75,42 +75,24 @@ Side-by-side with early visitor stills from `media/before/`.
 
 ![Nine places and skies](media/nine-views.jpg)
 
-| Volumetric clouds | Through the cloud deck |
-|---|---|
-| ![Cumulus over the shore](media/clouds.jpg) | ![Looking up into the volume](media/clouds-deck.jpg) |
-
-| Shore curl | Underwater flora |
-|---|---|
-| ![Breaking lip and wash on the beach](media/shore-curl.jpg) | ![Kelp, seagrass, and reef life](media/flora.jpg) |
-
-| Night sky | Storm deck |
-|---|---|
-| ![Moonlit island under real stars](media/night-sky.jpg) | ![Rain over the lagoon](media/clouds-storm.jpg) |
-
-| Thunderstorm | Sunset | Cliff overlook |
+| Thunderstorm | Night | Sunset |
 |---|---|---|
-| ![Beach thunderstorm](media/storm.jpg) | ![Offshore at sunset](media/sunset.jpg) | ![Cliff overlook under clouds](media/cliff.jpg) |
+| ![Beach thunderstorm](media/storm.jpg) | ![Moonlit lagoon](media/night.jpg) | ![Offshore at sunset](media/sunset.jpg) |
 
-| Breaking shore | Photoreal beach | Forest light |
-|---|---|---|
-| ![Crest pitch and whitewater](media/breaking-wave.jpg) | ![Golden-hour shore](media/photoreal-beach.jpg) | ![Shafts under the canopy](media/forest.jpg) |
-
-| Deep ocean | Sixgill wreck | Basin patrol |
-|---|---|---|
-| ![Abyssal basin](media/deep-ocean.jpg) | ![Sixgill under the wreck](media/shark-wreck.jpg) | ![Sixgill on basin patrol](media/shark-basin.jpg) |
+| Cliff overlook | Forest light |
+|---|---|
+| ![Cliff overlook under clouds](media/cliff.jpg) | ![Shafts under the canopy](media/forest.jpg) |
 
 Individual views also live in `media/views/`. Build-labeled tip stills are under `media/readme-showcase/` (`capture-meta.json`). Early visitor stills remain in `media/before/` for comparison.
 
 ## What is in the page
 
-- **Island.** Fixed-seed coast with beach, cliffs, bay, and reef. Instanced palms, forest trees, grass, shrubs, and rocks; wind moves foliage. Contact shadows so trunks, grass, and flowers shade sand and water.
-- **Ocean.** Spectral swell and chop, nearshore run-up and foam, crest pitch into a breaking lip and wash on the shore, depth-based colour, reflections, and clickable ripples. Underwater: reef, seagrass, kelp and soft flora, schools of fish, caustics, and Beer's-law fog into a living deep ocean.
-- **Deep sea and sharks.** Deferred deep cast — bluntnose sixgill (signature SE-basin patrol + rare wreck emerge), bigeye sixgill, Greenland, cookiecutter, Portuguese dogfish — with lanternfish and reef wildlife above. Capture helpers: `?shark=basin` / `?shark=wreck`.
-- **Sky and weather.** Day cycle from dawn through night; weather from clear to thunderstorm. Fly climbs through real cloud density — cumulus, a broken higher band, cirrus near 12 km — with grey cores, silver rim, cloud shadows, and shafts. Night uses a real astronomical sky (Hipparcos stars, analytic Milky Way, Meeus moon) from a Saint Lucia observer.
-- **Cinematic Spaces (`1`–`7`).** Golden Paradise, Tropical Morning, Blue Paradise, Cloud Kingdom, Sunset Dream, Tropical Storm, Moonlit Island — light eases over a few seconds and the camera flies to each look's view. Space 7 holds tonight's real moon. Places (`Shift`+`1`–`6`) still jump to fixed spots.
-- **Life and sound.** Insects near flowers and canopy; birds; reef and deep wildlife; surf, wind, and weather ambience. An original score (*Beneath the Blue*) toggles with `N`. Everything is synthesised in the Web Audio API — no recordings.
+- **Island.** Fixed-seed coast with beach, cliffs, bay, and reef. Instanced palms, forest trees, grass, shrubs, and rocks; wind moves foliage.
+- **Ocean.** Spectral swell and chop, nearshore run-up and foam, depth-based colour, reflections, and clickable ripples. Underwater: reef, seagrass, schools of fish, deep-sea sharks (signature sixgill + rare wreck emerge), caustics, and Beer's-law fog.
+- **Sky and weather.** Hour picks snap instantly to dawn through night (no animated full-day chase). Each weather choice snaps matching volumetric cloud types — cumulus, stratocumulus deck, convective towers, cirrus — plus lighting. **Places** (`1`–`7` or the Places strip) moves the camera. Weather, clouds, and the hour stay put. Shift+`1`–`6` goes to six places on the island. Hour and Weather still set the light. Fly climbs through a real cloud density, including the sea: fair weather carries more cumulus, a broken higher band, and cirrus near 12 km, with grey cores and a silver rim. Storm decks stay dark. Clouds cast shadows and shafts; rain, mist, and wind drive plants, sea, and sound.
+- **Life and sound.** Insects near flowers and canopy; birds, surf, wind, and weather ambience. An original score (*Beneath the Blue*) can be toggled with `N`. Everything is synthesised in the Web Audio API — no recordings.
 
-Capture helpers (`?tod=`, `?wx=`, `?shot=`, `?space=`, `?shark=`, and related flags) are documented in [WINDWARD_NOTES.md](WINDWARD_NOTES.md).
+Capture helpers (`?tod=`, `?wx=`, `?shot=`, `?space=`, and related flags) are documented in [WINDWARD_NOTES.md](WINDWARD_NOTES.md).
 
 ## How it is built
 
@@ -120,24 +102,20 @@ Capture helpers (`?tod=`, `?wx=`, `?shot=`, `?space=`, `?shark=`, and related fl
 |---|---|
 | `source/gpu.js` | Bind-group, layout, and pass helpers |
 | `source/island.js` | Fixed-seed coast and bathymetry |
-| `source/sky.js` | Atmosphere, weather map, volumetric clouds, panorama bake |
+| `source/sky.js` | Atmosphere, weather map, clouds, panorama bake |
 | `source/shaders.js` | Terrain, plants, air, and water WGSL |
 | `source/ocean.js` | Spectral sea (FFT tiles) and shared wave lookup |
-| `source/shore.js` | Nearshore run-up, foam, wet sand, shore break |
-| `source/fish.js` | Reef, coral, seagrass, kelp/flora, fish |
-| `source/deep-sea.js` | Deferred deep sharks / mesopelagic cast |
-| `source/astro.js` / `astro-data.js` | Night sky, moon, star map |
-| `source/birds.js` | Bird life |
-| `source/stream.js` | World streaming / LOD helpers |
+| `source/shore.js` | Nearshore run-up, foam, wet sand |
+| `source/fish.js` | Reef, coral, seagrass, fish |
 | `source/env.js` | Shared hour, sun/moon, weather, wind |
 | `source/insects.js` | Insects and flowering shrubs |
-| `source/score.js` | Deferred original score (*Beneath the Blue*) |
 | `source/app.js` | WebGPU app, camera, vegetation, audio |
 | `source/bench.js` | Repeatable fly-through benchmark |
 | `source/ui.css` | Overlay UI |
 | `source/build.mjs` | Packs the files above into `index.html` |
 
-Nothing is allocated per frame on purpose: uniforms, instance lists, and scratch matrices are reused. Plants and rocks are prototype meshes drawn as instances. Sunlight uses depth maps so trunks, grass, and flowers shade sand and water.
+Nothing is allocated per frame on purpose: uniforms, instance lists, and scratch matrices are reused. Plants and rocks are prototype meshes drawn as instances. Sunlight uses depth maps so trunks shade sand and water.
+
 
 ## Size
 
@@ -145,14 +123,14 @@ Kilobytes are 1024 bytes. `node source/build.mjs` prints current figures; roughl
 
 | | |
 |---|---|
-| Source (with comments) | ~821 KB |
-| of which shaders (WGSL) | ~257 KB |
-| `index.html` | ~547 KB |
-| gzipped | ~202 KB (cap 400) |
-| brotli | ~173 KB (cap 350) |
-| critical gzip (css+js) | ~194 KB (cap 200) |
+| Source (with comments) | ~794 KB |
+| of which shaders (WGSL) | ~232 KB |
+| `index.html` | ~595 KB |
+| gzipped | ~218 KB (cap 400) |
+| brotli | ~185 KB (cap 350) |
+| critical gzip (css+js) | ~199 KB (cap 200) |
 
-Hard size ceilings are enforced by `node source/budget-gate.mjs`. Score and deep-sea/sharks load deferred inside the same HTML file. The page fetches nothing after load: no images, models, audio, fonts, or external scripts. README images under `media/` are for GitHub only.
+Hard size ceilings are enforced by `node source/budget-gate.mjs`. Deep-sea/sharks load deferred inside the same HTML file. The page fetches nothing after load: no images, models, audio, fonts, or external scripts. README images under `media/` are for GitHub only.
 
 ## Performance
 

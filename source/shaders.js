@@ -893,7 +893,12 @@ struct GeoV {
   }
   let rainWet = F.wx.y * step(0.0, in.world.y) * (0.75 + 0.25 * n2(in.world.xz * 0.6));
   washWet = max(washWet, rainWet * 0.8 * smoothstep(0.2, 0.7, rainWet));
-  let gloss = max(smoothstep(0.26, 0.02, in.world.y) * smoothstep(-0.9, -0.35, in.world.y), washWet * sandy) * (1.0 - slope * 3.0);
+  // The shoreline is the bed crossing sea level. No wash on the inland side.
+  if (fld0.x > 0.0) {
+    washFoam = 0.0;
+    washWet = 0.0;
+  }
+  let gloss = max(smoothstep(0.26, 0.02, in.world.y) * smoothstep(-0.9, -0.35, in.world.y), washWet * sandy) * (1.0 - slope * 3.0) * step(fld0.x, 0.0);
   let matGloss = max(gloss, smoothstep(0.55, 0.88, slope) * 0.12 * (1.0 - sandy));
   var col = shade(in.world, n, alb, 0.0, matGloss);
   let Vt = normalize(F.camPos - in.world);
@@ -1655,10 +1660,6 @@ fn shoreK(k: f32, depth: f32, band: f32) -> vec2<f32> {
   return vec2<f32>(kUse, max(th, 0.045));
 }
 
-fn crestPack(across: f32, band: f32) -> f32 {
-  return n2(vec2<f32>(across * 0.017 + band * 5.1, F.time * 0.031));
-}
-
 fn shoalAmp(kUse: f32, th: f32, depth: f32) -> f32 {
   let kh = min(kUse * depth, 6.0);
   let kh2 = min(kh * 2.0, 10.0);
@@ -1722,101 +1723,43 @@ fn seaAt(xz: vec2<f32>, scale: f32, depth: f32) -> Sea {
     var omega = sqrt(G * kUse) * spdK * slow;
     if (i == 1) { omega = wP * (kUse / max(kP, 1e-3)) * spdK * slow; }
     var dirN = dir;
-    if (i < 3 && k * D < 2.15) {
+    // Bed rises inland. Flip an offshore heading so the crest runs up the
+    // beach on every shore. Open water keeps the swell.
+    if (i < 3 && D < 30.0) {
       let gx = sampleField(xz + vec2<f32>(1.6, 0.0)).x - sampleField(xz - vec2<f32>(1.6, 0.0)).x;
       let gz = sampleField(xz + vec2<f32>(0.0, 1.6)).x - sampleField(xz - vec2<f32>(0.0, 1.6)).x;
       let gLen = length(vec2<f32>(gx, gz));
       if (gLen > 0.03) {
         let gN = vec2<f32>(gx, gz) / gLen;
-        let turn = sat((1.0 - slow) * 1.25);
         let coast = dot(dir, gN);
-        let tang = dir - gN * coast;
-        let into = mix(coast, max(coast, 0.04), turn);
-        dirN = normalize(gN * into + tang * mix(1.0, 0.62, turn));
+        let head = dir - gN * min(coast, 0.0) * 2.0;
+        let turn = 1.0 - smoothstep(2.5, 26.0, D);
+        dirN = normalize(mix(head, gN, turn));
       }
     }
     let drift = (n2(xz * 0.0041 + vec2<f32>(f32(i) * 7.3, 2.0)) + 0.5 * n2(xz * 0.011 + vec2<f32>(3.0, f32(i) * 4.1)) - 0.75) * 4.4 * deepW;
-    let phase = kUse * dot(dirN, xz) - omega * F.time + drift;
+    // The filmed crest ran offshore under k·dir − ωt. The clock is the other way,
+    // so the same heading runs up the beach.
+    let phase = kUse * dot(dirN, xz) + omega * F.time + drift;
     let s = sin(phase);
     let c = cos(phase);
     let wa = kUse * As;
-    d.x += Q * As * dirN.x * c;
-    d.z += Q * As * dirN.y * c;
+    // Crest radius: horizontal fold stops before a Gerstner cusp. Height stays.
+    let qFold = min(Q, 0.35 / max(kUse * max(As, 0.02), 0.15));
+    d.x += qFold * As * dirN.x * c;
+    d.z += qFold * As * dirN.y * c;
     d.y += As * s;
     n.x -= dirN.x * wa * c;
     n.z -= dirN.y * wa * c;
-    n.y -= Q * wa * s;
+    n.y -= qFold * wa * s;
     if (i <= 2 && kUse * D < 2.35) {
-      let signalGate = smoothstep(0.28, 2.55, D);
-      let tipGate = smoothstep(1.15, 3.4, D);
-      let crestS = sat(s * (1.15 + 0.2 * f32(1 - i)) - 0.1);
-      let tip = pow(sat(s), 2.15) * signalGate;
-      let faceHold = sat(0.55 + 0.55 * c) * (1.0 - tip * 0.78);
-      let waveH = max(As * 2.0, 0.02);
-      let gamma = 0.5 * max(thK, 0.22);
-      let depthLim = sat((waveH / D - gamma) / 0.22);
-      let steepLim = sat((kUse * As * Q - 0.32) / 0.24);
-      let across = dot(vec2<f32>(-dir.y, dir.x), xz);
-      let section = smoothstep(0.34, 0.68, crestPack(across, f32(i)));
-      let wxBoost = 1.0 + 0.45 * sat(F.mood.y) + 0.28 * sat(F.wx.x);
-      let excess = sat(max(depthLim, steepLim) * wxBoost);
-      let nearForce = smoothstep(3.2, 0.55, D) * tip * max(section, 0.5) * 0.85;
-      let trip = sat(max(excess, nearForce) * wxBoost) * max(section, 0.5) * max(crestS, tip * 0.8) * fade * signalGate;
-      let slopeDrop = sampleField(xz + dirN * 2.2).x - sampleField(xz - dirN * 2.2).x;
-      let beta = abs(slopeDrop) / 4.4;
-      let xi = beta / sqrt(max(waveH / max(len, 1.0), 0.003));
-      let spillW = 1.0 - smoothstep(0.18, 0.55, xi);
-      let plungeW = smoothstep(0.18, 0.55, xi) * (1.0 - smoothstep(0.95, 1.65, xi));
-      let crumpleW = smoothstep(0.95, 1.65, xi) * (1.0 - smoothstep(2.4, 3.4, xi));
-      let surgeW = smoothstep(2.4, 3.4, xi);
-      let plungeBias = 0.58 + 0.42 * smoothstep(2.8, 0.5, D);
-      let face = sat(0.55 + 0.55 * c);
-      let phase = sat(crestS * (0.32 + 0.6 * face) * (0.5 + 0.6 * excess + nearForce * 0.9)
-        + tip * 0.15 * trip);
-      let steepen = smoothstep(0.0, 0.25, phase) * (1.0 - smoothstep(0.25, 0.45, phase));
-      let pitch = smoothstep(0.18, 0.45, phase) * (1.0 - smoothstep(0.45, 0.68, phase));
-      let curl = smoothstep(0.4, 0.68, phase) * (1.0 - smoothstep(0.68, 0.9, phase));
-      let fall = smoothstep(0.7, 1.0, phase);
-      let spill = trip * spillW * (1.0 - plungeBias * 0.75) * signalGate;
-      let plunge = trip * max(plungeW, plungeBias * (1.0 - surgeW * 0.3)) * signalGate;
-      let crumpleBrk = trip * max(crumpleW, plungeBias * 0.3 * fall) * signalGate;
-      let surge = trip * surgeW * (1.0 - plungeBias * 0.55) * signalGate;
-      let faceBandK = select(0.35, select(0.5, 0.72, i == 0), i == 1) * signalGate;
-      let tipBandK = select(0.22, select(0.32, 0.48, i == 0), i == 1) * tipGate;
-      let fold = sat(pitch * 0.5 + curl * 1.0 + fall * 0.15);
-      d.y += As * faceHold * plunge * (steepen * 0.35 + pitch * 0.55 + curl * 0.7) * faceBandK;
-      d.y += As * tip * plunge * curl * 0.28 * faceBandK;
-      let dump = (crumpleBrk * fall * 1.0 + plunge * fall * fall * 1.25 + spill * fall * 0.35) * faceBandK;
-      d.y -= As * dump * (0.75 + 0.35 * tip);
-      d.y -= As * spill * 0.08;
-      d.y += As * surge * crestS * 0.1;
-      let washBody = trip * fall * (0.5 + 0.5 * section) * (1.0 - tip * 0.6);
-      d.y += As * washBody * 0.12;
-      let ang = clamp(0.7 + fold * 0.75 * plunge * tipBandK, 0.7, 1.45);
-      let lipR = As * (1.6 + 1.1 * excess) * tipBandK;
-      let wLip = tip * (0.3 + 0.55 * max(section, 0.5));
-      let ox = sin(ang) * lipR * wLip;
-      let oy = (cos(ang) - 1.0) * lipR * wLip * 0.4;
-      d.x += dirN.x * ox;
-      d.z += dirN.y * ox;
-      d.y += oy;
-      d.x += dirN.x * As * tip * plunge * (0.35 + curl * 0.85 + fall * 0.4) * tipBandK;
-      d.z += dirN.y * As * tip * plunge * (0.35 + curl * 0.85 + fall * 0.4) * tipBandK;
-      d.x += dirN.x * As * (dump * 0.55 + spill * fall * 0.2 + surge * 0.2 + washBody * 0.2);
-      d.z += dirN.y * As * (dump * 0.55 + spill * fall * 0.2 + surge * 0.2 + washBody * 0.2);
-      let faceTilt = plunge * (steepen * 0.75 + pitch * 1.6 + curl * 2.2) + crumpleBrk * fall * (0.85 + fall)
-        + spill * 0.3 + surge * 0.15;
-      n.x -= dirN.x * faceTilt * wLip * signalGate;
-      n.z -= dirN.y * faceTilt * wLip * signalGate;
-      n.y -= plunge * (pitch * 0.4 + curl * 0.95) * wLip * signalGate + dump * 0.55 + spill * 0.12 + surge * 0.08;
-      n.x -= dirN.x * tip * plunge * curl * 0.85 * tipBandK;
-      n.z -= dirN.y * tip * plunge * curl * 0.85 * tipBandK;
-      n.y -= tip * plunge * curl * 0.55 * tipBandK;
-      brk += trip * select(0.6, select(0.9, 1.25, i == 0), i == 1) * (0.35 + 0.65 * curl + 0.35 * fall);
-      brk += plunge * (curl * 1.05 + fall * 2.35) + crumpleBrk * fall * (1.15 + fall) + spill * fall * 1.1;
-      brk += surge * 0.12 + washBody * 0.7;
-      jxx += plunge * curl * wLip * 0.9 * signalGate;
-      jzz += plunge * curl * wLip * 0.55 * signalGate;
+      // Raised-cosine lip. Zero slope at the top, no sideways throw.
+      let crestS = sat(s);
+      let lobe = crestS * crestS * (3.0 - 2.0 * crestS);
+      let breakK = lobe * smoothstep(2.8, 0.4, D) * fade;
+      brk += breakK * select(0.7, select(1.0, 1.3, i == 0), i == 1);
+      jxx += breakK * 0.45;
+      jzz += breakK * 0.3;
     }
     // Height-only steepen in the surf. Horizontal throw folds the grid into a skirt.
     if (i < 2) {
@@ -1826,9 +1769,9 @@ fn seaAt(xz: vec2<f32>, scale: f32, depth: f32) -> Sea {
       d.y += As * lean * 0.16;
       brk = sat(brk + lean);
     }
-    jxx += Q * dirN.x * dirN.x * wa * s;
-    jzz += Q * dirN.y * dirN.y * wa * s;
-    jxz += Q * dirN.x * dirN.y * wa * s;
+    jxx += qFold * dirN.x * dirN.x * wa * s;
+    jzz += qFold * dirN.y * dirN.y * wa * s;
+    jxz += qFold * dirN.x * dirN.y * wa * s;
   }
   let flatten = seaFade(dist);
   n.x *= flatten;
@@ -1995,6 +1938,7 @@ struct WaterV {
   @location(2) sheet: f32,
   @location(3) live: f32,
   @location(4) nrm: vec3<f32>,
+  @location(5) wash: f32,
 }
 struct BrkEvt {
   live: f32, curl: f32, collapse: f32, brk: f32, jac: f32,
@@ -2126,6 +2070,12 @@ fn seaLod(dist: f32, depth: f32) -> vec2<f32> {
 // Shoreline along the bed gradient. dir is landward. xy is the waterline
 // when an inland vertex finds the sea. z is metres seaward: 0 sits on the
 // sand, negative is still inland.
+fn bedGrad(xz: vec2<f32>, rad: f32) -> vec2<f32> {
+  return vec2<f32>(
+    sampleField(xz + vec2<f32>(rad, 0.0)).x - sampleField(xz - vec2<f32>(rad, 0.0)).x,
+    sampleField(xz + vec2<f32>(0.0, rad)).x - sampleField(xz - vec2<f32>(0.0, rad)).x
+  );
+}
 fn coastFind(xz: vec2<f32>, bed: f32, dir: vec2<f32>, cell: f32) -> vec3<f32> {
   let s = max(cell, 0.8);
   var walk = dir;
@@ -2147,6 +2097,8 @@ fn coastFind(xz: vec2<f32>, bed: f32, dir: vec2<f32>, cell: f32) -> vec3<f32> {
       else { t = sat(-prevB / max(b - prevB, 0.02)); }
       let hit = mix(prevD, d, t);
       if (wantSea) {
+        // The beach is only a few metres. Farther inland is sand, not the waterline.
+        if (hit > 4.5) { return vec3<f32>(xz.x, xz.y, -1.0); }
         let line = xz + walk * (hit + 0.05);
         return vec3<f32>(line.x, line.y, 0.0);
       }
@@ -2173,23 +2125,16 @@ fn waterSurf(xz: vec2<f32>, scale: f32, depth: f32, soft: f32) -> vec3<f32> {
   let ww = waveWeights(dist, foot, footLong, scale);
   let geom = smoothstep(mix(1100.0, 2600.0, sat(elev / 200.0)), 140.0, dist);
   let lod = seaLod(dist, depth);
-  let gs = geom * ww.x * lod.x;
   let shoal = smoothstep(2.4, 0.45, depth);
-  // Do not restore chop in the shoal. That slide stands the shore edge up.
-  let tipXZ = mix(1.0, 0.08, smoothstep(5.0, 0.55, depth)) * mix(0.35, 1.0, soft);
   let tipY = mix(mix(1.0, 0.82, smoothstep(3.8, 0.45, depth)), 1.0, shoal);
+  // Stay on the grid. Sideways chop and the sharp tile are what stand
+  // the offshore sheet and the lagoon crests up into a sawtooth.
   var w = vec3<f32>(
-    xz.x + s.disp.x * gs * tipXZ,
+    xz.x,
     s.disp.y * mix(0.05, 1.0, geom) * mix(0.15, 1.0, ww.x) * lod.x * tipY * mix(0.4, 1.0, soft),
-    xz.y + s.disp.z * gs * tipXZ
+    xz.y
   );
   w.y += ripAt(xz).x * geom * lod.y * tipY * soft;
-  let ocn = shapeField(xz);
-  let shoalH = mix(1.0, clamp(pow(2.2 / max(depth, 0.4), 0.25), 1.0, 1.65), shoal);
-  w.y += ocn.x * ww.y * lod.y * tipY * mix(1.0, shoalH, soft);
-  let chopTip = ${OCEAN_CHOP} * ww.y * lod.y * tipXZ * soft;
-  w.x -= ocn.y * chopTip;
-  w.z -= ocn.z * chopTip;
   return w;
 }
 @vertex fn vsWater(@location(0) uv: vec2<f32>) -> WaterV {
@@ -2200,36 +2145,74 @@ fn waterSurf(xz: vec2<f32>, scale: f32, depth: f32, soft: f32) -> vec3<f32> {
   let depth = max(-bed0, 0.2);
   let dist = length(xz - F.camPos.xz);
   let cell = max(seaCell(dist), 0.45);
-  let ex = vec2<f32>(cell, 0.0);
-  let ez = vec2<f32>(0.0, cell);
-  let gx = sampleField(xz + ex).x - sampleField(xz - ex).x;
-  let gz = sampleField(xz + ez).x - sampleField(xz - ez).x;
-  let g = vec2<f32>(gx, gz);
-  let gLen = length(g);
+  var g = vec2<f32>(0.0);
+  var gLen = 0.0;
   // Boundary vertices sit on the waterline at sand height. Displacement
   // grows only as the grid goes seaward, over many cells.
   var sea = 80.0;
   var line = xz;
-  if (gLen > 0.02) {
-    let found = coastFind(xz, bed0, g / gLen, cell);
+  // A 12 m sample on the flat shelf misses the dune. The next vertex then
+  // draws the open sea, and that jump is the sheer wall and the dark gap.
+  if (bed0 > -14.0) {
+    g = bedGrad(xz, 2.0);
+    if (length(g) < 0.04) { g = bedGrad(xz, 8.0); }
+    if (length(g) < 0.04) { g = bedGrad(xz, 32.0); }
+    gLen = length(g);
+  }
+  if (gLen > 0.04) {
+    let found = coastFind(xz, bed0, g / gLen, 1.25);
     line = found.xy;
     sea = found.z;
   } else if (bed0 >= 0.0) {
     sea = -1.0;
   }
+  // A dip with sand on both sides is a puddle on the beach, not the sea.
+  if (sea > 0.0 && bed0 > -0.55 && gLen > 0.04) {
+    let up = g / gLen;
+    let rimA = sampleField(xz + up * 2.5).x;
+    let rimB = sampleField(xz - up * 2.5).x;
+    if (rimA > 0.02 && rimB > 0.02) { sea = -1.0; line = xz; }
+  }
   var w: vec3<f32>;
   var nrm = vec3<f32>(0.0);
+  var wash = 0.0;
   if (sea <= 0.0) {
-    if (sea < -0.5) { w = vec3<f32>(xz.x, bed0 - 0.2, xz.y); }
-    else { w = vec3<f32>(line.x, 0.0, line.y); }
+    // On the line, or under a beach puddle. Not an 8 m drop.
+    let bury = select(0.0, min(bed0, 0.0) - 0.45, sea < -0.5);
+    w = vec3<f32>(line.x, bury, line.y);
   } else {
-    let span = max(cell * 12.0, 18.0);
+    let span = max(cell * 3.0, 4.5);
     let grow = smoothstep(0.0, span, sea);
     let scale = mix(1.0, field.y, smoothstep(0.85, 1.0, grow));
     let soft = smoothstep(0.0, 40.0, sea);
     w = waterSurf(xz, scale, depth, soft);
     w = vec3<f32>(mix(xz.x, w.x, grow), mix(0.0, w.y, grow), mix(xz.y, w.z, grow));
-    if (sea < 64.0) {
+    // Rounded crest in shore distance. Runs toward the beach. Not the phase clock.
+    let adv = F.time * 4.6;
+    let ph = (sea + adv) * 0.31;
+    let top = sat(sin(ph));
+    let hump = top * top * (3.0 - 2.0 * top);
+    let band = smoothstep(0.45, 1.8, sea) * (1.0 - smoothstep(12.0, 22.0, sea));
+    w.y += hump * 0.7 * band;
+    wash = hump * smoothstep(4.2, 0.55, sea);
+    // Past the shelf the shore distance falls back to open sea in one vertex.
+    // That step is the static offshore face. Ease it with the bed around the
+    // vertex so the swell rises over metres, not across one edge.
+    if (sea > 40.0) {
+      let wide = (
+        sampleField(xz + vec2<f32>(18.0, 0.0)).x +
+        sampleField(xz - vec2<f32>(18.0, 0.0)).x +
+        sampleField(xz + vec2<f32>(0.0, 18.0)).x +
+        sampleField(xz - vec2<f32>(0.0, 18.0)).x
+      ) * 0.25;
+      w.y *= smoothstep(-2.0, -26.0, wide);
+    }
+    if (gLen > 0.02 && band > 0.02) {
+      let gN = g / gLen;
+      let dH = 6.0 * top * (1.0 - top) * cos(ph) * 0.31 * 0.7 * band;
+      nrm = vec3<f32>(-gN.x * dH, 1.0, -gN.y * dH);
+    }
+    if (dist > 42.0 && sea < 64.0) {
       let h = 0.55;
       let px = waterSurf(xz + vec2<f32>(h, 0.0), scale, depth, soft);
       let mx = waterSurf(xz - vec2<f32>(h, 0.0), scale, depth, soft);
@@ -2257,6 +2240,7 @@ fn waterSurf(xz: vec2<f32>, scale: f32, depth: f32, soft: f32) -> vec3<f32> {
   o.sheet = 0.0;
   o.live = smoothstep(0.0, 40.0, max(sea, 0.0));
   o.nrm = nrm;
+  o.wash = wash;
   o.clip = F.viewProj * vec4<f32>(w, 1.0);
   return o;
 }
@@ -2271,7 +2255,7 @@ fn waterSurf(xz: vec2<f32>, scale: f32, depth: f32, soft: f32) -> vec3<f32> {
   let film = min(sh.h, 0.05) * onSand;
   let y = field0.x + film;
   var o: WaterV;
-  o.world = vec3<f32>(xz0.x, y, xz0.y); o.xz0 = xz0; o.sheet = 1.0; o.live = 0.0; o.nrm = vec3<f32>(0.0);
+  o.world = vec3<f32>(xz0.x, y, xz0.y); o.xz0 = xz0; o.sheet = 1.0; o.live = 0.0; o.nrm = vec3<f32>(0.0); o.wash = 0.0;
   o.clip = F.viewProj * vec4<f32>(o.world, 1.0);
   return o;
 }
@@ -2283,6 +2267,7 @@ fn waterSurf(xz: vec2<f32>, scale: f32, depth: f32, soft: f32) -> vec3<f32> {
   o.sheet = 2.0;
   o.live = 0.0;
   o.nrm = vec3<f32>(0.0);
+  o.wash = 0.0;
   o.clip = vec4<f32>(0.0, -2.0, 0.0, 1.0);
   return o;
 }
@@ -2839,7 +2824,8 @@ fn hidden(clip: vec4<f32>) -> bool {
   }
   let sh0 = shoreFetch(in.xz0);
   let gnd = sampleField(in.world.xz).x;
-  if (gnd > in.world.y + 0.045) { discard; }
+  // Inland of the sea-level crossing is sand, not water.
+  if (gnd > in.world.y + 0.045 || gnd > 0.0) { discard; }
   let field = sampleField(in.xz0);
   let scale = field.y;
   let bed = field.x;
@@ -2885,7 +2871,8 @@ fn hidden(clip: vec4<f32>) -> bool {
     N.z * (1.0 - band.z * 0.48 * nearShoreKeep)
   ));
   if (in.sheet < 0.5 && in.nrm.y > 0.15) {
-    N = normalize(mix(N, normalize(in.nrm), 1.0 - smoothstep(34.0, 68.0, distH)));
+    let crestN = select(smoothstep(48.0, 90.0, distH), 0.85, distH < 36.0);
+    N = normalize(mix(N, normalize(in.nrm), crestN));
   }
   if (F.wx.x > 0.01 && pix < 0.05 && band.x > 0.2) {
     let rr = rainRings(in.xz0) * (1.0 - smoothstep(0.02, 0.05, pix));
@@ -2897,7 +2884,7 @@ fn hidden(clip: vec4<f32>) -> bool {
   let reflK = sat(F.mat.y);
   let rough = clamp(0.012 + sat(F.mat.x) * 0.06 + 0.01 * scale + band.w * 0.055
     + 0.0035 * smoothstep(30.0, 500.0, distS), 0.01, 0.16);
-  let nF = normalize(mix(N, vec3<f32>(0.0, 1.0, 0.0), 0.45));
+  let nF = normalize(mix(N, vec3<f32>(0.0, 1.0, 0.0), mix(0.08, 0.45, smoothstep(16.0, 80.0, distH))));
   let fres = waterFresnel(max(dot(nF, V), 0.02), rough);
   let dir0 = vec2<f32>(cos(F.ctrl.w), sin(F.ctrl.w));
   let alongW = dot(in.xz0, dir0);
@@ -2913,7 +2900,8 @@ fn hidden(clip: vec4<f32>) -> bool {
   let evF = breakerEvt(in.xz0);
   var foamDens = whitecap * 0.25 * max(F.mood.w, 0.0) * stormFoam
     * (1.0 - smoothstep(0.45, 2.4, foot) * 0.8) * (1.0 - band.z * 0.55) * holeGate;
-  foamDens = max(foamDens, sat(S.brk) * sat(S.disp.y * 1.6) * shoal * 0.8);
+  // Foam from the crest that is arriving, not a standing line.
+  foamDens = max(foamDens, in.wash);
   var foam = foamCover(in.xz0, foamDens, foot);
   if (sh.inside > 0.5 && sh.bed > -0.35) {
     let rockWash = smoothstep(-0.55, 0.15, sh.bed) * smoothstep(0.02, 0.12, sh.h)

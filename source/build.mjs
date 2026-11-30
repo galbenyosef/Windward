@@ -170,9 +170,9 @@ const html = `<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Windward</title>
-<meta name="description" content="A tropical island you can walk, swim and fly in the browser. One HTML file drawn with WebGPU: no images, no 3D models, no audio files, no libraries.">
+<meta name="description" content="A tropical island in the browser, drawn with WebGPU.">
 <meta property="og:title" content="Windward">
-<meta property="og:description" content="A tropical island you can walk, swim and fly in the browser. One HTML file drawn with WebGPU: no images, no 3D models, no audio files, no libraries.">
+<meta property="og:description" content="A tropical island in the browser, drawn with WebGPU.">
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://jordanz00.github.io/Windward/media/lagoon.jpg">
 <meta name="twitter:card" content="summary_large_image">
@@ -182,11 +182,11 @@ const html = `<!DOCTYPE html>
 <canvas id="c"></canvas>
 <div id="scrim"></div>
 <div id="panel">
-<p class="kicker">A leeward coast</p>
+<p class="kicker">WebGPU</p>
 <h1>Windward</h1>
-<p class="lead">A coast drawn when the page opens. Clear water in the lagoon, swell offshore, a day that passes and weather that comes and goes. Nothing to tune. Click the water and watch it answer.</p>
+<p class="lead">A tropical island in the browser, drawn with WebGPU.</p>
 <button id="go" hidden>Enter</button>
-<div id="load"><div id="track"><div id="bar"></div></div><p id="status">Reading the chart</p></div>
+<div id="load"><div id="track"><div id="bar"></div></div><p id="status">Starting</p></div>
 <p id="fail" hidden></p>
 <div class="q" role="group" aria-label="Detail">
 <button type="button" data-q="low">Low</button>
@@ -194,31 +194,43 @@ const html = `<!DOCTYPE html>
 <button type="button" data-q="high">High</button>
 </div>
 <div class="keys">
-<b>Look</b><span>Move the mouse. If it is not looking, click the view. Esc releases.</span>
-<b>Walk</b><span>WASD or arrow keys. Shift runs. Space jumps. In water, Q dives and Space rises.</span>
-<b>Fly</b><span>F or Fly. W flies where you look. Space up, Q down, Shift faster.</span>
-<b>Places</b><span>One control. Places or keys 1–7 snap the camera to that look instantly; weather, clouds, and hour stay put. 7 is the forest. Shift+1–6 still jumps to the six geographic spots.</span>
-<b>Watch</b><span>Hide the interface. C does the same.</span>
-<b>Day</b><span>T next hour, R weather. N music. X sound effects.</span>
-<b>Shift 1 – 6</b><span>Palm beach, cliff overlook, from above, lagoon shallows, offshore, coral garden</span>
-<b>B / G</b><span>Timed bench path / scenic fly of the same route. Quality preset stays fixed</span>
-<b>Esc</b><span>Release look, then open this card</span>
+<b>Look</b><span>Mouse. Click the picture if it is not looking.</span>
+<b>Move</b><span>WASD or arrows. Shift runs. Space jumps. In the water, Q dives and Space rises.</span>
+<b>Fly</b><span>F. W follows your look. Space up, Q down.</span>
+<b>Places</b><span>1–7 change the view. Weather and the hour stay. Shift+1–6 are six places.</span>
+<b>Watch</b><span>C hides the controls.</span>
 </div>
-<p class="fine">Best in Chrome. On a phone, drag to look while walking; tap the water. One HTML file, MIT licensed.</p>
+<details class="more">
+<summary>More keys</summary>
+<div class="keys">
+<b>Hour</b><span>T opens the hours. Shift+T steps back.</span>
+<b>Weather</b><span>R opens the weather. Shift+R steps back.</span>
+<b>Sound</b><span>N music. X effects. M mutes.</span>
+<b>Bench</b><span>B times a fly-through. G flies the same path.</span>
+<b>Menu</b><span>Esc releases the mouse, then opens this card.</span>
+</div>
+</details>
+<p class="fine">Chrome or Edge. On a phone, drag to look and tap the water. One HTML file. MIT.</p>
 </div>
 <nav id="places" aria-label="Places"></nav>
 <div id="chrome">
 <nav id="hourmenu" aria-label="Time of day"></nav>
 <nav id="weathermenu" aria-label="Weather"></nav>
 <div id="chromebar">
+<div class="grp">
 <button id="placebtn" type="button">Places</button>
 <button id="walkbtn" type="button" aria-pressed="true">Walk</button>
 <button id="flybtn" type="button" aria-pressed="false">Fly</button>
 <button id="watchbtn" type="button">Watch</button>
+</div>
+<div class="grp">
 <button id="hourbtn" type="button">Hour</button>
 <button id="skybtn" type="button">Weather</button>
+</div>
+<div class="grp">
 <button id="musicbtn" type="button" aria-pressed="true">Music</button>
-<button id="sfxbtn" type="button" aria-pressed="true">SFX On</button>
+<button id="sfxbtn" type="button" aria-pressed="true">Sound</button>
+</div>
 </div>
 </div>
 <div id="caption"></div>
