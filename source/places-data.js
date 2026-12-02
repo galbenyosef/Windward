@@ -21,14 +21,23 @@ var SPACES = [
 ];
 var shots = [];
 var goShot = function (i) {
+  const prevY = camY;
   const s = shots[i];
-  if (!s) { goSpot(SPACES[i] && SPACES[i].spot); return; }
-  orbit = false;
-  camX = s.x; camY = s.y; camZ = s.z; yaw = s.yaw; pitch = s.pitch;
-  setFlyMode(!!s.fly); dive = s.dive || 0;
-  mode = 2;
-  velX = velY = velZ = 0;
-  present.y = present.pitch = present.roll = 0;
+  if (!s) goSpot(SPACES[i] && SPACES[i].spot);
+  else {
+    orbit = false;
+    camX = s.x; camY = s.y; camZ = s.z; yaw = s.yaw; pitch = s.pitch;
+    setFlyMode(!!s.fly); dive = s.dive || 0;
+    mode = 2;
+    velX = velY = velZ = 0;
+    present.y = present.pitch = present.roll = 0;
+  }
+  // Pose lands now. Exposure and the underwater fade jump on the next frame.
+  // Rebuild the sky only when the eye changes height, so a level snap does not hitch.
+  trip = null;
+  env.expoSmooth = null;
+  env.jump = 1;
+  if (Math.abs(prevY - camY) > 12) env.skyDirty = true;
 };
 var nShots = function (world) {
   const rnd = mulberry32(0x51A7C0DE);

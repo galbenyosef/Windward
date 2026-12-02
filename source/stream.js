@@ -208,6 +208,62 @@ WorldStream.prototype.gatherGrass = function (out, x, z, end) {
   return w;
 };
 
+// Tufts of a lawn about (cx, cz): cells of dc metres, sown nearest first by sow(ix, iz) and
+// kept. Fills out and returns the count, or -1 when nothing changed since the last call.
+WorldStream.prototype.lawn = function (cx, cz, sow, out, dc) {
+  const cells = this.lawnCells || (this.lawnCells = new Map());
+  let off = this.lawnOff;
+  if (!off) {
+    off = this.lawnOff = [];
+    for (let j = -6; j <= 6; j++) for (let i = -6; i <= 6; i++) if (Math.hypot(i, j) < 5.9) off.push([i, j]);
+    off.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]));
+  }
+  const ci = Math.floor(cx / dc), cj = Math.floor(cz / dc);
+  const quick = !(Math.hypot(cx - this.lawnX, cz - this.lawnZ) <= 20) || !this.lawnN;
+  const stop = performance.now() + (quick ? 30 : 2.5);
+  let fresh = 0;
+  for (const o of off) {
+    const id = (ci + o[0]) + ',' + (cj + o[1]);
+    if (cells.has(id)) continue;
+    if (performance.now() > stop) break;
+    cells.set(id, sow(ci + o[0], cj + o[1]));
+    fresh++;
+  }
+  const key = ci + ',' + cj + ',' + cells.size;
+  if (!fresh && key === this.lawnKey) return -1;
+  this.lawnKey = key; this.lawnX = cx; this.lawnZ = cz;
+  let n = 0;
+  for (const o of off) {
+    const a = cells.get((ci + o[0]) + ',' + (cj + o[1]));
+    if (!a || (n + a.length / 4) * 4 > out.length) continue;
+    out.set(a, n * 4);
+    n += a.length / 4;
+  }
+  if (cells.size > 420) {
+    for (const id of cells.keys()) {
+      const p = id.split(',');
+      if (Math.abs(p[0] - ci) > 9 || Math.abs(p[1] - cj) > 9) cells.delete(id);
+    }
+  }
+  this.lawnN = n;
+  return n;
+};
+
+// Where the body is and was, into the frame uniform at float 268: the eye, then the places it
+// stood a moment ago. The newest are pressed hardest and spring back as they age.
+WorldStream.prototype.body = function (arr, x, y, z, t) {
+  const trail = this.trail || (this.trail = []);
+  const l = trail[trail.length - 1];
+  const mv = l ? Math.hypot(l.x - x, l.z - z) : 99;
+  if (mv > 14) trail.length = 0;
+  if (mv > 14 || !l || (t - l.t > 0.3 && mv > 0.35)) { trail.push({ x, y, z, t }); if (trail.length > 7) trail.shift(); }
+  arr.set([x, y, z, 1], 268);
+  for (let i = 0; i < 7; i++) {
+    const p = trail[trail.length - 1 - i], a = p ? Math.exp((p.t - t) * 0.9) : 0;
+    arr.set(p ? [p.x, p.y, p.z, a > 0.1 ? a : 0] : [0, 0, 0, 0], 272 + i * 4);
+  }
+};
+
 WorldStream.prototype.vegBias = function (x, z) {
   if (!this.enabled) return 0;
   const rec = this.recAt(x, z);

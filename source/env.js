@@ -42,6 +42,8 @@ const env = {
   // A cinematic space, while one is held: the hour and weather row it eases toward.
   spacePick: -1, pin: null, _cine: null,
   skyDirty: false,
+  // One-frame place snap: skip eye/immersion easing until the next frame clears it.
+  jump: 0,
   // The sky. Heights in km. Each layer of air has carried its clouds its own distance.
   sky: { cum: 0.16, conv: 0.25, base: 1, top: 3, cirrus: 0.35, deck: 0, deckBase: 1.5, deckThick: 0.45, depth: 1.2, lean: [0, 0], evo: 0, rise: 0, high: [0, 0], deckOff: [0, 0], tower: [0, 0] }
 };

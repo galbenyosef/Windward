@@ -1927,7 +1927,7 @@ function spaceSpec(i) {
 }
 // Apply space i. By default eases hour/weather; snap jumps them. keepEnv leaves weather,
 // clouds, and time of day alone (Places strip + number keys). cam snaps to the composed
-// framing (shots[]); snap/keepEnv jump instantly (no fly arc).
+// framing (shots[]) on this frame: position, exposure, and immersion. No fly arc.
 function applySpace(i, opt) {
   const s = SPACES[i];
   if (!s) return;
@@ -1938,10 +1938,7 @@ function applySpace(i, opt) {
     else if (!same) envCineBegin(spaceSpec(i));
   }
   markSpace(i);
-  if (o.cam && s.spot != null && spots[s.spot]) {
-    if (o.snap || o.keepEnv) { trip = null; goShot(i); }
-    else goPlace(s.spot, true);
-  }
+  if (o.cam && s.spot != null && spots[s.spot]) { trip = null; goShot(i); }
   if (!o.quiet) showCaption(s);
 }
 // Go to place i. animate=true still flies the scenic arc (spacecam / legacy); chrome snaps.
@@ -2596,6 +2593,11 @@ function stepWeather(back) {
   showCaption(envLabel());
   paintPickMenus();
 }
+function syncPickOpen() {
+  const hourBtn = $('hourbtn'), skyBtn = $('skybtn');
+  if (hourBtn) hourBtn.setAttribute('aria-expanded', document.body.classList.contains('hour-open') ? 'true' : 'false');
+  if (skyBtn) skyBtn.setAttribute('aria-expanded', document.body.classList.contains('weather-open') ? 'true' : 'false');
+}
 function pickHour(stopH) {
   releaseSpace();
   envSnapHour(stopH);
@@ -2604,6 +2606,7 @@ function pickHour(stopH) {
   document.body.classList.add('hour-open');
   showCaption(envLabel());
   paintPickMenus();
+  syncPickOpen();
 }
 function pickWeather(wx) {
   releaseSpace();
@@ -2620,6 +2623,7 @@ function pickWeather(wx) {
   document.body.classList.add('weather-open');
   showCaption(envLabel());
   paintPickMenus();
+  syncPickOpen();
 }
 function paintPickMenus() {
   const hourMenu = $('hourmenu');
@@ -2671,22 +2675,31 @@ function bindPickMenus() {
   }
   const hourBtn = $('hourbtn'), skyBtn = $('skybtn');
   if (hourBtn) {
+    hourBtn.setAttribute('aria-controls', 'hourmenu');
+    hourBtn.setAttribute('aria-expanded', 'false');
     hourBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (document.pointerLockElement) document.exitPointerLock();
       document.body.classList.remove('places-open', 'weather-open');
       document.body.classList.toggle('hour-open');
       paintPickMenus();
+      syncPickOpen();
     });
   }
   if (skyBtn) {
+    skyBtn.setAttribute('aria-controls', 'weathermenu');
+    skyBtn.setAttribute('aria-expanded', 'false');
     skyBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (document.pointerLockElement) document.exitPointerLock();
       document.body.classList.remove('places-open', 'hour-open');
       document.body.classList.toggle('weather-open');
       paintPickMenus();
+      syncPickOpen();
     });
   }
   paintPickMenus();
+  syncPickOpen();
 }
 function paintMoveMode() {
   const w = $('walkbtn'), f = $('flybtn');
@@ -2880,7 +2893,7 @@ function walkStep(dt, time) {
   // is still met at standing height, so a hop carries nobody over a rock or into one.
   if (hop > 0 || hopV > 0) { hopV -= 13 * dt; hop = Math.max(0, hop + hopV * dt); if (hop === 0) hopV = 0; }
   else if (K.Space && gh >= wh - 0.25) hopV = 4.3;
-  camY += (eye + hop - camY) * (qstr.has('shot') ? 1 : 1 - Math.exp(-dt * 18));
+  camY += (eye + hop - camY) * ((qstr.has('shot') || env.jump) ? 1 : 1 - Math.exp(-dt * 18));
   // The easing is for comfort; it is never allowed to leave the eye in the ground or the coral.
   camY = Math.max(camY, gh + 0.3, top);
 }
@@ -2926,6 +2939,7 @@ function bootKeys() {
         || document.body.classList.contains('hour-open')
         || document.body.classList.contains('weather-open')) {
         document.body.classList.remove('places-open', 'hour-open', 'weather-open');
+        syncPickOpen();
         return;
       }
       // First Esc releases look without resetting the camera; second opens the menu.
@@ -2939,17 +2953,21 @@ function bootKeys() {
     if (e.code === 'KeyT' && mode > 0) {
       if (e.shiftKey) stepHour(true);
       else {
+        if (document.pointerLockElement) document.exitPointerLock();
         document.body.classList.remove('places-open', 'weather-open');
         document.body.classList.toggle('hour-open');
         paintPickMenus();
+        syncPickOpen();
       }
     }
     if (e.code === 'KeyR' && mode > 0) {
       if (e.shiftKey) stepWeather(true);
       else {
+        if (document.pointerLockElement) document.exitPointerLock();
         document.body.classList.remove('places-open', 'hour-open');
         document.body.classList.toggle('weather-open');
         paintPickMenus();
+        syncPickOpen();
       }
     }
     // 1–7 (and the Places strip) snap the camera instantly. Weather, clouds, and hour stay put.
@@ -3966,9 +3984,9 @@ async function main() {
       return;
     }
     mark('wgsl');
-    const uf = new Float32Array(268);
-    const ur = new Float32Array(268);
-    const un = new Float32Array(268);
+    const uf = new Float32Array(300);
+    const ur = new Float32Array(300);
+    const un = new Float32Array(300);
     for (let i = 0; i < 8; i++) {
       const w = WAVES[i];
       const L = Math.hypot(w[0], w[1]) || 1;
@@ -3977,9 +3995,9 @@ async function main() {
     }
     ur.set(uf);
 
-    const ubuf = device.createBuffer({ size: 1072, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    const rbuf = device.createBuffer({ size: 1072, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    const nbuf = device.createBuffer({ size: 1072, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const ubuf = device.createBuffer({ size: 1200, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const rbuf = device.createBuffer({ size: 1200, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const nbuf = device.createBuffer({ size: 1200, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
 
     const htex = device.createTexture({
       size: [q.hres, q.hres],
@@ -4132,6 +4150,29 @@ async function main() {
     const nearGrassArr = new Float32Array(NEAR_GRASS_MAX * 4);
     const nearGrassB = device.createBuffer({ size: nearGrassArr.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
     const nearHits = [];
+    // A lawn around the eye, grown from the same density field as the meadow. The stream sows
+    // cells of ground once from their own seed and keeps them.
+    const DC = 6, denseK = 1.3 + 3.2 * Math.min(1, q.grass / 9999);
+    const denseArr = new Float32Array(14000 * 4);
+    const denseB = device.createBuffer({ size: denseArr.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+    let denseCount = 0;
+    function sowCell(ix, iz) {
+      const r = seeded(ix * 7919 + iz * 104729 + 12345), out = [];
+      for (let k = Math.round(DC * DC * denseK); k > 0; k--) {
+        const x = (ix + r()) * DC, z = (iz + r()) * DC;
+        const h = fieldSample(world, x, z), d = grassDens(x, z, h, fieldSlope(world, x, z));
+        if (d < 0.05 || r() > d) continue;
+        const u = r(), tall = vnoise(x * 0.05 + 9, z * 0.05 - 4);
+        out.push(x, z, r() * 6.28 + 8, (h < 1.4 ? 0.12 + d * 0.2 : 0.2 + d * 0.34) * (0.4 + 1.1 * u * u) * (0.7 + 0.8 * tall));
+      }
+      return new Float32Array(out);
+    }
+    function growLawn(cx, cz) {
+      const n = stream.lawn ? stream.lawn(cx, cz, sowCell, denseArr, DC) : -1;
+      if (n < 0) return;
+      denseCount = n;
+      if (n) device.queue.writeBuffer(denseB, 0, denseArr.subarray(0, n * 4));
+    }
     let nearGrassCount = 0, nearGrassKey = '';
     const fishVB = upload(fishPack.vert, GPUBufferUsage.VERTEX);
     const fishIB = upload(fishPack.idx, GPUBufferUsage.INDEX);
@@ -4347,11 +4388,12 @@ async function main() {
         drawMeshes(pass, pipes.bird, geo, birdVB, birdIB, birdInstB, birdDraws);
       }
       if (birds) drawMeshes(pass, pipes.fish, geo, fishVB, fishIB, fishInstB, fishDraws);
-      if (birds && grassCount && pipes.grass && !NO.grass) {
+      if (birds && (grassCount || denseCount) && pipes.grass && !NO.grass) {
         pass.setPipeline(pipes.grass); pass.setBindGroup(0, geo);
-        pass.setVertexBuffer(0, grassVB); pass.setVertexBuffer(1, grassInstB);
+        pass.setVertexBuffer(0, grassVB);
         pass.setIndexBuffer(grassIB, 'uint16');
-        pass.drawIndexed(g.idx.length, grassCount);
+        if (grassCount) { pass.setVertexBuffer(1, grassInstB); pass.drawIndexed(g.idx.length, grassCount); }
+        if (denseCount) { pass.setVertexBuffer(1, denseB); pass.drawIndexed(g.idx.length, denseCount); }
       }
     }
 
@@ -4930,8 +4972,10 @@ async function main() {
       // Ease ends so the first/last centimetres do not pop tone.
       immersionRaw = immersionRaw * immersionRaw * (3 - 2 * immersionRaw);
       // Temporal smooth — waveY jitter at the waterline must not flash optics.
+      // Place snaps (env.jump) land immersion with the pose instead of easing across frames.
       const immRate = 1 - Math.exp(-dt * (underLatch || immersionRaw > 0.55 ? 10 : 7));
-      immersionSmooth += (immersionRaw - immersionSmooth) * immRate;
+      immersionSmooth += (immersionRaw - immersionSmooth) * (env.jump ? 1 : immRate);
+      env.jump = 0;
       if (!inundated && immersionSmooth < 0.02) immersionSmooth = 0;
       const immersion = immersionSmooth;
       // Disk centred on the eye. The old square stopped at 6.4 km, so from altitude its
@@ -4954,6 +4998,8 @@ async function main() {
       // Float 87 is the sea-disk exponent, so the fade lives in the trailing grassFade field.
       const grassEnd = stream.enabled ? (340 + Math.max(0, camY - 4) * 3.4) : 0;
       uf[264] = grassEnd;
+      if (stream.body) stream.body(uf, camX, camY, camZ, performance.now() * 0.001);
+      if (!NO.grass) growLawn(camX, camZ);
       // Skip planar-reflection pass only once fully submerged (Snell does not sample it).
       // Keep it alive through the waterline band so reflections do not hard-cut mid-cross.
       if (immersion > 0.88) uf[86] = 0;

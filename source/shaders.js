@@ -58,6 +58,7 @@ function shaderCode(res, span, wgrid, samples) {
   astroC: vec4<f32>,
   grassFade: f32,
   cloudOwn: f32,
+  body: array<vec4<f32>, 8>,
 }
 @group(0) @binding(0) var<uniform> F: Frame;
 @group(0) @binding(1) var htex: texture_2d<f32>;
@@ -1075,10 +1076,24 @@ fn meshPlace(in: MeshIn) -> vec3<f32> {
   }
   return out;
 }
+fn bodyPush(w: vec3<f32>, rad: f32) -> vec3<f32> {
+  var d = vec3<f32>(0.0);
+  for (var i = 0; i < 8; i++) {
+    let b = F.body[i];
+    let v = w - vec3<f32>(b.x, clamp(w.y, b.y - 1.7, b.y), b.z);
+    let r = length(v);
+    let s = sat(1.0 - r / rad);
+    d += v / max(r, 0.03) * (rad * s * s * (3.0 - 2.0 * s) * b.w);
+  }
+  return d * min(1.0, rad / max(length(d), 1e-3));
+}
 @vertex fn vsMesh(in: MeshIn) -> MeshV {
   var o: MeshV;
   o.rest = spinY(in.p * vec3<f32>(in.i1.x, in.i1.x * in.i1.y, in.i1.x), in.i0.w) + in.i0.xyz;
   o.world = meshPlace(in);
+  if (in.n.w > 0.6 && in.c.w > 0.02 && in.i0.y > -0.3 && length(o.world.xz - F.camPos.xz) < 9.0) {
+    o.world += bodyPush(o.world, 0.95) * sat(in.c.w * 6.0);
+  }
   o.nrm = spinY(normalize(in.n.xyz / vec3<f32>(1.0, in.i1.y, 1.0)), in.i0.w);
   if (in.n.w > 1.5 && in.n.w < 3.5) {
     let id = fract(in.i0.x * 0.137 + in.i0.z * 0.291 + in.i2.w * 3.1 + in.uv.x * 0.07);
@@ -1450,16 +1465,19 @@ struct GrassV {
   @location(1) @interpolate(perspective, centroid) nrm: vec3<f32>,
   @location(2) @interpolate(perspective, centroid) uv: vec2<f32>,
   @location(3) @interpolate(perspective, centroid) kind: f32,
+  @location(4) tone: f32,
 }
 @vertex fn vsGrass(@location(0) p: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) inst: vec4<f32>) -> GrassV {
   let sc = abs(inst.w);
   let weed = select(0.0, 1.0, inst.w < 0.0);
   let s = sin(inst.z); let c = cos(inst.z);
-  var lp = vec3<f32>(p.x * sc, p.y * sc, p.z * sc);
-  let fadeEnd = F.grassFade;
+  let tone = fract(sin(dot(inst.xy, vec2<f32>(12.9898, 78.233))) * 43758.5);
+  var lp = vec3<f32>(p.x * sc * (1.12 - 0.34 * tone), p.y * sc * (0.78 + 0.5 * tone), p.z * sc * (1.12 - 0.34 * tone));
+  let fadeEnd = select(F.grassFade, 30.0, inst.z > 7.0);
   let gd = length(inst.xy - F.camPos.xz);
-  let keepG = select(1.0, 1.0 - smoothstep(fadeEnd * 0.62, fadeEnd, gd), fadeEnd > 1.0);
+  let keepG = select(1.0, 1.0 - smoothstep(fadeEnd * 0.58, fadeEnd, gd), fadeEnd > 1.0);
   var o: GrassV;
+  o.tone = tone;
   if (keepG < 0.02 || (uv.y < 0.0 && weed < 0.5)) {
     o.world = vec3<f32>(inst.x, 0.0, inst.y);
     o.nrm = vec3<f32>(0.0, 1.0, 0.0);
@@ -1503,14 +1521,11 @@ struct GrassV {
   }
   w.x += bend * dir.x;
   w.z += bend * dir.y;
-  let off = inst.xy - F.camPos.xz;
-  let reach = length(off);
-  let tread = smoothstep(1.3, 0.2, reach) * smoothstep(3.2, 2.2, F.camPos.y - ground);
-  if (tread > 0.0) {
-    let push = off / max(reach, 0.05) * (tread * 0.8 * sqrt(max(uv.y, 0.0)) * lp.y);
-    w.x += push.x;
-    w.z += push.y;
-    w.y -= tread * 0.5 * lp.y;
+  if (gd < 16.0) {
+    var d = bodyPush(w, 1.05);
+    d *= min(1.0, lp.y / max(length(d), 1e-3)) * pow(max(uv.y, 0.0), 0.85);
+    w += d;
+    w.y -= dot(d, d) * 0.5 / max(lp.y, 0.05);
   }
   o.world = w;
   o.nrm = normalize(vec3<f32>(ph * 0.3, 1.0, 0.1));
@@ -1542,6 +1557,7 @@ struct GrassV {
     col = mix(col, col * vec3<f32>(1.24, 1.04, 0.55), clump * in.uv.y * 0.38);
     col = mix(col, vec3<f32>(0.22, 0.18, 0.07), smoothstep(0.86, 0.97, n2(floor(in.world.xz * 1.35))) * (1.0 - in.uv.y) * 0.4);
     col = mix(col, vec3<f32>(0.46, 0.6, 0.15), smoothstep(0.88, 0.98, n2(in.world.xz * 2.8 + vec2<f32>(in.uv.y * 3.0, 1.1))) * in.uv.y * 0.38);
+    col = mix(col * (0.88 + 0.24 * in.tone), col * vec3<f32>(1.25, 1.1, 0.6), smoothstep(0.6, 1.0, in.tone) * in.uv.y * 0.45);
   }
   let rib = smoothstep(0.1, 0.0, abs(in.uv.x - 0.5));
   col *= 0.44 + 0.16 * n2(in.world.xz * 1.6 + vec2<f32>(in.uv.y, 0.3)) + 0.08 * n2(in.uv * vec2<f32>(18.0, 7.0)) - rib * 0.14;
