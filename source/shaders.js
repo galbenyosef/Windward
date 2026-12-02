@@ -226,7 +226,9 @@ fn shoreFetch(xz: vec2<f32>) -> ShoreS {
   o.foam = s.w;
   o.wet = max(w.x, w.z * 0.55);
   o.bed = w.y;
-  o.inside = 1.0;
+  // 0 on the grid rim, 1 a few metres in, so the sheet can ease into the open sea.
+  let edge = min(min(fi, fj), min(SH.nx - 1.0 - fi, SH.nz - 1.0 - fj));
+  o.inside = smoothstep(1.0, 16.0, edge);
   o.eta = o.bed + o.h;
   return o;
 }
@@ -712,10 +714,10 @@ fn terrainAlbedo(xz: vec2<f32>, y: f32, n: vec3<f32>) -> vec3<f32> {
   let debris = mix(vec3<f32>(0.08, 0.052, 0.026), vec3<f32>(0.16, 0.11, 0.048), g.z);
   let debrisK = forest * smoothstep(0.32, 0.7, clump) * (0.4 + 0.45 * g.y);
   grassC = mix(grassC, mix(soil, debris, g.y), debrisK * 0.9);
-  let mossC = mix(vec3<f32>(0.028, 0.16, 0.026), vec3<f32>(0.1, 0.24, 0.048), g.z);
-  let mossK = sat(moist * 0.65 + forest * 0.85) * smoothstep(0.16, 0.52, clump)
-    * (0.4 + 0.6 * g.x) * (1.0 - smoothstep(0.35, 0.7, slope));
-  grassC = mix(grassC, mossC, mossK * 0.9);
+  let mossC = mix(vec3<f32>(0.02, 0.18, 0.03), vec3<f32>(0.08, 0.28, 0.05), g.z);
+  let mossK = sat(moist * 0.4 + forest * 1.05) * smoothstep(0.02, 0.32, clump)
+    * (0.62 + 0.38 * g.x) * (1.0 - smoothstep(0.42, 0.78, slope));
+  grassC = mix(grassC, mossC, mossK);
   var litter = mix(vec3<f32>(0.038, 0.048, 0.02), vec3<f32>(0.09, 0.068, 0.032), g.y);
   litter = mix(litter, vec3<f32>(0.16, 0.12, 0.05), smoothstep(0.78, 0.94, g.z) * 0.7);
   grassC = mix(grassC, litter, forest * 0.68 * smoothstep(0.14, 0.55, clump));
@@ -729,8 +731,8 @@ fn terrainAlbedo(xz: vec2<f32>, y: f32, n: vec3<f32>) -> vec3<f32> {
   let salt = smoothstep(1.5, 0.2, y) * smoothstep(-0.12, 0.18, y) * smoothstep(0.6, 0.88, g.z);
   rockC = mix(rockC, vec3<f32>(0.7, 0.68, 0.62), salt * 0.48);
   rockC = mix(rockC, vec3<f32>(0.32, 0.36, 0.2), smoothstep(0.58, 0.84, g.x) * (1.0 - slope) * 0.42);
-  let rockMoss = smoothstep(0.32, 0.82, n.y) * smoothstep(0.22, 0.68, moist + clump * 0.5) * (0.28 + 0.72 * g.z);
-  rockC = mix(rockC, mossC * 0.9, rockMoss * 0.68);
+  let rockMoss = smoothstep(0.2, 0.72, n.y) * smoothstep(0.1, 0.48, moist + clump * 0.55) * (0.45 + 0.55 * g.z);
+  rockC = mix(rockC, mossC, rockMoss * 0.88);
   return sandC * sandW + grassC * grassW + rockC * rock;
 }
 
@@ -1339,8 +1341,8 @@ struct MeshOut {
       let lip = smoothstep(0.7, 0.95, ring);
       alb *= (0.5 + 0.5 * groove) * (0.78 + 0.34 * fibre) * (0.75 + 0.5 * blotch) * (0.82 + 0.36 * crack) * (1.0 + 0.22 * lip);
       alb = mix(alb, vec3<f32>(0.40, 0.42, 0.33), smoothstep(0.58, 0.85, blotch) * 0.35);
-      let lichen = smoothstep(0.55, 0.8, blotch) * smoothstep(0.4, 2.2, in.uv.y) * (1.0 - smoothstep(5.5, 8.5, in.uv.y));
-      alb = mix(alb, alb * vec3<f32>(0.7, 1.08, 0.58) + vec3<f32>(0.012, 0.035, 0.008), lichen * 0.55);
+      let lichen = smoothstep(0.4, 0.7, blotch) * (1.0 - smoothstep(0.02, 2.2, in.uv.y));
+      alb = mix(alb, vec3<f32>(0.04, 0.22, 0.05), lichen * 0.82);
       alb *= mix(0.62, 1.0, smoothstep(0.0, 1.4, in.uv.y));
       n = normalize(n + vec3<f32>(0.0, (ring - 0.5) * 1.1 * groove + (crack - 0.5) * 0.3, 0.0) + ((fibre - 0.5) * 0.4 + (crack - 0.5) * 0.25) * cross(n, vec3<f32>(0.0, 1.0, 0.0)));
       gloss = 0.04 + 0.06 * F.wx.y * groove;
@@ -1354,7 +1356,7 @@ struct MeshOut {
       alb *= strata * (0.68 + 0.48 * g0) * (0.82 + 0.3 * mid);
       alb *= mix(0.52, 1.0, smoothstep(0.46, 0.56, mid));
       let up = sat(n.y);
-      alb = mix(alb, alb * vec3<f32>(0.58, 0.98, 0.46) + vec3<f32>(0.012, 0.045, 0.008), up * smoothstep(0.5, 0.78, g0) * 0.62);
+      alb = mix(alb, vec3<f32>(0.045, 0.2, 0.04), up * smoothstep(0.32, 0.66, g0) * 0.9);
       alb = mix(alb, alb * vec3<f32>(1.32, 0.64, 0.38), (1.0 - up) * smoothstep(0.64, 0.88, fine) * 0.34);
       let salt = smoothstep(1.05, 0.15, p.y) * smoothstep(-0.35, 0.08, p.y);
       alb = mix(alb, vec3<f32>(0.64, 0.61, 0.55), salt * smoothstep(0.42, 0.74, mid) * 0.48);
@@ -1472,7 +1474,7 @@ struct GrassV {
   let weed = select(0.0, 1.0, inst.w < 0.0);
   let s = sin(inst.z); let c = cos(inst.z);
   let tone = fract(sin(dot(inst.xy, vec2<f32>(12.9898, 78.233))) * 43758.5);
-  var lp = vec3<f32>(p.x * sc * (1.12 - 0.34 * tone), p.y * sc * (0.78 + 0.5 * tone), p.z * sc * (1.12 - 0.34 * tone));
+  var lp = vec3<f32>(p.x * sc * (1.45 - 0.9 * tone), p.y * sc * (0.32 + 1.05 * tone), p.z * sc * (1.45 - 0.9 * tone));
   let fadeEnd = select(F.grassFade, 30.0, inst.z > 7.0);
   let gd = length(inst.xy - F.camPos.xz);
   let keepG = select(1.0, 1.0 - smoothstep(fadeEnd * 0.58, fadeEnd, gd), fadeEnd > 1.0);
@@ -1490,6 +1492,7 @@ struct GrassV {
   let x = lp.x * c - lp.z * s;
   let z = lp.x * s + lp.z * c;
   let ground = sampleField(vec2<f32>(inst.x, inst.y)).x;
+  if (weed < 0.5) { lp.y *= 0.3 + 0.7 * smoothstep(0.12, 1.45, ground); }
   var w = vec3<f32>(inst.x + x, ground + lp.y, inst.y + z);
   var ph = sin(F.time * 0.5 + inst.x * 0.031 + inst.y * 0.017) * 0.7
     + 0.35 * sin(F.time * 1.3 + inst.x * 0.09 + inst.y * 0.07);
@@ -1540,12 +1543,8 @@ struct GrassV {
   let mott = n2(in.world.xz * 0.35);
   var col = mix(vec3<f32>(0.07, 0.22, 0.05), vec3<f32>(0.32, 0.48, 0.12), in.uv.y);
   col = mix(col, mix(vec3<f32>(0.12, 0.28, 0.06), vec3<f32>(0.45, 0.52, 0.16), in.uv.y), mott * 0.5);
-  if (ground < 1.6 && ground > 0.15) {
-    col = mix(vec3<f32>(0.26, 0.3, 0.09), vec3<f32>(0.52, 0.48, 0.2), in.uv.y);
-    col = mix(col, vec3<f32>(0.4, 0.38, 0.16), (1.0 - in.uv.y) * 0.25 * mott);
-  }
   if (ground > 4.0) {
-    col = mix(col, col * vec3<f32>(0.75, 0.85, 0.7), 0.35 * smoothstep(4.0, 10.0, ground));
+    col = mix(col, col * vec3<f32>(0.7, 0.9, 0.72), 0.4 * smoothstep(4.0, 10.0, ground));
   }
   if (in.kind > 0.5) {
     col = mix(vec3<f32>(0.035, 0.15, 0.085), vec3<f32>(0.16, 0.36, 0.15), in.uv.y);
@@ -1553,11 +1552,14 @@ struct GrassV {
     col = mix(col, col * vec3<f32>(0.72, 1.16, 0.82), n2(in.world.xz * 0.2) * 0.4);
     col *= 0.88 + 0.24 * n2(in.world.xz * 3.6 + vec2<f32>(in.uv.y, 0.0));
   } else {
-    let clump = n2(in.world.xz * 0.16);
-    col = mix(col, col * vec3<f32>(1.24, 1.04, 0.55), clump * in.uv.y * 0.38);
-    col = mix(col, vec3<f32>(0.22, 0.18, 0.07), smoothstep(0.86, 0.97, n2(floor(in.world.xz * 1.35))) * (1.0 - in.uv.y) * 0.4);
-    col = mix(col, vec3<f32>(0.46, 0.6, 0.15), smoothstep(0.88, 0.98, n2(in.world.xz * 2.8 + vec2<f32>(in.uv.y * 3.0, 1.1))) * in.uv.y * 0.38);
-    col = mix(col * (0.88 + 0.24 * in.tone), col * vec3<f32>(1.25, 1.1, 0.6), smoothstep(0.6, 1.0, in.tone) * in.uv.y * 0.45);
+    let sp = floor(in.tone * 4.0);
+    var tipc = vec3<f32>(0.08, 0.34, 0.12);
+    if (sp > 0.5) { tipc = vec3<f32>(0.52, 0.68, 0.1); }
+    if (sp > 1.5) { tipc = vec3<f32>(0.7, 0.5, 0.12); }
+    if (sp > 2.5) { tipc = vec3<f32>(0.46, 0.18, 0.05); }
+    col = mix(col * (0.72 + 0.12 * sp), tipc, in.uv.y * 0.75);
+    let dune = smoothstep(1.7, 0.35, ground) * smoothstep(0.05, 0.55, ground);
+    col = mix(col, mix(vec3<f32>(0.34, 0.32, 0.13), vec3<f32>(0.6, 0.48, 0.18), in.uv.y), dune);
   }
   let rib = smoothstep(0.1, 0.0, abs(in.uv.x - 0.5));
   col *= 0.44 + 0.16 * n2(in.world.xz * 1.6 + vec2<f32>(in.uv.y, 0.3)) + 0.08 * n2(in.uv * vec2<f32>(18.0, 7.0)) - rib * 0.14;
@@ -1738,24 +1740,11 @@ fn seaAt(xz: vec2<f32>, scale: f32, depth: f32) -> Sea {
     if (steepShore > 0.72) { As *= 0.72 / steepShore; }
     var omega = sqrt(G * kUse) * spdK * slow;
     if (i == 1) { omega = wP * (kUse / max(kP, 1e-3)) * spdK * slow; }
-    var dirN = dir;
-    // Bed rises inland. Flip an offshore heading so the crest runs up the
-    // beach on every shore. Open water keeps the swell.
-    if (i < 3 && D < 30.0) {
-      let gx = sampleField(xz + vec2<f32>(1.6, 0.0)).x - sampleField(xz - vec2<f32>(1.6, 0.0)).x;
-      let gz = sampleField(xz + vec2<f32>(0.0, 1.6)).x - sampleField(xz - vec2<f32>(0.0, 1.6)).x;
-      let gLen = length(vec2<f32>(gx, gz));
-      if (gLen > 0.03) {
-        let gN = vec2<f32>(gx, gz) / gLen;
-        let coast = dot(dir, gN);
-        let head = dir - gN * min(coast, 0.0) * 2.0;
-        let turn = 1.0 - smoothstep(2.5, 26.0, D);
-        dirN = normalize(mix(head, gN, turn));
-      }
-    }
+    // One heading for the whole crest. A per-vertex turn tears the phase, and
+    // the torn height is a sawtooth along the skyline. The surf itself is the
+    // shallow-water sheet, which runs up the beach.
+    let dirN = dir;
     let drift = (n2(xz * 0.0041 + vec2<f32>(f32(i) * 7.3, 2.0)) + 0.5 * n2(xz * 0.011 + vec2<f32>(3.0, f32(i) * 4.1)) - 0.75) * 4.4 * deepW;
-    // The filmed crest ran offshore under k·dir − ωt. The clock is the other way,
-    // so the same heading runs up the beach.
     let phase = kUse * dot(dirN, xz) + omega * F.time + drift;
     let s = sin(phase);
     let c = cos(phase);
@@ -2083,55 +2072,10 @@ fn seaLod(dist: f32, depth: f32) -> vec2<f32> {
             * smoothstep(0.01, 0.12, graze);
   return vec2<f32>(swell, shape);
 }
-// Shoreline along the bed gradient. dir is landward. xy is the waterline
-// when an inland vertex finds the sea. z is metres seaward: 0 sits on the
-// sand, negative is still inland.
-fn bedGrad(xz: vec2<f32>, rad: f32) -> vec2<f32> {
-  return vec2<f32>(
-    sampleField(xz + vec2<f32>(rad, 0.0)).x - sampleField(xz - vec2<f32>(rad, 0.0)).x,
-    sampleField(xz + vec2<f32>(0.0, rad)).x - sampleField(xz - vec2<f32>(0.0, rad)).x
-  );
-}
-fn coastFind(xz: vec2<f32>, bed: f32, dir: vec2<f32>, cell: f32) -> vec3<f32> {
-  let s = max(cell, 0.8);
-  var walk = dir;
-  var wantSea = false;
-  if (bed >= 0.0) {
-    walk = -dir;
-    wantSea = true;
-  }
-  var prevB = bed;
-  var prevD = 0.0;
-  for (var i = 1; i <= 12; i++) {
-    let d = s * f32(i);
-    let b = sampleField(xz + walk * d).x;
-    var crossed = false;
-    if (wantSea) { crossed = b < 0.0; } else { crossed = b >= 0.0; }
-    if (crossed) {
-      var t = 0.0;
-      if (wantSea) { t = sat(prevB / max(prevB - b, 0.02)); }
-      else { t = sat(-prevB / max(b - prevB, 0.02)); }
-      let hit = mix(prevD, d, t);
-      if (wantSea) {
-        // The beach is only a few metres. Farther inland is sand, not the waterline.
-        if (hit > 4.5) { return vec3<f32>(xz.x, xz.y, -1.0); }
-        let line = xz + walk * (hit + 0.05);
-        return vec3<f32>(line.x, line.y, 0.0);
-      }
-      return vec3<f32>(xz.x, xz.y, hit);
-    }
-    prevB = b;
-    prevD = d;
-  }
-  if (wantSea) { return vec3<f32>(xz.x, xz.y, -1.0); }
-  let b0 = prevD;
-  for (var j = 1; j <= 4; j++) {
-    let d = b0 + 8.0 * f32(j);
-    if (sampleField(xz + walk * d).x >= 0.0) { return vec3<f32>(xz.x, xz.y, d); }
-  }
-  return vec3<f32>(xz.x, xz.y, 80.0);
-}
-fn waterSurf(xz: vec2<f32>, scale: f32, depth: f32, soft: f32) -> vec3<f32> {
+// Open-sea height. A sum of sines in world xz: continuous, so neighbouring
+// vertices cannot jump to a different crest. No sideways offset — a folded
+// edge is a second face standing up beside the sheet.
+fn waterSurf(xz: vec2<f32>, scale: f32, depth: f32) -> f32 {
   let s = seaAt(xz, scale, depth);
   let dist = length(xz - F.camPos.xz);
   let pix = max(dist * F.tanHalf * 2.0 / max(F.res.y, 1.0), 0.004);
@@ -2143,121 +2087,41 @@ fn waterSurf(xz: vec2<f32>, scale: f32, depth: f32, soft: f32) -> vec3<f32> {
   let lod = seaLod(dist, depth);
   let shoal = smoothstep(2.4, 0.45, depth);
   let tipY = mix(mix(1.0, 0.82, smoothstep(3.8, 0.45, depth)), 1.0, shoal);
-  // Stay on the grid. Sideways chop and the sharp tile are what stand
-  // the offshore sheet and the lagoon crests up into a sawtooth.
-  var w = vec3<f32>(
-    xz.x,
-    s.disp.y * mix(0.05, 1.0, geom) * mix(0.15, 1.0, ww.x) * lod.x * tipY * mix(0.4, 1.0, soft),
-    xz.y
-  );
-  w.y += ripAt(xz).x * geom * lod.y * tipY * soft;
-  return w;
+  return s.disp.y * mix(0.05, 1.0, geom) * mix(0.15, 1.0, ww.x) * lod.x * tipY
+    + ripAt(xz).x * geom * lod.y * tipY;
 }
 @vertex fn vsWater(@location(0) uv: vec2<f32>) -> WaterV {
   let ang = uv.x * 6.28318530718;
   let xz = F.gridO + vec2<f32>(cos(ang), sin(ang)) * seaRadius(uv.y);
   let field = sampleField(xz);
-  let bed0 = field.x;
-  let depth = max(-bed0, 0.2);
-  let dist = length(xz - F.camPos.xz);
-  let cell = max(seaCell(dist), 0.45);
-  var g = vec2<f32>(0.0);
-  var gLen = 0.0;
-  // Boundary vertices sit on the waterline at sand height. Displacement
-  // grows only as the grid goes seaward, over many cells.
-  var sea = 80.0;
-  var line = xz;
-  // A 12 m sample on the flat shelf misses the dune. The next vertex then
-  // draws the open sea, and that jump is the sheer wall and the dark gap.
-  if (bed0 > -14.0) {
-    g = bedGrad(xz, 2.0);
-    if (length(g) < 0.04) { g = bedGrad(xz, 8.0); }
-    if (length(g) < 0.04) { g = bedGrad(xz, 32.0); }
-    gLen = length(g);
-  }
-  if (gLen > 0.04) {
-    let found = coastFind(xz, bed0, g / gLen, 1.25);
-    line = found.xy;
-    sea = found.z;
-  } else if (bed0 >= 0.0) {
-    sea = -1.0;
-  }
-  // A dip with sand on both sides is a puddle on the beach, not the sea.
-  if (sea > 0.0 && bed0 > -0.55 && gLen > 0.04) {
-    let up = g / gLen;
-    let rimA = sampleField(xz + up * 2.5).x;
-    let rimB = sampleField(xz - up * 2.5).x;
-    if (rimA > 0.02 && rimB > 0.02) { sea = -1.0; line = xz; }
-  }
-  var w: vec3<f32>;
-  var nrm = vec3<f32>(0.0);
+  let depth = max(-field.x, 0.2);
+  // Offshore: the FFT / Gerstner height. In the surf grid the shallow-water
+  // surface takes over, eased by depth and by the grid rim. Both fields are
+  // continuous, so the outline of the crest stays one curve.
   var wash = 0.0;
-  if (sea <= 0.0) {
-    // On the line, or under a beach puddle. Not an 8 m drop.
-    let bury = select(0.0, min(bed0, 0.0) - 0.45, sea < -0.5);
-    w = vec3<f32>(line.x, bury, line.y);
-  } else {
-    let span = max(cell * 3.0, 4.5);
-    let grow = smoothstep(0.0, span, sea);
-    let scale = mix(1.0, field.y, smoothstep(0.85, 1.0, grow));
-    let soft = smoothstep(0.0, 40.0, sea);
-    w = waterSurf(xz, scale, depth, soft);
-    w = vec3<f32>(mix(xz.x, w.x, grow), mix(0.0, w.y, grow), mix(xz.y, w.z, grow));
-    // Rounded crest in shore distance. Runs toward the beach. Not the phase clock.
-    let adv = F.time * 4.6;
-    let ph = (sea + adv) * 0.31;
-    let top = sat(sin(ph));
-    let hump = top * top * (3.0 - 2.0 * top);
-    let band = smoothstep(0.45, 1.8, sea) * (1.0 - smoothstep(12.0, 22.0, sea));
-    w.y += hump * 0.7 * band;
-    wash = hump * smoothstep(4.2, 0.55, sea);
-    // Past the shelf the shore distance falls back to open sea in one vertex.
-    // That step is the static offshore face. Ease it with the bed around the
-    // vertex so the swell rises over metres, not across one edge.
-    if (sea > 40.0) {
-      let wide = (
-        sampleField(xz + vec2<f32>(18.0, 0.0)).x +
-        sampleField(xz - vec2<f32>(18.0, 0.0)).x +
-        sampleField(xz + vec2<f32>(0.0, 18.0)).x +
-        sampleField(xz - vec2<f32>(0.0, 18.0)).x
-      ) * 0.25;
-      w.y *= smoothstep(-2.0, -26.0, wide);
-    }
-    if (gLen > 0.02 && band > 0.02) {
-      let gN = g / gLen;
-      let dH = 6.0 * top * (1.0 - top) * cos(ph) * 0.31 * 0.7 * band;
-      nrm = vec3<f32>(-gN.x * dH, 1.0, -gN.y * dH);
-    }
-    if (dist > 42.0 && sea < 64.0) {
-      let h = 0.55;
-      let px = waterSurf(xz + vec2<f32>(h, 0.0), scale, depth, soft);
-      let mx = waterSurf(xz - vec2<f32>(h, 0.0), scale, depth, soft);
-      let pz = waterSurf(xz + vec2<f32>(0.0, h), scale, depth, soft);
-      let mz = waterSurf(xz - vec2<f32>(0.0, h), scale, depth, soft);
-      let tx = vec3<f32>(
-        mix(xz.x + h, px.x, grow) - mix(xz.x - h, mx.x, grow),
-        mix(0.0, px.y, grow) - mix(0.0, mx.y, grow),
-        mix(xz.y, px.z, grow) - mix(xz.y, mx.z, grow)
-      );
-      let tz = vec3<f32>(
-        mix(xz.x, pz.x, grow) - mix(xz.x, mz.x, grow),
-        mix(0.0, pz.y, grow) - mix(0.0, mz.y, grow),
-        mix(xz.y + h, pz.z, grow) - mix(xz.y - h, mz.z, grow)
-      );
-      nrm = cross(tx, tz);
-      if (nrm.y < 0.0) { nrm = -nrm; }
-    }
-    let bedW = sampleField(w.xz).x;
-    if (bedW < 0.0) { w.y = max(w.y, min(bedW + 0.05 + dist * 0.008, 0.0)); }
+  var hand = 0.0;
+  let sh = shoreFetch(xz);
+  if (sh.inside > 0.02) {
+    let depthB = max(-sh.bed, 0.0);
+    // Shallow water and the sand are the solver. Deeper than that, the sine.
+    let deep = smoothstep(6.5, 1.3, depthB);
+    let sand = smoothstep(-0.06, 0.1, sh.bed);
+    hand = sh.inside * mix(deep, 1.0, sand);
   }
+  // Skip the sine where the solver owns the vertex outright.
+  var y = 0.0;
+  if (hand < 0.98) { y = waterSurf(xz, field.y, depth); }
+  y = mix(y, sh.eta, hand);
+  wash = sh.foam * hand;
   var o: WaterV;
-  o.world = w;
+  o.world = vec3<f32>(xz.x, y, xz.y);
   o.xz0 = xz;
   o.sheet = 0.0;
-  o.live = smoothstep(0.0, 40.0, max(sea, 0.0));
-  o.nrm = nrm;
+  // Analytic crest normal only where the sine is the surface.
+  o.live = 1.0 - hand;
+  o.nrm = vec3<f32>(0.0);
   o.wash = wash;
-  o.clip = F.viewProj * vec4<f32>(w, 1.0);
+  o.clip = F.viewProj * vec4<f32>(o.world, 1.0);
   return o;
 }
 
@@ -2840,8 +2704,10 @@ fn hidden(clip: vec4<f32>) -> bool {
   }
   let sh0 = shoreFetch(in.xz0);
   let gnd = sampleField(in.world.xz).x;
-  // Inland of the sea-level crossing is sand, not water.
-  if (gnd > in.world.y + 0.045 || gnd > 0.0) { discard; }
+  // A dry dune is sand. The bore is allowed up the beach: it has solver water.
+  // Past the fade the fragment is empty, so the contact is not a hard cut.
+  if (gnd > 0.06 && sh0.h < 0.003) { discard; }
+  if (gnd > in.world.y + 0.2) { discard; }
   let field = sampleField(in.xz0);
   let scale = field.y;
   let bed = field.x;
@@ -3101,7 +2967,14 @@ fn hidden(clip: vec4<f32>) -> bool {
   col += boltOnSurf(in.world, N, 0.22);
 
   col = airMix(col, -V, distS);
-  let alpha = clear;
+  // Still-water line fades across a few centimetres of bed. On the surf
+  // grid the running tongue fades with the solver column instead, so the
+  // wash thins out instead of ending on a polygon edge.
+  let lineA = smoothstep(0.045, -0.05, gnd);
+  var alpha = clear * lineA;
+  if (sh0.inside > 0.2 && gnd > -0.1) {
+    alpha = clear * smoothstep(0.0, 0.05, sh0.h);
+  }
   if (alpha < 0.008 && !haveU) { discard; }
   let aboveT = tonemap(airOver(col, in.clip.xy));
   if (haveU) {

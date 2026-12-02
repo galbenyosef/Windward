@@ -213,8 +213,18 @@ fn seed(@builtin(global_invocation_id) id: vec3<u32>) {
   if (x >= NX || z >= NZ) { return; }
   let b = textureLoad(bedTex, vec2<i32>(i32(x), i32(z)), 0).x;
   var h = 0.0;
-  if (b < 0.0) { h = -b; }
-  textureStore(dstS, vec2<i32>(i32(x), i32(z)), vec4<f32>(h, 0.0, 0.0, 0.0));
+  var vel0 = vec2<f32>(0.0);
+  // Start from the FFT elevation so the first picture is already a wave.
+  // Still water would have to cross the whole grid before anything broke.
+  if (b < -0.12) {
+    let pos0 = cellPos(x, z);
+    let sea0 = ocean(pos0, max(-b, 0.35));
+    h = max(sea0.x - b, 0.0);
+    vel0 = sea0.yz;
+  } else if (b < 0.0) {
+    h = -b;
+  }
+  textureStore(dstS, vec2<i32>(i32(x), i32(z)), vec4<f32>(h, vel0, 0.0));
   let wet = select(0.0, 1.0, b < 0.02);
   textureStore(dstW, vec2<i32>(i32(x), i32(z)), vec4<f32>(wet, b, 0.0, 0.0));
 }
@@ -278,7 +288,9 @@ fn shoreStep(@builtin(global_invocation_id) id: vec3<u32>) {
   }
 
   var hN = h - dt * invDx * (fR.x - fL.x + fU.x - fD.x);
-  hN = clamp(hN, 0.0, 1.8);
+  // Room for the still-water column plus a crest. A fixed 1.8 m ceiling
+  // sank the seaward lip wherever the bed was deeper than that.
+  hN = clamp(hN, 0.0, max(-b, 0.0) + 1.15);
   let srcA = g2 * (sRx * sRx - sLy * sLy);
   let srcS = g2 * (sUx * sUx - sDy * sDy);
   var pA = h * dot(vel, A) + dt * invDx * (-(fR.y - fL.y) - (fU.z - fD.z) + srcA);
@@ -423,28 +435,18 @@ fn shoreStep(@builtin(global_invocation_id) id: vec3<u32>) {
   ground *= exp(-dt * 0.032);
   if (hN > 0.08) { ground *= exp(-dt * 0.28); }
 
-  // Submerged face only — the FFT mesh owns the wave. Sand stays free so a
-  // thin bore can run up, and foam is the fold, not every positive crest.
-  let face = smoothstep(0.04, -0.35, b) * smoothstep(-1.3, -0.45, b);
-  let swash = smoothstep(-0.02, 0.06, b) * smoothstep(0.42, 0.08, b);
-  if (face > 0.02 || swash > 0.02) {
+  // FFT Dirichlet at the seaward lip. Deeper than the wash, a light tie
+  // keeps the sheet with the open sea. The sand and the breaker depths
+  // are the flux alone, so a crest can shoal and run up.
+  let lip = smoothstep(0.88, 0.985, off);
+  let tie = smoothstep(-0.65, -2.0, b) * (1.0 - lip);
+  let pull = max(lip, tie * 0.4);
+  if (pull > 0.02 && b < -0.2) {
     let posC = cellPos(x, z);
-    let sea = ocean(posC, max(-b, 0.35));
-    if (face > 0.02) {
-      let hO = max(sea.x - b, 0.0);
-      hN = mix(hN, hO, face);
-      vel = mix(vel, sea.yz, face);
-      foamN = max(foamN, fftFold(posC) * face * smoothstep(0.06, 0.22, sea.x));
-    }
-    if (swash > 0.02) {
-      let crest = smoothstep(0.04, 0.22, sea.x);
-      hN = max(hN, crest * swash * 0.055);
-      vel += (-U.sea) * crest * swash * 1.1;
-      foamN = max(foamN, fftFold(posC) * crest * swash);
-    }
-  }
-  if (b > 0.0 && hN > 0.08) {
-    hN = mix(hN, 0.08, smoothstep(0.0, 0.2, b));
+    let sea = ocean(posC, max(-b, 0.4));
+    hN = mix(hN, max(sea.x - b, 0.0), pull);
+    vel = mix(vel, sea.yz, pull);
+    foamN = max(foamN, fftFold(posC) * lip * smoothstep(0.05, 0.22, sea.x));
   }
   if (x < 4u || x + 4u >= NX) {
     let edge = select(f32(x) / 4.0, f32(NX - 1u - x) / 4.0, x + 4u >= NX);

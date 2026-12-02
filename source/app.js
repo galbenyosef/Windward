@@ -387,7 +387,7 @@ function makePalm(seed, lod) {
   let last = null;
   const barkTone = [0.32 + age * 0.1 + family * 0.01, 0.28 + age * 0.06, 0.24 + age * 0.05];
   // S-curve / lateral wander — stronger on coastal and old families.
-  const bowZ = (rnd() - 0.5) * (family === 2 ? 0.32 : family === 3 ? 0.22 : 0.14);
+  const bowZ = (rnd() - 0.5) * (family === 2 ? 0.4 : family === 3 ? 0.28 : 0.16);
   const bowX = (rnd() - 0.5) * (family === 2 ? 0.14 : 0.08);
   const taper = family === 3 ? 0.038 : 0.028;
   for (let i = 0; i <= rings; i++) {
@@ -398,8 +398,8 @@ function makePalm(seed, lod) {
     const X = Math.hypot(X0[0], X0[1], X0[2]) < 0.2 ? unit(cross(T, [0, 1, 0])) : X0;
     const Z = unit(cross(X, T));
     // Oval cross-section + scar bumps along the height.
-    const oval = 0.9 + 0.12 * Math.sin(t * 9.0 + seed);
-    const scar = 1 + (0.04 + age * 0.02) * Math.sin(t * 22.0 + seed * 0.7);
+    const oval = 0.72 + 0.28 * Math.sin(t * 1.6 + seed);
+    const scar = 1 + (family === 1 ? 0.12 : 0.055) * Math.sin(t * [12, 4, 2][lod] * 6.28);
     const r = (trunkFat - taper * t + 0.16 * Math.exp(-s / 0.45) + 0.055 * smooth01(0.92, 1, t)) * scar;
     const row = [];
     for (let k = 0; k <= sides; k++) {
@@ -487,8 +487,8 @@ function makePalm(seed, lod) {
     const young = sat(1 - age / 0.3), old = sat((age - 0.72) / 0.28);
     const hue = ((seed * 17 + j * 13) % 97) / 97;
     const green = dead ? [0.28, 0.2, 0.1] : [
-      0.065 + young * 0.07 + old * 0.11 + hue * 0.045,
-      0.14 + young * 0.08 + old * 0.02 + (1 - hue) * 0.035,
+      0.05 + young * 0.08 + old * 0.1 + hue * 0.04,
+      0.2 + young * 0.09 + old * 0.02 + (1 - hue) * 0.04,
       0.035 + young * 0.015 + old * 0.01];
     for (let side = -1; side <= 1; side += 2) {
       for (let i = 0; i < per; i++) {
@@ -814,16 +814,16 @@ function makeMossClump(seed) {
     const ang = rnd() * 6.2832;
     const r = rnd() * (0.16 + form * 0.05);
     const ox = Math.cos(ang) * r, oz = Math.sin(ang) * r;
-    const dead = rnd() < 0.1;
+    const dead = rnd() < 0.08;
     const col = dead
-      ? [0.24 + rnd() * 0.08, 0.22 + rnd() * 0.06, 0.09]
-      : [0.06 + rnd() * 0.06 + form * 0.01, 0.26 + rnd() * 0.14 + form * 0.02, 0.05 + rnd() * 0.05];
-    const nLeaf = 3 + ((rnd() * 3) | 0);
+      ? [0.2 + rnd() * 0.06, 0.18 + rnd() * 0.05, 0.07]
+      : [0.03 + rnd() * 0.04, 0.3 + rnd() * 0.12 + form * 0.015, 0.05 + rnd() * 0.04];
+    const nLeaf = 4 + ((rnd() * 3) | 0);
     for (let k = 0; k < nLeaf; k++) {
-      const a = ang + (k - 1) * 0.4 + rnd() * 0.3;
-      addLeaflet(m, ox, 0.002 + rnd() * 0.02, oz,
-        Math.cos(a) * 0.4, 0.7 + form * 0.12 + rnd() * 0.45, Math.sin(a) * 0.4,
-        0.04 + rnd() * (0.08 + form * 0.02), 0.008 + rnd() * 0.02, col, 0.32 + rnd() * 0.38, (rnd() - 0.5) * 0.5);
+      const a = ang + (k - 1) * 0.35 + rnd() * 0.25;
+      addLeaflet(m, ox, rnd() * 0.012, oz,
+        Math.cos(a) * 0.25, 0.85 + form * 0.08 + rnd() * 0.3, Math.sin(a) * 0.25,
+        0.03 + rnd() * (0.05 + form * 0.012), 0.012 + rnd() * 0.016, col, 0.18 + rnd() * 0.22, (rnd() - 0.5) * 0.3);
     }
   }
   return m;
@@ -955,10 +955,11 @@ function ecoPrefs(x, z, h, sl) {
   return { moist, shade, nearWater, beachEdge, jungle, cluster: clusterField(x, z) };
 }
 
-// A limb: a tapering tube with wood for a surface. flare swells the foot into buttress roots.
+// A limb: tapering wood. Cross-section is oval with a spiral flute.
+// flare above ~1.5 climbs as four buttress lobes; below that it is a short root swell.
 function addLimb(m, pts, r0, r1, sides, col, sway0, sway1, flare) {
   tube(m, pts, sides, true, (t, ang, len) => [
-    (r0 + (r1 - r0) * t) * (1 + (flare ? flare * Math.pow(1 - t, 5) * (0.5 + Math.max(0, Math.cos(ang * 3 + flare * 40))) : 0)),
+    (r0 + (r1 - r0) * t) * (1 + 0.12 * Math.cos(ang) + 0.1 * Math.sin(ang * 3 + t * 8) + (flare ? flare * Math.pow(1 - t, flare > 1.5 ? 2 : 5) * (0.5 + Math.max(0, Math.cos(ang * (flare > 1.5 ? 4 : 3)))) : 0)),
     col[0], col[1], col[2], sway0 + (sway1 - sway0) * t, WOOD, ang / 6.2832, len]);
 }
 
@@ -1003,27 +1004,27 @@ function addCrownShell(m, cx, cy, cz, size, flat, yaw, petals, contrast, col, sw
   }
 }
 
-// Forest canopy trees with distinct silhouettes: spreading, emergent, rounded, multi-stem,
-// sparse irregular, slender coastal. Leaf masses stay CROWN for the shader leaf cells.
+// Tropical canopy. 0 rain tree, 1 kapok, 2 breadfruit, 3 fig, 4 frangipani, 5 pandanus.
+// Leaf masses stay CROWN for the shader leaf cells.
 function makeTree(seed, lod) {
   const sd = (seed | 0) || 1, rnd = seeded(sd * 13 + 5), m = new Mesh();
   const form = Math.abs(sd) % 6;
-  // 0 spreading · 1 emergent · 2 dense round · 3 multi-stem · 4 sparse · 5 slender
-  const th = form === 1 ? 0.55 + rnd() * 0.28 : form === 5 ? 0.42 + rnd() * 0.18 : form === 2 ? 0.32 + rnd() * 0.14 : 0.38 + rnd() * 0.22;
-  const lean = form === 5 ? (rnd() - 0.5) * 0.28 : (rnd() - 0.5) * (form === 4 ? 0.2 : 0.12);
-  const bow = (rnd() - 0.5) * (form === 4 ? 0.12 : 0.07);
-  const r0 = form === 5 ? 0.016 + rnd() * 0.008 : form === 1 ? 0.028 + rnd() * 0.012 : 0.022 + rnd() * 0.012;
+  // 0 rain tree · 1 kapok · 2 breadfruit · 3 fig · 4 frangipani · 5 pandanus
+  const th = form === 1 ? 0.68 + rnd() * 0.16 : form === 5 ? 0.4 + rnd() * 0.1 : form === 2 ? 0.33 + rnd() * 0.09 : 0.37 + rnd() * 0.12;
+  const lean = form === 5 ? (rnd() - 0.5) * 0.34 : (rnd() - 0.5) * (form === 4 ? 0.28 : 0.1);
+  const bow = (rnd() - 0.5) * (form === 4 ? 0.18 : 0.06);
+  const r0 = form === 5 ? 0.014 + rnd() * 0.005 : form === 1 ? 0.04 + rnd() * 0.008 : 0.028 + rnd() * 0.008;
   const bark = [0.18 + rnd() * 0.08, 0.14 + rnd() * 0.06, 0.1 + rnd() * 0.04];
-  const at = (t, L) => [(L || lean) * t * t + bow * Math.sin(t * 3.1416), th * t, bow * 0.6 * Math.sin(t * 2.2)];
-  const rings = [7, 4, 2][lod];
+  const at = (t, L) => [(L || lean) * t * t + bow * Math.sin(t * 3.1 + t * 8), th * t, bow * Math.sin(t * 2.2 + form)];
+  const rings = [12, 5, 2][lod];
   const buildTrunk = (L, fat, flareK) => {
     const pts = [];
-    for (let i = 0; i <= rings; i++) pts.push(at(Math.pow(i / rings, 1.55), L));
+    for (let i = 0; i <= rings; i++) pts.push(at(Math.pow(i / rings, 1.35), L));
     if (lod === 2) pts.push([L || lean, th + 0.2, 0]);
     addLimb(m, pts, fat, fat * 0.55, [16, 8, 4][lod], bark, 0, 0.012, lod < 2 ? flareK : 0);
     return pts;
   };
-  const flare = (form === 1 ? 1.0 : 0.55) + rnd() * 0.85;
+  const flare = (form === 1 ? 2.55 : form === 3 ? 1.8 : 0.5) + rnd() * 0.2;
   buildTrunk(lean, r0, flare);
   if (form === 3) {
     // Extra stems. The random draws run at every level of detail so the crown above them
@@ -1048,20 +1049,20 @@ function makeTree(seed, lod) {
   }
   // flat: pad squash. contrast: depth of the bites in the outline. spread: plan radius.
   const fam = [
-    { flat: 0.42, petals: 5, contrast: 0.48, spread: 0.36, size: 1.05, lobes: 6, stack: 0.02 },
-    { flat: 0.82, petals: 3, contrast: 0.28, spread: 0.15, size: 0.84, lobes: 5, stack: 0.18 },
-    { flat: 0.58, petals: 4, contrast: 0.22, spread: 0.22, size: 1.0, lobes: 7, stack: 0.04 },
-    { flat: 0.5, petals: 4, contrast: 0.36, spread: 0.3, size: 0.92, lobes: 6, stack: 0.05 },
-    { flat: 0.36, petals: 3, contrast: 0.6, spread: 0.42, size: 0.88, lobes: 5, stack: 0.0 },
-    { flat: 0.7, petals: 3, contrast: 0.34, spread: 0.13, size: 0.7, lobes: 4, stack: 0.12 }
+    { flat: 0.32, petals: 5, contrast: 0.4, spread: 0.44, size: 1.1, lobes: 7, stack: 0 },
+    { flat: 0.8, petals: 3, contrast: 0.2, spread: 0.16, size: 0.76, lobes: 5, stack: 0.22 },
+    { flat: 0.64, petals: 5, contrast: 0.16, spread: 0.26, size: 1.12, lobes: 6, stack: 0.02 },
+    { flat: 0.46, petals: 4, contrast: 0.38, spread: 0.4, size: 0.98, lobes: 7, stack: 0.03 },
+    { flat: 0.4, petals: 3, contrast: 0.55, spread: 0.3, size: 0.72, lobes: 4, stack: 0.05 },
+    { flat: 0.5, petals: 6, contrast: 0.48, spread: 0.22, size: 0.64, lobes: 5, stack: 0.08 }
   ][form];
   const lobes = fam.lobes + (Math.abs(sd) % 2);
   const spread = fam.spread * (0.86 + rnd() * 0.28);
   const hue = rnd();
   const green = [
-    0.032 + hue * 0.055 + (form === 4 ? 0.025 : 0),
-    0.085 + hue * 0.07 + (form === 2 ? 0.03 : 0),
-    0.018 + (1 - hue) * 0.028
+    0.04 + hue * 0.04 + (form === 4 ? 0.02 : 0),
+    0.15 + hue * 0.05 + (form === 2 ? 0.045 : 0),
+    0.02 + (1 - hue) * 0.02
   ];
   const dens = form === 2 ? 1.06 : form === 4 ? 0.86 : 1;
   const tone = [green[0] * dens, green[1] * dens, green[2] * dens];
@@ -1273,19 +1274,17 @@ function makeSkiff() {
 // Grass tuft.
 function grassGeom() {
   const pos = [], uv = [], idx = [];
-  for (let a = 0; a < 11; a++) {
-    const ang = a * 2.399 + (a * 0.17) % 1.1;
-    const c = Math.cos(ang), s = Math.sin(ang);
-    const lean = 0.1 + (a % 5) * 0.07 + (a === 2 ? 0.14 : 0);
-    const h = 0.35 + (a % 5) * 0.12 + ((a * 3) % 5) * 0.06;
-    const w0 = 0.022 + (a % 4) * 0.01;
-    const foot = 0.03 + (a % 4) * 0.035;
+  // Five blade habits in one tuft: reed, broad tropical, arching sedge, carpet, strap.
+  const H = [0.82, 0.4, 0.98, 0.18, 0.6], W = [0.011, 0.054, 0.022, 0.009, 0.032], B = [0.03, 0.11, 0.2, 0, 0.07];
+  for (let a = 0; a < 12; a++) {
+    const sp = a % 5, ang = a * 2.513 + (a * 0.19) % 1.2, c = Math.cos(ang), s = Math.sin(ang);
+    const lean = 0.04 + sp * 0.07, h = H[sp], w0 = W[sp], bow = B[sp], foot = 0.015 + (a & 3) * 0.016;
     const base = pos.length / 3;
-    for (const [tt, wk] of [[0, 1], [0.5, 0.72], [1, 0.08 + (a % 3) * 0.04]]) {
-      const off = foot + lean * h * tt * tt;
+    for (const [tt, wk] of [[0, 1], [0.46, sp == 1 ? 0.88 : 0.52], [1, sp == 1 ? 0.24 : 0.05]]) {
+      const off = foot + lean * h * tt * tt + bow * Math.sin(tt * 3.14);
       for (const side of [-1, 1]) {
         const px = side * w0 * wk;
-        pos.push(px * c + off * s, h * tt, px * s - off * c);
+        pos.push(px * c + off * s, h * tt * (1 - bow * tt * 0.4), px * s - off * c);
         uv.push(side > 0 ? 1 : 0, tt);
       }
     }
@@ -3553,9 +3552,8 @@ async function main() {
       const tall = (h < 4 ? 6.2 : 7.2) + inland * (5.5 + rnd() * 3) + rnd() * 4;
       const sy = 0.78 + rnd() * 0.5;
       const tint = [0.72 + rnd() * 0.4, 0.74 + rnd() * 0.32, 0.68 + rnd() * 0.35];
-      // Habitat picks the architecture, not the density. Coastal trees are slender or
-      // sparse, ridges take the open crowns, wet flats the round and multi-stem, deep
-      // cover the emergents. Ground cover is a separate pass.
+      // Habitat picks the species. Coast: pandanus and frangipani. Ridges: those plus
+      // kapok. Wet flats: breadfruit and fig. Deep cover: kapok, breadfruit, fig.
       const seeds = [31, 48, 65, 82, 99, 116, 133, 150, 167, 184, 201, 218];
       const coast = h < 4.5 && inland < 0.35;
       const ridge = !coast && s > 0.22 && h > 3.2;
@@ -3741,40 +3739,43 @@ async function main() {
         scatter.add(pick(climbIds, x, z), x, h, z, og() * 6.28, 1.15 + og() * 1.2, tint, 0.9 + og() * 0.4, 0.95 + og() * 0.35, og());
         vines++;
       }
-      // Moss / low cover: shade + moisture pockets; bare clearings stay clear.
-      for (let i = 0; i < mossBudget * 26 && mossN < mossBudget; i++) {
+      // Moss carpet in shade. Sunlit dry ground stays bare. Leave room for trunks and rocks.
+      const mossFloor = mossBudget * 0.62;
+      for (let i = 0; i < mossBudget * 26 && mossN < mossFloor; i++) {
         const x = (og() - 0.5) * 440, z = (og() - 0.5) * 380;
         const h = fieldSample(world, x, z), sl = fieldSlope(world, x, z);
-        if (h < 0.35 || h > 18 || sl > 0.55) continue;
+        if (h < 0.45 || h > 18 || sl > 0.55) continue;
         const eco = ecoPrefs(x, z, h, sl);
-        if (eco.shade > 0.55 && eco.cluster < 0.2) continue;
-        const dens = eco.moist * 0.55 + eco.shade * 0.45 + eco.jungle * 0.4 + eco.nearWater * 0.15;
-        if (dens < 0.22 || og() > dens * dens * 0.7 + dens * 0.3) continue;
-        const dead = og() < 0.14;
+        if (eco.shade < 0.16 && eco.moist < 0.28) continue;
+        const dens = eco.shade * 0.7 + eco.moist * 0.35 + eco.jungle * 0.3;
+        if (dens < 0.2 || og() > dens * dens * 0.65 + dens * 0.35) continue;
+        const dead = og() < 0.1;
         const tint = dead
-          ? [0.75 + og() * 0.2, 0.6 + og() * 0.15, 0.38 + og() * 0.1]
-          : [0.95 + og() * 0.25, 1.15 + og() * 0.2, 0.85 + og() * 0.2];
-        const sc = 1.6 + og() * 2.2 + eco.moist * 0.7;
-        scatter.add(pick(mossIds, x, z), x, h + 0.005, z, og() * 6.28, sc, tint, 0.5 + og() * 0.4, 0.65 + og() * 0.45, og());
+          ? [0.7 + og() * 0.15, 0.55 + og() * 0.12, 0.32]
+          : [0.7 + og() * 0.2, 1.2 + og() * 0.15, 0.72 + og() * 0.12];
+        const sc = 1.8 + og() * 2.4 + eco.shade * 0.8;
+        scatter.add(pick(mossIds, x, z), x, h + 0.004, z, og() * 6.28, sc, tint, 0.2 + og() * 0.16, 0.4 + og() * 0.25, og());
         mossN++;
-        if (mossN < mossBudget && og() < 0.55 + dens * 0.35) {
+        if (mossN < mossFloor && og() < 0.55 + dens * 0.35) {
           const a = og() * 6.28, d = 0.18 + og() * (0.55 + dens);
           const x2 = x + Math.cos(a) * d, z2 = z + Math.sin(a) * d;
           const h2 = fieldSample(world, x2, z2);
-          if (h2 > 0.3 && h2 < 18 && fieldSlope(world, x2, z2) < 0.55) {
-            scatter.add(pick(mossIds, x2, z2), x2, h2 + 0.005, z2, og() * 6.28, sc * (0.45 + og() * 0.55), tint, 0.5, 0.55 + og() * 0.35, og());
+          if (h2 > 0.35 && h2 < 18 && fieldSlope(world, x2, z2) < 0.55) {
+            scatter.add(pick(mossIds, x2, z2), x2, h2 + 0.004, z2, og() * 6.28, sc * (0.45 + og() * 0.55), tint, 0.2, 0.35, og());
             mossN++;
           }
         }
       }
-      // Moss on rock crowns — structure reclaim.
       for (let i = 0; i < rockSites.length && mossN < mossBudget; i += 4) {
-        if (og() > 0.35) continue;
+        if (og() > 0.62) continue;
         const rx = rockSites[i], rz = rockSites[i + 1], rh = rockSites[i + 2], rsc = rockSites[i + 3];
-        const eco = ecoPrefs(rx, rz, rh, fieldSlope(world, rx, rz));
-        if (eco.moist < 0.15 && eco.cluster < 0.28) continue;
-        scatter.add(pick(mossIds, rx, rz), rx, rh + rsc * 0.18, rz, og() * 6.28, 0.85 + rsc * 0.75,
-          [0.7 + og() * 0.25, 0.9 + og() * 0.18, 0.65 + og() * 0.2], 0.45, 0.5 + og() * 0.3, og());
+        scatter.add(pick(mossIds, rx, rz), rx, rh + rsc * 0.16, rz, og() * 6.28, 0.75 + rsc * 0.6, [0.65, 1.05, 0.62], 0.26, 0.35, og());
+        mossN++;
+      }
+      for (let i = 0; i < treeSites.length && mossN < mossBudget; i += 4) {
+        const tx = treeSites[i], tz = treeSites[i + 1], th = treeSites[i + 2], a = og() * 6.28;
+        if (ecoPrefs(tx, tz, th, fieldSlope(world, tx, tz)).shade < 0.18) continue;
+        scatter.add(pick(mossIds, tx, tz), tx + Math.cos(a) * 0.18, th + og(), tz + Math.sin(a) * 0.18, a, 0.65, [0.62, 1.08, 0.66], 0.24, 0.3, og());
         mossN++;
       }
       // Surface roots under dense canopy.
@@ -3883,13 +3884,12 @@ async function main() {
       const w = warpXZ(x, z, 9, 0.02);
       const patch = vnoise(w[0] * 0.022, w[1] * 0.022) * 0.5 + vnoise(w[0] * 0.055 + 3, w[1] * 0.055) * 0.35 + vnoise(w[0] * 0.13 + 7, w[1] * 0.13) * 0.15;
       const fine = vnoise(w[0] * 0.09 + 4, w[1] * 0.09);
-      const fromBeach = Math.hypot(x - beach.x, z - beach.z);
       const under = forestMask(x, z, h, sl);
       const eco = ecoPrefs(x, z, h, sl);
       let d = 0;
-      if (h > 0.2 && h < 1.35 && sl < 0.28 && fromBeach > 10 && fromBeach < 90) {
-        // Dune fringe: soft rise from open sand into beach→jungle transition.
-        d = Math.max(d, smooth01(0.22, 0.55, patch) * smooth01(0.28, 0.18, sl) * (0.55 + 0.45 * fine) * (0.7 + 0.3 * eco.beachEdge));
+      if (h > 0.12 && h < 1.7 && sl < 0.34) {
+        // Dune fringe follows height, so blades thin out onto open sand instead of a ring.
+        d = Math.max(d, smooth01(0.3, 0.66, patch) * smooth01(0.34, 0.16, sl) * (0.4 + 0.6 * fine) * smooth01(0.1, 0.85, h));
       }
       if (h > 1.05 && h < 28 && sl < 0.55) {
         let meadow = smooth01(0.18, 0.52, patch) * smooth01(0.55, 0.32, sl);
@@ -3912,11 +3912,11 @@ async function main() {
       if (rnd() > dens * dens * 0.92 + dens * 0.08) continue;
       const fine = vnoise(x * 0.09 + 4, z * 0.09);
       const under = forestMask(x, z, h, sl);
-      let sc = h < 1.4
-        ? 0.1 + dens * (0.18 + fine * 0.14)
+      let sc = h < 1.6
+        ? 0.04 + dens * h * (0.2 + fine * 0.1)
         : under > 0.4
-          ? 0.16 + dens * (0.26 + rnd() * 0.22)
-          : 0.26 + dens * (0.4 + fine * 0.35 + rnd() * 0.5);
+          ? 0.14 + dens * (0.22 + rnd() * 0.2)
+          : 0.22 + dens * (0.38 + fine * 0.32 + rnd() * 0.55);
       sc *= 0.7 + rnd() * 0.55;
       grassList.push(x, z, rnd() * 6.28, sc);
     }
@@ -4163,7 +4163,7 @@ async function main() {
         const h = fieldSample(world, x, z), d = grassDens(x, z, h, fieldSlope(world, x, z));
         if (d < 0.05 || r() > d) continue;
         const u = r(), tall = vnoise(x * 0.05 + 9, z * 0.05 - 4);
-        out.push(x, z, r() * 6.28 + 8, (h < 1.4 ? 0.12 + d * 0.2 : 0.2 + d * 0.34) * (0.4 + 1.1 * u * u) * (0.7 + 0.8 * tall));
+        out.push(x, z, r() * 6.28 + 8, (h < 1.5 ? 0.05 + d * h * 0.22 : 0.18 + d * 0.36) * (0.4 + 1.1 * u * u) * (0.7 + 0.8 * tall));
       }
       return new Float32Array(out);
     }
@@ -4441,7 +4441,6 @@ async function main() {
       if (kind === 'air') return costPace < 3 || (frames & 1) === 0;
       return true;
     }
-    let shoreWarm = 200;
     let fishCam = null, birdNear = 0;
     let stridePh = 0, presentYaw = yaw, hopWas = 0, landKick = 0;
     // Body camera for play only. Captures, the benchmark, and scripted framings stay exact.
@@ -5163,14 +5162,6 @@ async function main() {
         }
         cp.end();
       }
-      // The surf starts from still water and is run forward over the first frames,
-      // so the first picture does not wait for it. A handful of steps, not a dozen submits,
-      // or that catch-up is a stall on the opening frames.
-      for (let k = 0; k < 4 && shoreWarm > 0; k++, shoreWarm--) {
-        const e = device.createCommandEncoder();
-        shoreSim.encode(e, time - shoreWarm * 0.04, 0.04);
-        device.queue.submit([e.finish()]);
-      }
       if (!wp.paused && !NO.shoresim) shoreSim.encode(enc, time, dt);
       if (mode === 2 && !wp.paused && pipes.sim) {
         if (ripClear) {
@@ -5701,8 +5692,11 @@ async function main() {
     }
 
     {
+      // One submit: seed from the FFT, then let the bore start, before the
+      // first picture. Not a per-frame catch-up — that stalled the opening.
       const seedEnc = device.createCommandEncoder();
       shoreSim.seed(seedEnc);
+      for (let i = 0; i < 8; i++) shoreSim.encode(seedEnc, (i + 1) * 0.016, 0.016);
       device.queue.submit([seedEnc.finish()]);
     }
 
