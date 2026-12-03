@@ -870,6 +870,8 @@ function plantReef(world, scatter, q) {
   };
   placeWreck(wreckA, 232, -45, 0.35, 1.15);
   placeWreck(wreckB, 240, 10, 1.1, 1.05);
+  // Huge deep-basin wreck. Own mesh and own rng — does not move the shelf hulls or this sequence.
+  if (globalThis.__wwAncientWreck) globalThis.__wwAncientWreck({ scatter: scatter, world: world, blocks: blocks, bubbles: bubbles, wrecks: wrecks, kelp: kelp, fans: fans, whip: whip, seaVine: seaVine, anem: anem });
   // Abyss soft coral on deep seamounts / basin floor — sparse whip and fans, no garden coral.
   let abyssN = 0;
   const abyssBudget = Math.max(6, Math.round((q.reef || 40) * 0.35));
@@ -880,7 +882,7 @@ function plantReef(world, scatter, q) {
     if (bio.abyss < 0.2 || bed > -11 || bed < -22 || sl > 0.65) continue;
     let near = false;
     for (const h of heads) if (Math.hypot(h.x - x, h.z - z) < 6) { near = true; break; }
-    for (const w of wrecks) if (Math.hypot(w.x - x, w.z - z) < 5) { near = true; break; }
+    for (const w of wrecks) if (Math.hypot(w.x - x, w.z - z) < (w.ancient ? 26 : 5)) { near = true; break; }
     if (near) continue;
     const sc = 0.55 + rnd() * 0.7;
     const tint = [0.45 + rnd() * 0.25, 0.55 + rnd() * 0.3, 0.7 + rnd() * 0.25];
@@ -1067,6 +1069,12 @@ function FishLife(world, reef, q, stacks) {
   // Chromis / grazers colonising each wreck habitat.
   if (reef.wrecks) {
     for (const w of reef.wrecks) {
+      if (w.ancient) {
+        school(0, 20 + rnd() * 14, [w.x, w.y, w.z], 4.2, null, 0);
+        school(4, 2, [w.x + 4, w.y - 2.4, w.z - 1], 2.6, null, 0);
+        school(2, 3, [w.x - 6, w.y - 1.2, w.z + 2], 2.2, null, 0);
+        continue;
+      }
       school(0, (14 + rnd() * 16) * Math.min(f + 0.2, 1.3), [w.x, Math.min(w.y + 0.9, -0.6), w.z], 1.4, null, 0);
       school(2, 2, [w.x + 1.2, Math.min(w.y + 0.6, -0.55), w.z], 0.6, null, 0);
       // Extra soft-school around the deeper wreck.

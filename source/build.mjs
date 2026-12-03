@@ -17,6 +17,7 @@ const deferred = [
   { id: 'ww-deferred-bench', files: ['bench.js'] },
   { id: 'ww-deferred-stream', files: ['stream.js'] },
   { id: 'ww-deferred-places', files: ['places-data.js'] },
+  { id: 'ww-deferred-ancient-wreck', files: ['ancient-wreck.js'] },
 ];
 // Source stays readable. The shipped page is compacted: comments and spare whitespace
 // are removed, but names and template-literal structure stay intact so errors still

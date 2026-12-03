@@ -192,6 +192,11 @@ function coastHeight(x, z) {
   const wreckHollow2 = Math.exp(-((x - 240) * (x - 240)) / 800 - ((z - 10) * (z - 10)) / 650);
   bed -= wreckHollow2 * 1.9;
 
+  // Ancient wreck scour on the flat deep plain (x 336, z -150). Separate from the shelf hulls.
+  // Centre drop is 0.55 m; placement in ancient-wreck.js adds that back when seating the bilge.
+  const ancientHollow = Math.exp(-((x - 336) * (x - 336)) / 2400 - ((z + 150) * (z + 150)) / 900);
+  bed -= ancientHollow * 0.55;
+
   const land = sat(mask + isletM);
   let H = ler(bed, h, land);
 

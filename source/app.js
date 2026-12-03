@@ -3823,6 +3823,11 @@ async function main() {
     // A skiff, so the beach has a scale.
     scatter.add(scatter.proto([makeSkiff()], 2), beach.x + 3.5, beach.h, beach.z + 1.2, byaw - 0.5 + Math.PI * 0.5, 1.15, null, 1);
     walkHits.push(beach.x + 3.5, beach.z + 1.2, 1.1);
+    // Hull generator stays off the critical pack. Direct eval sees Mesh / LEAF / tube.
+    if (!globalThis.__wwAncientWreck) {
+      const awEl = document.getElementById('ww-deferred-ancient-wreck');
+      if (awEl) eval(awEl.textContent);
+    }
     const reef = plantReef(world, scatter, q);
     // How open each plant stands to the trade wind: full on the windward shore, less in the
     // lee of high ground, and less again for the small things under the forest.
@@ -5473,7 +5478,8 @@ async function main() {
         // Proximity to either 1800s wreck habitat (for creaks / bubble bias).
         const w1 = Math.hypot(camX - 232, camZ + 45);
         const w2 = Math.hypot(camX - 240, camZ - 10);
-        audio.wreckNear = under ? Math.max(0, 1 - Math.min(w1, w2) / 18) : 0;
+        const w3 = Math.hypot(camX - 336, camZ + 150);
+        audio.wreckNear = under ? Math.max(0, 1 - Math.min(w1, w2) / 18, 1 - w3 / 42) : 0;
         // Swim-speed water rush while submerged (Abyssal audio cue).
         const spd = Math.hypot(velX, velY, velZ);
         const m = muted ? 0 : 1;
