@@ -30,10 +30,11 @@ Disabling a feature (e.g. grass shadows) to restore Pages is allowed only as a h
 ## Commands
 
 ```bash
-node source/build.mjs          # pack index.html (+ budget gate)
-node source/budget-gate.mjs    # gzip≤400 / brotli≤350 / critical≤200 (AEI Continuous ceilings)
+node source/build.mjs          # pack index.html (+ budget gate, which also runs the security gate)
+node source/budget-gate.mjs    # enforce source/budget-caps.mjs, then the security gate
+node source/security-gate.mjs  # shipped-page network, crypto API, secrets, dependency inventory; writes dist hashes (not a signature)
 node source/wgsl-gate.mjs      # static + WebGPU compile + smoke load + device-loss recovery (required)
 node source/wgsl-gate.mjs --static-only   # reserved-id / ?: scan only
 ```
 
-Pre-commit: `.githooks/pre-commit` runs the static WGSL scan and the budget gate; enable with `git config core.hooksPath .githooks`.
+`node source/budget-gate.mjs --json` and `--skip-security` skip the security gate. Pre-commit: `.githooks/pre-commit` runs the static WGSL scan and the budget gate (and, through that, the security gate); enable with `git config core.hooksPath .githooks`.

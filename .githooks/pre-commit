@@ -1,5 +1,6 @@
 #!/bin/sh
 # Windward: WGSL static scan + showcase budget ceilings.
+# budget-gate.mjs also runs source/security-gate.mjs.
 # Enable: git config core.hooksPath .githooks
 set -e
 cd "$(git rev-parse --show-toplevel)"

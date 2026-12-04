@@ -1,5 +1,9 @@
 source/.wgsl-gate-last.json
 
+# Security gate output. Regenerated each run. Hashes, not signatures.
+dist/windward-release-manifest.json
+dist/windward-sbom.json
+
 # Windward OS runtime (keep skeleton; ignore local execution residue)
 .windward/state/*
 !.windward/state/.gitkeep

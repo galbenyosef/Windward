@@ -3,7 +3,9 @@
  * Showcase budget gate — measure index.html; fail if over cap or ceilings raised.
  *
  * Policy: AEI Continuous owns ceilings. This script only measures + enforces.
- * Usage: node source/budget-gate.mjs [--json] [--skip-build]
+ * After a passing size check it runs source/security-gate.mjs (dev-only; does not
+ * modify index.html). --json and --skip-security skip that second step.
+ * Usage: node source/budget-gate.mjs [--json] [--skip-build] [--skip-security]
  */
 import { readFileSync, existsSync } from 'fs';
 import { gzipSync, brotliCompressSync, constants as zc } from 'zlib';
@@ -133,6 +135,16 @@ if (!existsSync(indexPath)) fail('index.html missing — run node source/build.m
 
 const htmlBuf = readFileSync(indexPath);
 const m = measure(htmlBuf);
+
+// Before the size report, so a successful build's last lines stay the size
+// check and "budget-gate passed" (the WGSL gate prints those two).
+if (!wantJson && !process.argv.includes('--skip-security')) {
+  const sec = spawnSync(process.execPath, [join(root, 'source', 'security-gate.mjs')], {
+    cwd: root,
+    stdio: 'inherit',
+  });
+  if (sec.status !== 0) process.exit(sec.status || 1);
+}
 
 if (wantJson) {
   console.log(JSON.stringify(m, null, 2));

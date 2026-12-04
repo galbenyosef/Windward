@@ -151,6 +151,19 @@ A free-time open-source experiment. The founder works in multimedia, video, and 
 
 Main inspiration: [Abyssal Garden](https://github.com/Noniv/abyssal-garden) by Maksymilian Dendura.
 
+## Security
+
+Windward does not implement cryptography. The public site is one HTML file served by GitHub Pages. Transport security is the host's HTTPS. Checking that a copy of the file is the one this repository built is a separate question, and this repository does not yet sign releases.
+
+Inventory, supply chain, signing options, and post-quantum posture:
+
+- [WINDWARD_SECURITY.md](WINDWARD_SECURITY.md)
+- [WINDWARD_CRYPTO_INVENTORY.md](WINDWARD_CRYPTO_INVENTORY.md)
+- [WINDWARD_SUPPLY_CHAIN.md](WINDWARD_SUPPLY_CHAIN.md)
+- [WINDWARD_SECURITY_ROADMAP.md](WINDWARD_SECURITY_ROADMAP.md)
+
+`node source/security-gate.mjs` checks the shipped page for unexpected network references, Web Crypto and other cryptographic APIs, secret-shaped strings, and third-party npm dependencies. It writes a SHA-256 manifest and a small SBOM under `dist/`. Those files are integrity notes, not signatures. The size gate runs the same check after it measures the page.
+
 ## License
 
 [MIT](LICENSE). The idea of a single-file procedural WebGPU world, and the shape of the controls, comes from Abyssal Garden (also MIT). The coast, shaders, and page are written for this project.

@@ -10,6 +10,10 @@ Shader and pipeline success means `node source/wgsl-gate.mjs` reports **STATIC O
 
 `criticalGzip` stays under 200 KiB. `node source/budget-gate.mjs` fails the build when critical gzip exceeds the 200 KiB ceiling in `source/budget-caps.mjs`.
 
+## Security
+
+`node source/security-gate.mjs` checks the shipped page and the dependency inventory. `node source/budget-gate.mjs` runs it after the size checks. It does not change `index.html`. Details: [WINDWARD_SECURITY.md](../WINDWARD_SECURITY.md).
+
 ## Rebuild
 
 Rebuild the page with `node source/build.mjs`. Never hand-edit `index.html`.
