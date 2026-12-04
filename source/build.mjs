@@ -8,7 +8,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (name) => readFileSync(join(root, 'source', name), 'utf8');
 const css = read('ui.css');
 // Critical path: first interactive frame (Enter / walk). Deferred stays out of critical gzip.
-const parts = ['gpu.js', 'island.js', 'sky.js', 'shaders.js', 'ocean.js', 'shore.js', 'fish.js', 'astro-data.js', 'astro.js', 'env.js', 'insects.js', 'birds.js', 'app.js'];
+const parts = ['gpu.js', 'island.js', 'sky.js', 'shaders.js', 'ocean.js', 'shore.js', 'fish.js', 'underwater.js', 'astro-data.js', 'astro.js', 'env.js', 'insects.js', 'birds.js', 'app.js'];
 // Lazy chunks (AEI Continuous): score/deep-sea/bench/stream stay off critical-load gzip.
 // Stream still boots during load (before Enter) via eval — same pattern as deep-sea.
 const deferred = [
@@ -204,7 +204,7 @@ const html = `<!DOCTYPE html>
 <b>Look</b><span>Mouse. Click the picture if it is not looking.</span>
 <b>Move</b><span>WASD or arrows. Shift runs. Space jumps. In the water, Q dives and Space rises.</span>
 <b>Fly</b><span>F. W follows your look. Space up, Q down.</span>
-<b>Places</b><span>1–7 change the view. Weather and the hour stay. Shift+1–6 are six places.</span>
+<b>Places</b><span>1–8 change the view. Weather and the hour stay. Shift+1–6 are six places.</span>
 <b>Watch</b><span>C hides the controls.</span>
 </div>
 <details class="more">

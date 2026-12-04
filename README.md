@@ -8,7 +8,7 @@ In the same spirit as [Abyssal Garden](https://github.com/Noniv/abyssal-garden):
 
 **[Try it in your browser](https://jordanz00.github.io/Windward/)** · Best in Chrome. Also runs in Edge, and on a phone at Low detail. Free, MIT license.
 
-Studio operating documents: [OPERATIONS/](OPERATIONS/).
+**Latest update:** [Dec 4, 2026 — how Windward has evolved since first release](docs/updates/2026-12-04-evolution.md) · Studio operating documents: [OPERATIONS/](OPERATIONS/).
 
 ![Lagoon shallows under passing clouds](media/lagoon.jpg)
 
@@ -20,14 +20,14 @@ Open the [live page](https://jordanz00.github.io/Windward/), or clone the repo a
 python3 -m http.server 4177
 ```
 
-Wait until **Enter** appears, then press Enter or click it. You start on the beach. The mouse looks; `W` `A` `S` `D` or arrows move. Click the picture if look is not locked. **Places** (`1`–`7`) changes the view and leaves the weather and the hour alone. `Shift`+`1`–`6` goes to six places on the island. **Fly** (`F`) leaves the ground. **Watch** (`C`) hides the controls.
+Wait until **Enter** appears, then press Enter or click it. You start on the beach. The mouse looks; `W` `A` `S` `D` or arrows move. Click the picture if look is not locked. **Places** (`1`–`8`) changes the view and leaves the weather and the hour alone. `Shift`+`1`–`6` goes to six places on the island. **Fly** (`F`) leaves the ground. **Watch** (`C`) hides the controls.
 
 | | |
 |---|---|
 | Look | Mouse. Click the picture if it is not looking. Esc releases |
 | Move | `W` `A` `S` `D` or arrows. Shift runs. Space jumps |
 | Water | Step in to swim. `Q` dives, Space rises. Click or tap the water |
-| Places | `1`–`7` change the view. Weather and the hour stay. Shift+`1`–`6` are six places |
+| Places | `1`–`8` change the view. Key `8` is the wreck. Weather and the hour stay. Shift+`1`–`6` are six places |
 | Fly | `F`. `W` follows your look. Space up, `Q` down |
 | Watch | `C` hides the controls. Esc brings them back |
 | Hour | Hour menu, or `T`. Shift+`T` steps back |
@@ -89,7 +89,7 @@ Individual views also live in `media/views/`. Build-labeled tip stills are under
 
 - **Island.** Fixed-seed coast with beach, cliffs, bay, and reef. Instanced palms, forest trees, grass, shrubs, and rocks; wind moves foliage.
 - **Ocean.** Spectral swell and chop, nearshore run-up and foam, depth-based colour, reflections, and clickable ripples. Underwater: reef, seagrass, schools of fish, deep-sea sharks (signature sixgill + rare wreck emerge), caustics, and Beer's-law fog.
-- **Sky and weather.** Hour picks snap instantly to dawn through night (no animated full-day chase). Each weather choice snaps matching volumetric cloud types — cumulus, stratocumulus deck, convective towers, cirrus — plus lighting. **Places** (`1`–`7` or the Places strip) moves the camera. Weather, clouds, and the hour stay put. Shift+`1`–`6` goes to six places on the island. Hour and Weather still set the light. Fly climbs through a real cloud density, including the sea: fair weather carries more cumulus, a broken higher band, and cirrus near 12 km, with grey cores and a silver rim. Storm decks stay dark. Clouds cast shadows and shafts; rain, mist, and wind drive plants, sea, and sound.
+- **Sky and weather.** Hour picks snap instantly to dawn through night (no animated full-day chase). Each weather choice snaps matching volumetric cloud types — cumulus, stratocumulus deck, convective towers, cirrus — plus lighting. **Places** (`1`–`8` or the Places strip) moves the camera. Key `8` is the wreck. Weather, clouds, and the hour stay put. Shift+`1`–`6` goes to six places on the island. Hour and Weather still set the light. Fly climbs through a real cloud density, including the sea: fair weather carries more cumulus, a broken higher band, and cirrus near 12 km, with grey cores and a silver rim. Storm decks stay dark. Clouds cast shadows and shafts; rain, mist, and wind drive plants, sea, and sound.
 - **Life and sound.** Insects near flowers and canopy; birds, surf, wind, and weather ambience. An original score (*Beneath the Blue*) can be toggled with `N`. Everything is synthesised in the Web Audio API — no recordings.
 
 Capture helpers (`?tod=`, `?wx=`, `?shot=`, `?space=`, and related flags) are documented in [WINDWARD_NOTES.md](WINDWARD_NOTES.md).
@@ -123,14 +123,14 @@ Kilobytes are 1024 bytes. `node source/build.mjs` prints current figures; roughl
 
 | | |
 |---|---|
-| Source (with comments) | ~794 KB |
-| of which shaders (WGSL) | ~232 KB |
-| `index.html` | ~595 KB |
-| gzipped | ~218 KB (cap 400) |
-| brotli | ~185 KB (cap 350) |
-| critical gzip (css+js) | ~199 KB (cap 200) |
+| Source (with comments) | ~937 KB |
+| of which shaders (WGSL) | ~295 KB |
+| `index.html` | ~719 KB |
+| gzipped | ~255 KB |
+| brotli | ~214 KB |
+| critical gzip (css+js) | ~226 KB |
 
-Hard size ceilings are enforced by `node source/budget-gate.mjs`. Deep-sea/sharks load deferred inside the same HTML file. The page fetches nothing after load: no images, models, audio, fonts, or external scripts. README images under `media/` are for GitHub only.
+Size ceilings (currently 1024 KB each for gzip, brotli, and critical gzip, raised by the owner for the new ocean) are enforced by `node source/budget-gate.mjs`. Deep-sea/sharks load deferred inside the same HTML file. The page fetches nothing after load: no images, models, audio, fonts, or external scripts. README images under `media/` are for GitHub only.
 
 ## Performance
 

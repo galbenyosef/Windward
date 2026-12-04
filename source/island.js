@@ -207,14 +207,14 @@ function coastHeight(x, z) {
   return H;
 }
 
-// rg field: r = meters, g = wave amplitude 0..1.
+// rgba field: r = meters, g = wave amplitude 0..1, b = signed shoreline distance (m, +sea/-land), a = coastal surf exposure.
 // Rows are filled in slices so the page can paint a progress bar.
 function fillHeights(data, res, span, j0, j1) {
   const org = -span;
   const step = (span * 2) / (res - 1);
   for (let j = j0; j < j1; j++) {
     const z = org + j * step;
-    for (let i = 0; i < res; i++) data[(j * res + i) * 2] = coastHeight(org + i * step, z);
+    for (let i = 0; i < res; i++) data[(j * res + i) * 4] = coastHeight(org + i * step, z);
   }
 }
 
@@ -225,39 +225,152 @@ function fillDamp(data, res, span, j0, j1) {
   for (let j = j0; j < j1; j++) {
     const z = org + j * step;
     for (let i = 0; i < res; i++) {
-      const o = (j * res + i) * 2;
+      const o = (j * res + i) * 4;
       const h = data[o];
       let damp = 1;
+      let shoreExp = 0.92;
+      const x = org + i * step;
       if (h > 0.35) damp = 0;
       else {
         let shelter = 0;
         for (let k = 0; k < look.length; k++) {
           const ii = i - ((look[k] / step) | 0);
           if (ii < 0) break;
-          if (data[(j * res + ii) * 2] > 1.4) { shelter = 0.55 * (1 - k / look.length); break; }
+          if (data[(j * res + ii) * 4] > 1.4) { shelter = 0.55 * (1 - k / look.length); break; }
         }
-        const x = org + i * step;
-        // Soft lagoon lee only — prior 0.72 shelter left the default beach at ~0.28 scale
-        // and read as a dead flat pond. Keep a mild lee, not a mute.
+        // Soft lagoon lee only — keep realistic surf around the entire island including East Lagoon.
         if (h > -2.2 && x > 40 && x < 210 && z > -80 && z < 70) shelter = Math.max(shelter, 0.28);
         damp = 1 - Math.min(shelter, 0.55);
-        // Keep full Gerstner amp through the breaker belt (bed ≳ −2.6 m). Prior
-        // ss(0.08,-0.3) starved ankle depths so the beach sheet looked flat.
-        // Die out only on dry/almost-dry sand — seaAt / hinge / breaker ribbon own steepening.
-        // Bounds check: stay at 1.0 for h ≤ −0.05 (full surf); taper only above that.
         damp *= ss(0.2, -0.05, h);
       }
+      // Coastal surf exposure (0.64 inside sheltered Horseshoe Lagoon up to 1.0 on open coasts)
+      let lee = 0;
+      if (x > 35 && x < 175 && z > -75 && z < 75) {
+        const lx = ss(175, 85, x);
+        const lz = ss(75, 30, Math.abs(z));
+        lee = 0.32 * lx * lz;
+      }
+      shoreExp = Math.max(0.64, Math.min(1.0, 1.0 - lee));
       data[o + 1] = damp;
+      data[o + 3] = shoreExp;
     }
   }
 }
 
-function makeWorld(res, span, data) {
-  return { res: res, span: span, step: (span * 2) / (res - 1), org: -span, data: data };
+// Exact O(n) 1D squared Euclidean Distance Transform (Felzenszwalb & Huttenlocher)
+function edt1d(f, d, v, z, n) {
+  let k = 0;
+  v[0] = 0;
+  z[0] = -1e20;
+  z[1] = 1e20;
+  for (let q = 1; q < n; q++) {
+    let s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+    while (s <= z[k]) {
+      k--;
+      s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+    }
+    k++;
+    v[k] = q;
+    z[k] = s;
+    z[k + 1] = 1e20;
+  }
+  k = 0;
+  for (let q = 0; q < n; q++) {
+    while (z[k + 1] < q) k++;
+    const dq = q - v[k];
+    d[q] = dq * dq + f[v[k]];
+  }
+}
+
+function fillCoastDist(data, res, span) {
+  const step = (span * 2) / (res - 1);
+  const n2 = res * res;
+  const dist2 = new Float32Array(n2);
+  const INF = 1e12;
+  dist2.fill(INF);
+
+  // Initialize zero-crossing shoreline texels with sub-texel exact distance to bed = 0
+  for (let j = 1; j < res - 1; j++) {
+    const row = j * res;
+    for (let i = 1; i < res - 1; i++) {
+      const idx = row + i;
+      const h = data[idx * 4];
+      const water = h < 0;
+      let best = INF;
+      const nbrs = [idx - 1, idx + 1, idx - res, idx + res];
+      for (let k = 0; k < 4; k++) {
+        const hn = data[nbrs[k] * 4];
+        if ((hn < 0) !== water) {
+          const frac = Math.abs(h) / Math.max(Math.abs(h - hn), 1e-4);
+          const d = frac * frac;
+          if (d < best) best = d;
+        }
+      }
+      if (best < INF) dist2[idx] = best;
+    }
+  }
+
+  const f = new Float32Array(res);
+  const d = new Float32Array(res);
+  const v = new Int32Array(res);
+  const z = new Float32Array(res + 1);
+
+  // Pass 1: rows
+  for (let j = 0; j < res; j++) {
+    const row = j * res;
+    for (let i = 0; i < res; i++) f[i] = dist2[row + i];
+    edt1d(f, d, v, z, res);
+    for (let i = 0; i < res; i++) dist2[row + i] = d[i];
+  }
+  // Pass 2: columns
+  for (let i = 0; i < res; i++) {
+    for (let j = 0; j < res; j++) f[j] = dist2[j * res + i];
+    edt1d(f, d, v, z, res);
+    for (let j = 0; j < res; j++) {
+      const idx = j * res + i;
+      const h = data[idx * 4];
+      const sd = Math.sqrt(Math.max(d[j], 0)) * step;
+      data[idx * 4 + 2] = h < 0 ? sd : -sd;
+    }
+  }
+
+  // Extract evenly spaced whole-island shoreline anchors (~7.5 m apart) around all beaches, coves, lagoon, and islet
+  const org = -span;
+  const anchors = [];
+  const minSep2 = 7.5 * 7.5;
+  for (let j = 2; j < res - 2; j++) {
+    for (let i = 2; i < res - 2; i++) {
+      const o = (j * res + i) * 4;
+      const h = data[o];
+      const sd = data[o + 2];
+      if (sd < 0 || sd > step * 1.15) continue;
+      // Compute smooth seaward normal from sDist gradient
+      const gx = data[(j * res + i + 1) * 4 + 2] - data[(j * res + i - 1) * 4 + 2];
+      const gz = data[((j + 1) * res + i) * 4 + 2] - data[((j - 1) * res + i) * 4 + 2];
+      const gl = Math.hypot(gx, gz);
+      if (gl < 1e-3) continue;
+      const fx = gx / gl, fz = gz / gl;
+      const x = org + i * step - fx * sd;
+      const zc = org + j * step - fz * sd;
+      let tooClose = false;
+      for (let a = 0; a < anchors.length; a++) {
+        const dx = anchors[a].x - x, dz = anchors[a].z - zc;
+        if (dx * dx + dz * dz < minSep2) { tooClose = true; break; }
+      }
+      if (!tooClose) {
+        anchors.push({ x: x, z: zc, fx: fx, fz: fz, exp: data[o + 3], h: Math.max(h, -0.1) });
+      }
+    }
+  }
+  return anchors;
+}
+
+function makeWorld(res, span, data, shoreAnchors) {
+  return { res: res, span: span, step: (span * 2) / (res - 1), org: -span, data: data, shoreAnchors: shoreAnchors || [] };
 }
 
 function buildWorldAsync(res, span, progress) {
-  const data = new Float32Array(res * res * 2);
+  const data = new Float32Array(res * res * 4);
   // Yield by the clock, not by the row. A timer per slice costs more than the slice.
   const tick = () => new Promise(function (r) { setTimeout(r, 0); });
   return (async function () {
@@ -267,13 +380,15 @@ function buildWorldAsync(res, span, progress) {
         const j1 = Math.min(res, j + 8);
         if (pass === 0) fillHeights(data, res, span, j, j1); else fillDamp(data, res, span, j, j1);
         if (performance.now() - last > 48) {
-          if (progress) progress(pass ? 0.75 + j1 / res * 0.25 : j1 / res * 0.75);
+          if (progress) progress(pass ? 0.70 + j1 / res * 0.22 : j1 / res * 0.70);
           await tick();
           last = performance.now();
         }
       }
     }
-    return makeWorld(res, span, data);
+    const shoreAnchors = fillCoastDist(data, res, span);
+    if (progress) progress(1.0);
+    return makeWorld(res, span, data, shoreAnchors);
   })();
 }
 
@@ -285,8 +400,8 @@ function fieldSample(world, x, z) {
   const fx = u - i, fz = v - j;
   const r = world.res;
   const d = world.data;
-  const a = d[(j * r + i) * 2], b = d[(j * r + i + 1) * 2];
-  const c = d[((j + 1) * r + i) * 2], e = d[((j + 1) * r + i + 1) * 2];
+  const a = d[(j * r + i) * 4], b = d[(j * r + i + 1) * 4];
+  const c = d[((j + 1) * r + i) * 4], e = d[((j + 1) * r + i + 1) * 4];
   return a + (b - a) * fx + (c - a) * fz + (a - b - c + e) * fx * fz;
 }
 
@@ -298,8 +413,34 @@ function fieldDamp(world, x, z) {
   const fx = u - i, fz = v - j;
   const r = world.res;
   const d = world.data;
-  const a = d[(j * r + i) * 2 + 1], b = d[(j * r + i + 1) * 2 + 1];
-  const c = d[((j + 1) * r + i) * 2 + 1], e = d[((j + 1) * r + i + 1) * 2 + 1];
+  const a = d[(j * r + i) * 4 + 1], b = d[(j * r + i + 1) * 4 + 1];
+  const c = d[((j + 1) * r + i) * 4 + 1], e = d[((j + 1) * r + i + 1) * 4 + 1];
+  return a + (b - a) * fx + (c - a) * fz + (a - b - c + e) * fx * fz;
+}
+
+function fieldSDist(world, x, z) {
+  const u = (x - world.org) / (world.span * 2) * (world.res - 1);
+  const v = (z - world.org) / (world.span * 2) * (world.res - 1);
+  const i = Math.floor(u), j = Math.floor(v);
+  if (i < 0 || j < 0 || i >= world.res - 1 || j >= world.res - 1) return 260;
+  const fx = u - i, fz = v - j;
+  const r = world.res;
+  const d = world.data;
+  const a = d[(j * r + i) * 4 + 2], b = d[(j * r + i + 1) * 4 + 2];
+  const c = d[((j + 1) * r + i) * 4 + 2], e = d[((j + 1) * r + i + 1) * 4 + 2];
+  return a + (b - a) * fx + (c - a) * fz + (a - b - c + e) * fx * fz;
+}
+
+function fieldShoreExp(world, x, z) {
+  const u = (x - world.org) / (world.span * 2) * (world.res - 1);
+  const v = (z - world.org) / (world.span * 2) * (world.res - 1);
+  const i = Math.floor(u), j = Math.floor(v);
+  if (i < 0 || j < 0 || i >= world.res - 1 || j >= world.res - 1) return 1;
+  const fx = u - i, fz = v - j;
+  const r = world.res;
+  const d = world.data;
+  const a = d[(j * r + i) * 4 + 3], b = d[(j * r + i + 1) * 4 + 3];
+  const c = d[((j + 1) * r + i) * 4 + 3], e = d[((j + 1) * r + i + 1) * 4 + 3];
   return a + (b - a) * fx + (c - a) * fz + (a - b - c + e) * fx * fz;
 }
 

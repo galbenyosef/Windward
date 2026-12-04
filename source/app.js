@@ -1462,7 +1462,7 @@ Scatter.prototype.collect = function (out, at, vp, ex, ey, ez, reach, coarser, i
               ok = cw > -hr && Math.abs(cxi) < cw + hr * 2.8 && Math.abs(cv) < cw + hr * 2.8 && hr > dist * (coarser ? 0.03 : Math.max(0.0016, (this.pxw || 0) * 1.5));
             }
             if (ok) {
-              let lod = coarser + (cellBias > 0 ? cellBias : 0);
+              let lod = (!vp && coarser === 1 && r <= 5.0 && dist < 20.0 ? 0 : coarser) + (cellBias > 0 ? cellBias : 0);
               const bias = Math.min(28, r * 1.8), last = p.lods.length - 1, cuts = coarser ? p.far : p.cuts;
               // The view's cuts are set for a canvas some 1400 pixels high. On a smaller one a
               // blade is under a pixel sooner, and the level with wider blades takes over sooner.
@@ -1916,7 +1916,7 @@ function spaceSpec(i) {
   const spec = { hour: s.hour, wx: s.wx, v: s.v, wet: s.wet, dur: s.dur, id: i, astroDay: 0, spaceId: 0 };
   // Moonlit Island keeps its weather row and its ease, and lands on the hour tonight's
   // real moon stands highest, once the island sun is below the twilight.
-  if (i === SPACES.length - 1 && typeof astroMoonlitHour === 'function') {
+  if (i === 6 && typeof astroMoonlitHour === 'function') {
     const pick = astroMoonlitHour();
     spec.hour = pick.hour;
     spec.astroDay = pick.day;
@@ -2010,7 +2010,7 @@ function dropRipple(cx, cy) {
 function bindStudio() {
   const nav = $('places');
   if (!nav) return;
-  // One Places strip: the seven looks. Click snaps the camera; weather/clouds/hour stay put.
+  // One Places strip: the eight looks. Click snaps the camera; weather/clouds/hour stay put.
   SPACES.forEach((p, id) => {
     const b = document.createElement('button');
     b.type = 'button';
@@ -2969,9 +2969,9 @@ function bootKeys() {
         syncPickOpen();
       }
     }
-    // 1–7 (and the Places strip) snap the camera instantly. Weather, clouds, and hour stay put.
+    // 1–8 (and the Places strip) snap the camera instantly. Weather, clouds, and hour stay put.
     // Shift+1–6 still jumps to the six geographic spots (incl. Coral Garden).
-    if (e.code >= 'Digit1' && e.code <= 'Digit7' && mode === 2) {
+    if (e.code >= 'Digit1' && e.code <= 'Digit8' && mode === 2) {
       const n = e.code.charCodeAt(5) - 49;
       if (e.shiftKey && n < PLACES.length) {
         document.body.classList.remove('hour-open', 'weather-open');
@@ -3195,11 +3195,11 @@ async function main() {
     const VS = GPUShaderStage.VERTEX, FS = GPUShaderStage.FRAGMENT;
     // One letter a binding; the letters are listed in gpu.js.
     const ubLayout = layoutOf(device, VS | FS, 'u');
-    // Trailing `r` is the Hipparcos star catalog (storage); stars are procedural, not a map.
-    const geoLayout = layoutOf(device, VS | FS, 'uttdcuttasdfr');
+    // Trailing `r` is the Hipparcos star catalog (storage); `a` is the 3-cascade spectral FFT ocean array.
+    const geoLayout = layoutOf(device, VS | FS, 'uttdcuttasdfra');
     const simLayout = layoutOf(device, FS, 'tu');
     const zLetter = MS > 1 ? 'm' : 'd';
-    const waterLayout = layoutOf(device, VS | FS, 't' + zLetter + 'fsattf------t');
+    const waterLayout = layoutOf(device, VS | FS, 't' + zLetter + 'fs-ttf------t');
     // The air pass reads the scene's depth and nothing else from the second group.
     // Binding 13 is the cloud buffer. The air pass folds it in so water stays under 16 sampled textures.
     const airLayout = layoutOf(device, FS, zLetter + '-----------f', 1);
@@ -3292,7 +3292,7 @@ async function main() {
     // unshadowed until a sun-move rebuild, and island maps never drew grass at all.
     // groundPL (uniforms + htex), not skyPL or geoPL: vsShadowGrass needs sampleField, and geoPL
     // samples the shadow maps these passes are writing into.
-    const shadowZGrass = { ...shadowZ, depthBias: 0, depthBiasSlopeScale: 0.55, depthBiasClamp: 0.001 };
+    const shadowZGrass = { ...shadowZ, depthBias: 0, depthBiasSlopeScale: 0.35, depthBiasClamp: 0.0008 };
     pipe('shadowGrass', groundPL, 'vsShadowGrass', null, { buffers: [vbuf(24, [[0, 0, 3], [1, 16, 2]]), oneVec4], depth: shadowZGrass });
     // The finished scene goes to the screen through the water's own two groups.
     pipe('blit', waterPL, 'vsSky', 'fsBlit', { format: format, depth: noZ });
@@ -3313,6 +3313,7 @@ async function main() {
     pipe('grass', geoPL, 'vsGrass', 'fsGrass', { buffers: [vbuf(24, [[0, 0, 3], [1, 16, 2]]), oneVec4], depth: sceneZ });
     pipe('bird', geoPL, 'vsBird', 'fsBird', { buffers: meshBuffers, depth: sceneZ });
     pipe('fish', geoPL, 'vsFish', 'fsFish', { buffers: meshBuffers, depth: sceneZ });
+    pipe('uwVeg', geoPL, 'vsUwVeg', 'fsUwVeg', { buffers: meshBuffers, blend: over, depth: depthOn('depth32float', false, 'less') });
     pipe('shadowFish', skyPL, 'vsShadowFish', null, { buffers: meshBuffers, depth: shadowZ });
     // Insects go straight onto the finished frame, after the water, so a clear wing over the
     // lagoon is a film over the lagoon and not a hole in it.
@@ -3833,6 +3834,9 @@ async function main() {
       if (awEl) eval(awEl.textContent);
     }
     const reef = plantReef(world, scatter, q);
+    const uwVegScatter = new Scatter();
+    if (typeof plantUnderwaterWorld === 'function') plantUnderwaterWorld(world, scatter, uwVegScatter, reef, q);
+    uwVegScatter.finish();
     // How open each plant stands to the trade wind: full on the windward shore, less in the
     // lee of high ground, and less again for the small things under the forest.
     for (let o = 0; o < scatter.data.length; o += ISTRIDE) {
@@ -3849,6 +3853,8 @@ async function main() {
     }
     for (let i = 3; i < perch.length; i += 5) perch[i] = scatter.data[perch[i] * ISTRIDE + 6];
     scatter.finish();
+    // Read-only handle for the view check (tools: source/view-check.mjs).
+    window.__scene = { sun: () => Array.from(SUN), scatter: scatter, world: world, shots: () => shots, SPACES: SPACES, woody: [palmIds, treeIds, canopyIds, broadIds], field: (x, z) => fieldSample(world, x, z), waveY: (x, z, t) => waveY(world, x, z, t) };
     let deepSea = null;
     function ensureDeepSea() {
       if (deepSea) return deepSea;
@@ -4010,13 +4016,13 @@ async function main() {
 
     const htex = device.createTexture({
       size: [q.hres, q.hres],
-      format: 'rg32float',
+      format: 'rgba32float',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
     });
     device.queue.writeTexture(
       { texture: htex },
       world.data,
-      { bytesPerRow: q.hres * 8, rowsPerImage: q.hres },
+      { bytesPerRow: q.hres * 16, rowsPerImage: q.hres },
       { width: q.hres, height: q.hres }
     );
 
@@ -4155,7 +4161,7 @@ async function main() {
     const grassIB = upload(g.idx, GPUBufferUsage.INDEX);
     const grassInstB = upload(grassInst, GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST);
     // Contact shadows only need tufts inside the near box. The colour pass still draws the meadow.
-    const NEAR_GRASS_MAX = 2048;
+    const NEAR_GRASS_MAX = 6144;
     const nearGrassArr = new Float32Array(NEAR_GRASS_MAX * 4);
     const nearGrassB = device.createBuffer({ size: nearGrassArr.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
     const nearHits = [];
@@ -4164,7 +4170,7 @@ async function main() {
     const DC = 6, denseK = 1.3 + 3.2 * Math.min(1, q.grass / 9999);
     const denseArr = new Float32Array(14000 * 4);
     const denseB = device.createBuffer({ size: denseArr.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
-    let denseCount = 0;
+    let denseCount = 0, lawnShadowVer = 0, nearShadowLawn = -1;
     function sowCell(ix, iz) {
       const r = seeded(ix * 7919 + iz * 104729 + 12345), out = [];
       for (let k = Math.round(DC * DC * denseK); k > 0; k--) {
@@ -4180,6 +4186,7 @@ async function main() {
       const n = stream.lawn ? stream.lawn(cx, cz, sowCell, denseArr, DC) : -1;
       if (n < 0) return;
       denseCount = n;
+      lawnShadowVer++;
       if (n) device.queue.writeBuffer(denseB, 0, denseArr.subarray(0, n * 4));
     }
     let nearGrassCount = 0, nearGrassKey = '';
@@ -4205,6 +4212,15 @@ async function main() {
     const fishArr = new Float32Array(Math.max(1, fishLife.n) * ISTRIDE);
     const fishInstB = device.createBuffer({ size: fishArr.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
     let fishDraws = [];
+    const uwVegVB = uwVegScatter.n ? upload(uwVegScatter.packed.vert, GPUBufferUsage.VERTEX) : null;
+    const uwVegIB = uwVegScatter.n ? upload(uwVegScatter.packed.idx, GPUBufferUsage.INDEX) : null;
+    const uwVegCap = Math.max(1, uwVegScatter.n) * 2;
+    const uwVegArr = new Float32Array(uwVegCap * ISTRIDE);
+    const uwVegInstB = device.createBuffer({ size: uwVegArr.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+    let uwVegDraws = [];
+    const uwDebugMap = { caustics: 1, godrays: 2, absorb: 3, seabed: 4 };
+    let uwDebugMode = uwDebugMap[qstr.get('udebug')] || 0;
+    window.__setUwDebug = (m) => { uwDebugMode = typeof m === 'number' ? m : (uwDebugMap[m] || 0); return uwDebugMode; };
 
     mark('buffers');
     setStatus('Setting the light', 0.9);
@@ -4231,7 +4247,8 @@ async function main() {
     try { savedFluid = localStorage.getItem('ww-fluid') || ''; } catch (e) {}
     const qFluidParam = (qstr.get('fluid') || '').toLowerCase();
     const initFluidQ = FLUID_PRESETS[qFluidParam] ? qFluidParam : (FLUID_PRESETS[savedFluid] ? savedFluid : qName);
-    const qFDebug = qstr.get('fdebug') === 'depth' ? 1 : (qstr.get('fdebug') === 'pos' ? 2 : 0);
+    const qFDebugRaw = (qstr.get('fdebug') || '').toLowerCase();
+    const qFDebug = qFDebugRaw === 'depth' ? 1 : (qFDebugRaw === 'pos' ? 2 : (qFDebugRaw === 'cov' ? 3 : 0));
     const shoreSim = await createShore(
       device, world,
       shore || { x: -150, z: 6, fx: -1, fz: 0 },
@@ -4333,7 +4350,7 @@ async function main() {
       swapDepthView = swapDepth.createView();
       bgAir = groupOf(device, airLayout, [sd, null, null, null, null, null, null, null, null, null, null, null, cv], 1);
       const geoGroup = (buf, rip) => groupOf(device, geoLayout,
-        [buf, hview, rip, shadowView, shadowSamp, shoreSim.ubuf, shoreSim.stateView, shoreSim.wetView, sky.view, skySamp, nearView, sky.shade, starBuf]);
+        [buf, hview, rip, shadowView, shadowSamp, shoreSim.ubuf, shoreSim.stateView, shoreSim.wetView, sky.view, skySamp, nearView, sky.shade, starBuf, ocean.arrView]);
       bgGeoSet = [geoGroup(ubuf, ripViews[0]), geoGroup(ubuf, ripViews[1])];
       bgGeoR = geoGroup(rbuf, ripViews[0]);
       bgUB = groupOf(device, ubLayout, [ubuf]);
@@ -4341,7 +4358,7 @@ async function main() {
       shoreSim.resize(viewW, viewH, sd);
       lastWaterViews = { sv, sd, rv, av };
       bgWater = groupOf(device, waterLayout, [
-        sv, sd, rv, samp, ocean.arrView, shoreSim.zView, shoreSim.attrView, av,
+        sv, sd, rv, samp, null, shoreSim.zView, shoreSim.attrView, av,
         null, null, null, null, null, null, shoreSim.thickView
       ]);
       paceFresh = 2;
@@ -4353,7 +4370,7 @@ async function main() {
       if (lastWaterViews) {
         const { sv, sd, rv, av } = lastWaterViews;
         bgWater = groupOf(device, waterLayout, [
-          sv, sd, rv, samp, ocean.arrView, shoreSim.zView, shoreSim.attrView, av,
+          sv, sd, rv, samp, null, shoreSim.zView, shoreSim.attrView, av,
           null, null, null, null, null, null, shoreSim.thickView
         ]);
       }
@@ -4417,6 +4434,9 @@ async function main() {
         pass.setIndexBuffer(grassIB, 'uint16');
         if (grassCount) { pass.setVertexBuffer(1, grassInstB); pass.drawIndexed(g.idx.length, grassCount); }
         if (denseCount) { pass.setVertexBuffer(1, denseB); pass.drawIndexed(g.idx.length, denseCount); }
+      }
+      if (birds && uwVegVB && uwVegDraws.length && pipes.uwVeg && !NO.mesh) {
+        drawMeshes(pass, pipes.uwVeg, geo, uwVegVB, uwVegIB, uwVegInstB, uwVegDraws);
       }
     }
 
@@ -4648,23 +4668,37 @@ async function main() {
     }
     device.lost.then(onDeviceLost);
     window.__onDeviceLost = onDeviceLost;
-    // Tufts that can cast into the near box, closest first if the box is crowded.
+    // Tufts (dense lawn + meadow) that can cast into the near box, closest to the eye first.
     function packNearGrass() {
       const cx = nearCand[0], cz = nearCand[2];
-      const key = (cx | 0) + ',' + (cz | 0) + '|' + grassCount + '|' + (stream.enabled ? grassKey : '');
+      const key = (cx | 0) + ',' + (cz | 0) + '|' + (camX >> 2) + ',' + (camZ >> 2) + '|' + grassCount + '|' + denseCount + '|' + lawnShadowVer + '|' + (stream.enabled ? grassKey : '');
       if (key === nearGrassKey) return;
       nearGrassKey = key;
       const src = (stream.enabled && grassKey) ? grassDraw : grassInst;
-      const rad = NEAR_R * 1.45, r2 = rad * rad;
+      const rad = NEAR_R * 1.25, r2 = rad * rad;
       nearHits.length = 0;
+      for (let i = 0; i < denseCount; i++) {
+        const o = i * 4, x = denseArr[o], z = denseArr[o + 1];
+        const dx = x - cx, dz = z - cz;
+        if (dx * dx + dz * dz <= r2) {
+          const ex = x - camX, ez = z - camZ;
+          nearHits.push(ex * ex + ez * ez, i);
+        }
+      }
       for (let i = 0; i < grassCount; i++) {
-        const o = i * 4, dx = src[o] - cx, dz = src[o + 1] - cz, d2 = dx * dx + dz * dz;
-        if (d2 <= r2) nearHits.push(d2, i);
+        const o = i * 4, x = src[o], z = src[o + 1];
+        const dx = x - cx, dz = z - cz;
+        if (dx * dx + dz * dz <= r2) {
+          const ex = x - camX, ez = z - camZ;
+          nearHits.push(ex * ex + ez * ez, denseCount + i);
+        }
       }
       let n = nearHits.length >> 1;
-      const copyAt = (slot, srcIndex) => {
-        const s = srcIndex * 4, d = slot * 4;
-        nearGrassArr[d] = src[s]; nearGrassArr[d + 1] = src[s + 1]; nearGrassArr[d + 2] = src[s + 2]; nearGrassArr[d + 3] = src[s + 3];
+      const copyAt = (slot, packedIndex) => {
+        const fromDense = packedIndex < denseCount;
+        const arr = fromDense ? denseArr : src;
+        const s = (fromDense ? packedIndex : packedIndex - denseCount) * 4, d = slot * 4;
+        nearGrassArr[d] = arr[s]; nearGrassArr[d + 1] = arr[s + 1]; nearGrassArr[d + 2] = arr[s + 2]; nearGrassArr[d + 3] = arr[s + 3];
       };
       if (n > NEAR_GRASS_MAX) {
         const order = new Uint32Array(n);
@@ -4918,7 +4952,7 @@ async function main() {
         const rr = Math.hypot(camX, camZ);
         if (rr > 980) { camX *= 980 / rr; camZ *= 980 / rr; }
         if (camY > FLY_TOP) camY = FLY_TOP;
-        if (camY < -8) camY = -8;
+        if (camY < -16) camY = -16;
       }
       // Nothing puts the eye under the land or the seabed: not an orbit swung over a hill, not
       // a flight between places. The highest ground within a stride counts, so the view does
@@ -5042,6 +5076,7 @@ async function main() {
         if (env.skyDirty) { env.skyDirty = false; sky.reset(); skyPace = Math.max(skyPace, 8); }
         // Float 265 is the tail after grassFade. Float 87 stays the sea-disk exponent.
         uf[265] = 1;
+        uf[266] = uwDebugMode;
         sky.plan(uf, skyPace);
       }
       // Reflected camera, for the water mirror — skipped entirely when reflections are off.
@@ -5127,12 +5162,19 @@ async function main() {
         cullReady = true;
       }
       cpuCullMs = performance.now() - tCull0;
-      // Fish are seen under water from 44 m at most, and from the air only close by.
+      // Fish & swaying semi-transparent underwater vegetation: seen under water up to 58 m, from air close by.
       if (camY < waveHere + 55) {
         fishDraws = fishLife.collect(fishArr, uf, camX, camY, camZ, under ? 58 : 30, fishPack.ranges);
         if (fishDraws.end) device.queue.writeBuffer(fishInstB, 0, fishArr, 0, fishDraws.end * ISTRIDE);
+        if (uwVegScatter.n) {
+          uwVegScatter.pxw = uf[63] * 2 / viewH;
+          uwVegScatter.fade = false;
+          uwVegDraws = uwVegScatter.collect(uwVegArr, 0, uf, camX, camY, camZ, under ? 56 : 36, 0);
+          if (uwVegDraws.end) device.queue.writeBuffer(uwVegInstB, 0, uwVegArr.subarray(0, Math.min(uwVegDraws.end, uwVegCap) * ISTRIDE));
+        }
       } else {
         fishDraws = bugDrawsEmpty;
+        uwVegDraws = bugDrawsEmpty;
       }
 
       if (under) bugDraws = bugDrawsEmpty;
@@ -5170,7 +5212,9 @@ async function main() {
       if (!NO.ocean) {
         ocean.encode(enc, time, Math.max(0.25, wp.amp * env.sea), OCEAN_CHOP);
       }
-      if (!wp.paused && !NO.shoresim) shoreSim.encode(enc, time, dt);
+      if (!wp.paused && !NO.shoresim) {
+        shoreSim.encode(enc, time, dt, { x: camX, y: camY, z: camZ, fx: Math.sin(yaw), fz: -Math.cos(yaw) });
+      }
       if (mode === 2 && !wp.paused && pipes.sim) {
         if (ripClear) {
           for (let i = 0; i < 2; i++) {
@@ -5221,7 +5265,7 @@ async function main() {
         const nsk0 = nearShadowKey;
         const eyeMove = Math.hypot(camX - nsk0[0], camY - nsk0[1], camZ - nsk0[2]);
         const sunDot = uf[52] * nsk0[3] + uf[53] * nsk0[4] + uf[54] * nsk0[5];
-        if (eyeMove <= 0.45 && sunDot >= 0.9999 && nearShadowUnder === under) nearOn = false;
+        if (eyeMove <= 0.45 && sunDot >= 0.9999 && nearShadowUnder === under && nearShadowLawn === lawnShadowVer) nearOn = false;
       }
       if (nearOn) {
         packNearGrass();
@@ -5229,6 +5273,7 @@ async function main() {
         nsk[0] = camX; nsk[1] = camY; nsk[2] = camZ;
         nsk[3] = uf[52]; nsk[4] = uf[53]; nsk[5] = uf[54];
         nearShadowUnder = under;
+        nearShadowLawn = lawnShadowVer;
         lockedNEARVP.set(NEARVP);
         lockedNearC[0] = nearCand[0]; lockedNearC[1] = nearCand[1]; lockedNearC[2] = nearCand[2];
         haveLockedNear = true;
@@ -5587,6 +5632,10 @@ async function main() {
       document.body.classList.add('playing');
       if (qstr.get('shot') !== '0') {
         goSpot(idx - 1);
+        // vp=N snaps to number-key view N, as the key does, so a capture needs no key press.
+        if (qstr.has('vp')) goShot((parseInt(qstr.get('vp'), 10) || 1) - 1);
+        // cam=x,y,z,yaw,pitch[,fly] places the camera exactly (capture and view checks).
+        if (qstr.has('cam')) { const c = qstr.get('cam').split(',').map(Number); shots[99] = { x: c[0], y: c[1], z: c[2], yaw: c[3], pitch: c[4], fly: c.length < 6 || !!c[5], dive: 0 }; goShot(99); }
         if (qstr.get('shot') === '3') fly = true;
         // Framing offsets for captures: turn, tilt, step forward or sideways, rise.
         const num = (k) => parseFloat(qstr.get(k) || '0') || 0;
@@ -5711,8 +5760,10 @@ async function main() {
     }
 
     {
-      // Populate spectral ocean, seed 3D FLIP particles, and pre-warm surf waves
-      // so the first frame shows approaching waves actively shoaling and breaking.
+      // Anchor 3D FLIP patch to the starting camera shoreline, populate spectral ocean,
+      // seed particles, and pre-warm surf waves so frame 1 shows active breaking waves.
+      shoreSim.syncCamera(camX, camY, camZ, Math.sin(yaw), -Math.cos(yaw), true);
+      window.__fluidStats = { ...shoreSim.getStats(), oceanCascades: 3, oceanGrid: `${OCEAN_N}x${OCEAN_N}`, gpuMs: 0 };
       const seedEnc = device.createCommandEncoder();
       ocean.encode(seedEnc, 0.0, 1.0, OCEAN_CHOP);
       shoreSim.seed(seedEnc);

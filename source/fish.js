@@ -933,6 +933,7 @@ function plantReef(world, scatter, q) {
 // along with it when they come back into range.
 
 function FishLife(world, reef, q, stacks) {
+  if (typeof registerExtraMarineSpecies === 'function') registerExtraMarineSpecies();
   this.world = world;
   const rnd = seeded(9127);
   const S = this.schools = [];
@@ -1096,6 +1097,7 @@ function FishLife(world, reef, q, stacks) {
     if (pts.length > 2) school(11, (28 + rnd() * 36) * Math.min(f + 0.15, 1.35), pts[0], 2.6, pts, 0);
   }
   if (globalThis.__wwSRT) globalThis.__wwSRT({ S: S, school: school, tour: tour, heads: heads, rnd: rnd, f: f });
+  if (typeof spawnExtraMarineLife === 'function') spawnExtraMarineLife({ S: S, school: school, tour: tour, heads: heads, rnd: rnd, f: f }, world, reef, q);
   // The rocky side: chromis and a few grazers around the submerged stacks.
   for (let i = 0; i + 3 < stacks.length; i += 4) {
     const x = stacks[i], y = stacks[i + 1], z = stacks[i + 2], r = stacks[i + 3];
@@ -1383,21 +1385,23 @@ FishLife.prototype.stepBottom = function (i, s, sp, dt, time, ex, ey, ez) {
   const drag = Math.exp(-dt * 5);
   ux *= drag; uz *= drag;
   const nx = x + ux * dt, nz = z + uz * dt, nb = fieldSample(world, nx, nz);
-  if (nb < -0.3 && nb > -4) { x = nx; z = nz; } else { ux = 0; uz = 0; }
+  if (nb < -0.3 && nb > (sp.benthic ? -14 : -4)) { x = nx; z = nz; } else { ux = 0; uz = 0; }
   const bed = fieldSample(world, x, z);
-  this.px[i] = x; this.pz[i] = z; this.py[i] = bed + L * 0.075;
+  this.px[i] = x; this.pz[i] = z; this.py[i] = bed + (sp.benthic ? 0.008 : L * 0.075);
   this.vx[i] = ux; this.vz[i] = uz;
   const ns = Math.hypot(ux, uz);
   if (ns > 0.04) {
-    let turn = Math.atan2(uz, ux) - this.yaw[i];
+    // Crabs scuttle sideways (perpendicular to travel direction); gobies face forward.
+    const moveYaw = Math.atan2(uz, ux) + (sp.benthic === 1 ? 1.5708 : 0);
+    let turn = moveYaw - this.yaw[i];
     turn -= Math.round(turn / 6.2832) * 6.2832;
     this.yaw[i] += turn * Math.min(1, dt * 14);
   }
-  this.pitch[i] += ((ns > 0.05 ? 0 : 0.14) - this.pitch[i]) * Math.min(1, dt * 5);
+  this.pitch[i] += ((sp.benthic || ns > 0.05 ? 0 : 0.14) - this.pitch[i]) * Math.min(1, dt * 5);
   this.phase[i] += 6.2832 * Math.max(1.5, ns / (0.5 * L)) * dt * (ns > 0.03 ? 1 : 0.15);
-  this.amp[i] += ((ns > 0.05 ? 0.1 : 0.012) - this.amp[i]) * Math.min(1, dt * 8);
+  this.amp[i] += ((sp.benthic ? 0.0 : (ns > 0.05 ? 0.1 : 0.012)) - this.amp[i]) * Math.min(1, dt * 8);
   this.bend[i] *= Math.exp(-dt * 4);
-  this.fin[i] = 0.25;
+  this.fin[i] = sp.benthic === 1 ? Math.min(1, ns * 4 + 0.15) : 0.25;
 };
 
 // Cull, pick a level of detail and group by mesh, like the plants. Returns the draws.
@@ -1437,7 +1441,7 @@ FishLife.prototype.collect = function (out, vp, ex, ey, ez, reach, ranges) {
       const t = starts[k]++ * 12;
       out[t] = this.px[i]; out[t + 1] = this.py[i]; out[t + 2] = this.pz[i]; out[t + 3] = this.yaw[i];
       out[t + 4] = this.len[i]; out[t + 5] = this.pitch[i]; out[t + 6] = this.phase[i]; out[t + 7] = this.amp[i];
-      out[t + 8] = this.bend[i]; out[t + 9] = s.sp; out[t + 10] = this.seed[i]; out[t + 11] = this.fin[i];
+      out[t + 8] = this.bend[i]; out[t + 9] = FISH_SPECIES[s.sp].skinId != null ? FISH_SPECIES[s.sp].skinId : s.sp; out[t + 10] = this.seed[i]; out[t + 11] = this.fin[i];
     }
   }
   draws.end = run;
@@ -1452,6 +1456,7 @@ FishLife.prototype.find = function (sp, nth) {
 };
 
 function fishMeshes() {
+  if (typeof registerExtraMarineSpecies === 'function') registerExtraMarineSpecies();
   // Pack one LOD trio per unique shape; shapeOf twins share the same slot.
   const list = [];
   const slotOf = new Int32Array(FISH_SPECIES.length);
@@ -1460,7 +1465,10 @@ function fishMeshes() {
     const src = fishShapeSrc(i);
     if (!seen.has(src)) {
       seen.set(src, list.length / 3);
-      for (let lod = 0; lod < 3; lod++) list.push(makeFish(FISH_SPECIES[src], lod));
+      const sp = FISH_SPECIES[src];
+      for (let lod = 0; lod < 3; lod++) {
+        list.push(sp.customMesh && typeof makeBenthicMesh === 'function' ? makeBenthicMesh(sp.customMesh, lod) : makeFish(sp, lod));
+      }
     }
     slotOf[i] = seen.get(src);
   }
@@ -1495,15 +1503,23 @@ fn fishPlace(in: MeshIn) -> FishAt {
     p.y += in.c.w * 0.03 * in.i2.w * cos(ft);
     p.x += in.c.w * 0.02 * in.i2.w * sin(ft);
   }
-  // A wave runs from the head to the tail, growing as it goes. A turn bends the whole body.
-  let amp = in.i1.w;
-  let k = select(5.6, 4.2, i32(in.i2.y + 0.5) >= 16);
-  let ang = k * s - in.i1.z;
-  let env = amp * (0.1 + 0.9 * s * s);
-  let lat = env * sin(ang) + in.i2.x * s * s * 0.4;
-  let slope = amp * 1.8 * s * sin(ang) + env * k * cos(ang) + in.i2.x * 0.8 * s;
-  p.z += lat;
-  n = normalize(vec3<f32>(n.x + slope * n.z, n.y, n.z));
+  // A wave runs from the head to the tail, growing as it goes. Benthic creatures keep solid shells.
+  let spId = i32(in.i2.y + 0.5);
+  if (spId >= 92 && spId <= 94) {
+    // Subtle crab leg gait / urchin spine wave without fish-tail wagging
+    let gait = sin(F.time * 7.0 + seed * 31.0 + p.x * 16.0) * in.c.w * 0.045 * (0.3 + in.i2.w);
+    p.y += gait;
+    p.x += cos(F.time * 7.0 + seed * 31.0 + p.z * 14.0) * in.c.w * 0.03 * in.i2.w;
+  } else {
+    let amp = in.i1.w;
+    let k = select(5.6, 4.2, spId >= 16 && spId < 90);
+    let ang = k * s - in.i1.z;
+    let env = amp * (0.1 + 0.9 * s * s);
+    let lat = env * sin(ang) + in.i2.x * s * s * 0.4;
+    let slope = amp * 1.8 * s * sin(ang) + env * k * cos(ang) + in.i2.x * 0.8 * s;
+    p.z += lat;
+    n = normalize(vec3<f32>(n.x + slope * n.z, n.y, n.z));
+  }
   p *= in.i1.x;
   let sp = sin(in.i1.y); let cp = cos(in.i1.y);
   p = vec3<f32>(p.x * cp - p.y * sp, p.x * sp + p.y * cp, p.z);
@@ -1612,6 +1628,36 @@ fn fishSkin(sp0: i32, u: f32, v: f32, seed: f32) -> vec4<f32> {
     let row = smoothstep(0.05, 0.02, abs(v + 0.55 - u * 0.08));
     c = mix(c, vec3<f32>(0.25, 0.85, 0.95), row * belly * 0.85);
     silver = 0.15 + 0.55 * row;
+  } else if (sp == 90) {
+    // Yellow Tang — sunlit lemon-gold disc with a crisp ivory tail spine
+    c = mix(vec3<f32>(0.92, 0.78, 0.08), vec3<f32>(0.84, 0.62, 0.04), back * 0.6);
+    c = mix(c, vec3<f32>(0.98, 0.92, 0.32), belly * 0.45);
+    c = mix(c, vec3<f32>(0.96, 0.96, 0.92), smoothstep(0.05, 0.015, length(vec2<f32>(u - 0.74, v * 0.25))) * 0.9);
+    silver = 0.12;
+  } else if (sp == 91) {
+    // Reef Anthias — luminous coral-orange & sunset-magenta flanks
+    c = mix(vec3<f32>(0.94, 0.38, 0.16), vec3<f32>(0.84, 0.18, 0.44), smoothstep(-0.2, 0.8, v) * 0.65);
+    c = mix(c, vec3<f32>(0.98, 0.68, 0.34), belly * 0.55);
+    silver = 0.22;
+  } else if (sp == 92) {
+    // Reef Crab — mottled crimson-terracotta & cream carapace
+    let mott = n2(vec2<f32>(u * 14.0 + seed * 9.0, v * 12.0));
+    c = mix(vec3<f32>(0.68, 0.20, 0.11), vec3<f32>(0.86, 0.40, 0.20), mott);
+    c = mix(c, vec3<f32>(0.82, 0.72, 0.54), belly * 0.7);
+    silver = 0.04;
+  } else if (sp == 93) {
+    // Reef Starfish — vermilion-orange, coral-crimson, or cobalt-blue per individual seed
+    let hue = fract(seed * 7.31);
+    var baseS = vec3<f32>(0.90, 0.32, 0.12);
+    if (hue > 0.68) { baseS = vec3<f32>(0.14, 0.44, 0.84); }
+    else if (hue > 0.36) { baseS = vec3<f32>(0.84, 0.18, 0.28); }
+    let bump = n2(vec2<f32>(u * 22.0 + seed * 5.0, v * 22.0));
+    c = baseS * (0.76 + 0.36 * bump);
+    silver = 0.02;
+  } else if (sp == 94) {
+    // Purple-obsidian Sea Urchin
+    c = mix(vec3<f32>(0.12, 0.05, 0.22), vec3<f32>(0.28, 0.12, 0.42), sat(v * 0.5 + 0.5));
+    silver = 0.08;
   } else {
     c = mix(vec3<f32>(0.32, 0.25, 0.19), vec3<f32>(0.13, 0.1, 0.08), back);
     c = mix(c, vec3<f32>(0.5, 0.44, 0.38), belly);
@@ -1700,7 +1746,10 @@ fn fishSkin(sp0: i32, u: f32, v: f32, seed: f32) -> vec4<f32> {
   var tint = mix(vec3<f32>(1.0), vec3<f32>(0.8, 0.92, 0.94), ukF);
   let sun = F.sunCol * lit * absorb * tint;
   let nl = dot(n, F.sunDir);
-  let ripple = caustic(in.world, length(F.camPos - in.world) * 0.0012).y * 2.2 * smoothstep(-0.3, 0.5, n.y);
+  let causRGB = caustic(in.world, length(F.camPos - in.world) * 0.0012);
+  if (F.uwDebug > 0.5 && F.uwDebug < 1.5) { return vec4<f32>(causRGB * (0.4 + 0.6 * lit), 1.0); }
+  if (F.uwDebug > 2.5 && F.uwDebug < 3.5) { return vec4<f32>(absorb * exp(-dist * vec3<f32>(0.11, 0.02, 0.012)), 1.0); }
+  let ripple = causRGB * (2.4 * smoothstep(-0.3, 0.5, n.y));
   let hemi = n.y * 0.5 + 0.5;
   let above = in.world.y - sampleField(in.world.xz).x;
   let amb = (F.amb.rgb * 0.7 * mix(0.3, 1.0, hemi)

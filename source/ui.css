@@ -157,7 +157,7 @@ body.playing.locked:hover #chrome,
 body.playing.locked:focus-within #chrome { opacity: 1; }
 body.places-open #places {
   display: flex; position: fixed; z-index: 5;
-  left: 0; right: 0; justify-content: center;
+  left: 0; right: 0; justify-content: center; justify-content: safe center;
   bottom: calc(74px + env(safe-area-inset-bottom, 0px));
   gap: 8px; padding: 0 16px 6px;
   overflow-x: auto; scroll-snap-type: x mandatory;
