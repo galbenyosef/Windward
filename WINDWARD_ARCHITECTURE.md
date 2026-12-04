@@ -46,12 +46,12 @@ Windward compiles 22 browser source modules (`source/*.js`) plus `source/ui.css`
 Measured in `source/app.js` via `mark(...)` milestones (`window.__perf`):
 
 1. **`t0` → `device` (~21–26 ms SwiftShader):** Request WebGPU adapter & device (`timestamp-query` requested when offered by adapter), configure canvas swapchain context, attach `uncapturederror` and `device.lost` recovery handlers (`window.__onDeviceLost`).
-2. **`kick` (~24–30 ms):** Kick off asynchronous shader module creation (`7` `GPUShaderModule`s total) and early `createRenderPipelineAsync` / `createComputePipelineAsync` compilation in parallel with CPU world generation.
+2. **`kick` (~24–30 ms):** Kick off asynchronous shader module creation (`7` `GPUShaderModule`s total) and the first-frame `createRenderPipelineAsync` / ocean `createComputePipelineAsync` work in parallel with CPU world generation. Lightning, birds, fish, underwater plants, insects, and the ripple sim are not created here.
 3. **`heights` (~220–542 ms depending on preset):** Build procedural island heightfield, coastal bathymetry, and beach masks (`island.js`).
 4. **`planting` (~700–1,193 ms):** Generate procedural vegetation (trees, palms, ferns, moss, dense grass patches, rocks, stream banks, ancient wreck) and upload static geometry buffers (`buffers` ~758–1,200 ms).
 5. **`ocean` (~819–1,329 ms):** Initialize 3-cascade 128×128 spectral FFT ocean compute resources (`ocean.js`).
 6. **`shore` (~1,001–1,553 ms):** Initialize 3D GPU FLIP/PIC shoreline fluid buffers, grid, SSFR render targets, and ballistic spray (`shore.js`).
-7. **`pipelines` → `frame1` → `ready` (~7,150–7,470 ms SwiftShader):** Await async pipeline compilation (**30 render pipelines + 19 compute pipelines** — 78–83% of headless SwiftShader boot time), render first frame, and reveal the Enter button (`window.__ready = true`).
+7. **`pipelines` → `frame1` → `ready` (paired SwiftShader run, 2026-12-04: ready 5,299–5,386 ms, was 7,605–8,079 ms on the same command):** Await the first-frame pipelines (sea, sky, clouds, land, plants, grass, shadows, air, spray, ocean FFT), render the first frame, and reveal Enter (`window.__ready = true`). Other render pipelines compile on first use. Compute pipeline count at the sample stayed 21 (ocean, sky-noise bake, shore solver), because those run before the first frame.
 
 ---
 
@@ -59,11 +59,13 @@ Measured in `source/app.js` via `mark(...)` milestones (`window.__perf`):
 
 Every frame is encoded by `source/app.js` into WebGPU command buffers. Measured per-frame totals across presets (`perf-bench.mjs`): **3 compute passes (29–33 workgroup dispatches)**, **11 steady-state render passes (13 on periodic sky/shadow update frames)**, and **265–366 draw calls** (256–357 indexed).
 
-### Pipeline Inventory (49 Total: 30 Render + 19 Compute)
+### Pipeline Inventory
 
-- **Core Render Pipelines (`app.js` / `shaders.js` — 27 total):**
-  - *Early (16):* `water`, `sky`, `weather`, `cloudShadow`, `skyBake`, `skyDim`, `skyIrr`, `bolt`, `cloud`, `terrain`, `mesh`, `shadowTerrain`, `shadowMesh`, `shadowGrass`, `blit`, `fluidShade`.
-  - *Late (11):* `shore`, `breaker`, `air`, `grass`, `bird`, `fish`, `shadowFish`, `bug`, `shadowBug`, `drops`, `sim` (interactive water ripple sim).
+The old boot created 31 render pipelines and 21 compute pipelines before the first picture. The first picture now waits on 18 render pipelines plus the 4 ocean compute pipelines.
+
+- **First frame (`app.js`, awaited):** `water`, `sky`, `weather`, `cloudShadow`, `skyBake`, `skyDim`, `skyIrr`, `cloud`, `terrain`, `mesh`, `shadowTerrain`, `shadowMesh`, `shadowGrass`, `blit`, `fluidShade`, `grass`, `air`, `drops`, and ocean `evolve` / `ifft_rows` / `ifft_cols` / `pack_fields`.
+- **First use (`app.js`, same shaders, created when a draw needs them):** `bolt`, `bird`, `fish` (deep-sea animals use this pipeline), `uwVeg`, `shadowFish`, `bug`, `shadowBug`, `sim`.
+- **Not compiled:** `vsShore` and `vsBreaker`. The entry points remain in the shader. Nothing binds those meshes; the surf is the FFT sheet plus the shore solver.
 - **Shoreline SSFR & Spray Render Pipelines (`shore.js` — 3 total):** Particle depth pass, particle thickness/smooth pass, ballistic spray pass.
 - **Compute Pipelines (19 total):**
   - *Ocean FFT (`ocean.js` — 4):* `evolve` (spectral dispersion), `ifft_rows`, `ifft_cols`, `pack_fields` (height, choppy displacement, slopes, Jacobian foam into 6-layer `rgba16float` 2D texture array).
@@ -143,6 +145,6 @@ Every frame is encoded by `source/app.js` into WebGPU command buffers. Measured 
 - **Strengths:** Clean single-file output; zero runtime network/library risk; physically grounded ocean/shore/sky algorithms; turn-taking frame pacing; automated device-loss recovery; fast deterministic build (~2.9 s).
 - **Primary Structural Bottlenecks (tracked in `WINDWARD_TECHNICAL_DEBT.md`):**
   1. `source/app.js` is a 5,756-line monolith combining boot, procedural geometry generation, audio synthesis, camera/UI, and the full render loop.
-  2. Pipeline compilation (30 render + 19 compute) dominates cold start (~6.0 s in headless SwiftShader); no pipeline split between first-frame critical shaders and post-Enter secondary shaders yet.
+  2. First-frame pipeline compilation still dominates cold start (about 3.7–4.2 s of the SwiftShader `pipelines` mark after the split). Lightning, birds, fish, insects, and the ripple sim no longer compile before that mark.
   3. 4 of 6 `ww-deferred-*` chunks plus 29.5 KiB gzip `astro-data.js` still execute before frame 1.
   4. `?perf` mode hangs on headless SwiftShader due to `device.queue.onSubmittedWorkDone()` gating `scheduleFrame()` (documented in `WINDWARD_BENCHMARKS.md`).

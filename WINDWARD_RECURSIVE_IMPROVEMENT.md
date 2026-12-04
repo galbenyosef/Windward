@@ -63,6 +63,6 @@ Before finalizing this batch, we performed a critical 5-pass audit across **Arch
 
 ## 5. Next-Cycle Opportunities
 
-1. Run `node source/perf-bench.mjs --mode perf --presets low,med,high --frames 60 --save` on physical discrete + integrated GPU hardware and populate `WINDWARD_BENCHMARKS.md` §4.
+1. Run `node source/perf-bench.mjs --mode perf --presets low,med,high --frames 60 --save` on physical discrete + integrated GPU hardware and populate `WINDWARD_BENCHMARKS.md` §5.
 2. Add per-pass WebGPU timestamp queries behind `?perf` so Cycle 3 graphics optimization targets verified GPU hotspots.
-3. Execute Cycle 2 structural paydowns: split `app.js` monolith, split critical vs post-Enter pipeline compilation, fix `?perf` headless queue-drain timeout, and honestly defer `astro-data.js` + `deep-sea.js` / `ancient-wreck.js`.
+3. Remaining structural paydowns: split the `app.js` monolith, fix the `?perf` headless queue-drain timeout, and honestly defer `astro-data.js` plus the boot-time eval of `deep-sea.js` / `ancient-wreck.js`. The first-picture pipeline split is measured on SwiftShader (ready 7.6–8.1 s → 5.3–5.4 s). Do not start a render graph until a measurement says the pass list needs one.

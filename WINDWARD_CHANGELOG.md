@@ -2,6 +2,16 @@
 
 *Consolidates verified git commit history and the WINDWARD ∞∞ evolution record (superseding any separate `EVOLUTION_LOG`).*
 
+## Unreleased — `cursor/defer-unused-pipelines-00c5` (2026-12-04, WINDWARD ∞∞ pipeline deferral)
+
+### Performance
+- First-frame WebGPU pipelines are the ones the opening picture draws: sea, sky, clouds, land, plants, grass, shadows, air, and the spray sheet (`fsDrops`, shared with rain and motes).
+- Lightning, birds, fish (deep-sea uses this pipeline), underwater plants, insects, and the touch-ripple sim compile on first use. The shader and the draw are unchanged; the draw waits until that pipeline exists.
+- `vsShore` and `vsBreaker` are not compiled. Nothing binds those meshes. The surf remains the FFT sheet plus the shore solver.
+- Paired headless Chrome + SwiftShader `[SOFTWARE]` (`node source/perf-bench.mjs --mode headless-read --presets low,med,high --frames 20`), same VM: ready **8,079 / 7,605 / 7,894 ms → 5,333 / 5,299 / 5,386 ms**. Render pipelines at sample end **31 → 23 / 23 / 25**. Compute pipelines stayed **21**. Not an M1 Pro result and not a visual sign-off.
+- Critical gzip **226.5 → 226.8 KiB** on the committed page, under the 250 KiB target and the 1024 KiB cap. Caps were not raised.
+- `node source/wgsl-gate.mjs`: STATIC OK and LOAD OK with `playing: true`, thermal hook, and device-loss recovery (`attempts: 1`).
+
 ## Unreleased — `cursor/size-budget-architecture-fcd4` (2026-12-04, WINDWARD ∞∞ Cycles 1–2 Foundation)
 
 ### Engineering & Architecture

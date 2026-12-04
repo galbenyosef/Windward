@@ -2,7 +2,33 @@
 
 > **Honest Measurement Boundary:** Every runtime number below was measured on **headless Chrome + SwiftShader (CPU software WebGPU)** using `node source/perf-bench.mjs --presets low,med,high --frames 20 --save` (`?read&rf=9999` offscreen mode). SwiftShader faithfully measures **startup phases, CPU command encoding, draw/pass/dispatch counts, GPU resource counts/bytes, JS heap, and network/error hygiene**. It does **NOT** measure real discrete/integrated GPU render frame time, shader ALU/bandwidth bottlenecks, or visual quality. All real-GPU frame-time fields are explicitly marked **Unmeasured (pending discrete/integrated GPU run)**.
 
-## 1. Current Verified Baselines (`sha256:c9f5338ef236`, Rebased on `origin/main` `a22f6ae5`)
+## 1. Current Verified Baselines (paired run, 2026-12-04, headless Chrome + SwiftShader `[SOFTWARE]`)
+
+Same command and VM as the “before” column: `node source/perf-bench.mjs --presets low,med,high --frames 20 --mode headless-read`. The after column is build `ca5bcc223bc639c1` (page SHA-256 `a0e25762…`). The committed page is SHA-256 `5ac26b7e5ae0fc8724ffd6dee6739ec549422fdb3b20cb1bd94eb7dd6ff5fceb`, which adds only a filter so a device-loss reload does not log in-flight pipeline rejections. That filter does not create pipelines. On that page the WGSL gate’s recovery load reached ready in 5,221 ms (one software-rendered load, not the three-preset bench). This is not an M1 Pro measurement and it is not a visual-quality result.
+
+First-frame pipelines now compile before Enter. Lightning, birds, fish (deep-sea uses that same pipeline), underwater plants, insects, and the touch-ripple sim compile on the first draw that needs them. The unused `vsShore` / `vsBreaker` pipelines are not created. Wave spray, rain, and motes share `fsDrops`, and the opening composite draws the spray batch, so that pipeline stays on the first-frame path.
+
+| Metric | `low` before → after | `med` before → after | `high` before → after |
+| --- | ---: | ---: | ---: |
+| Env ready (`ready`) | 8,079 → 5,333 ms | 7,605 → 5,299 ms | 7,894 → 5,386 ms |
+| Pipelines mark (`pipelines`) | 8,048 → 5,300 ms | 7,570 → 5,263 ms | 7,845 → 5,343 ms |
+| First frame (`frame1`) | 8,057 → 5,308 ms | 7,578 → 5,271 ms | 7,854 → 5,351 ms |
+| Render pipelines at sample end | 31 → 23 | 31 → 23 | 31 → 25 |
+| Compute pipelines | 21 → 21 | 21 → 21 | 21 → 21 |
+| Draws / frame (avg, min..max) | 286.8 (201..293) → 283.8 (198..290) | 369.5 (369..371) → 365.8 (364..371) | 429.3 (428..431) → 410.7 (322..422) |
+| Render passes | 11.5 (11..13) | 11.5 (11..13) | 11.5 (11..13) |
+| Compute passes / dispatches | 3 / 29 | 3 / 31 | 3 / 33 |
+| CPU frame avg / p95 | 1.12 / 3.1 → 1.06 / 3.0 ms | 1.81 / 4.9 → 1.07 / 1.8 ms | 1.17 / 2.4 → 1.22 / 2.7 ms |
+| GPU buffers | 134 / 47.2 MB → 137 / 47.3 MB | 138 / 50.7 MB → 142 / 50.7 MB | 139 / 57.2 MB → 143 / 57.2 MB |
+| External network / console errors | 0 / 0 | 0 / 0 | 0 / 0 |
+
+Ready time fell 2.3–2.7 s. The pipelines mark moved with it, so the saving is the compile that no longer runs before the first picture. On `high`, the 20-frame window still overlaps deferred compiles (draw min 322, max 422). Passes and dispatches did not change. Shader code for the deferred systems is unchanged; a draw is skipped only until that pipeline exists. Real-GPU frame time remains unmeasured.
+
+Critical gzip is 226.7 KiB (was 226.5 KiB on this pair), under the 250 KiB target and the 1024 KiB cap.
+
+### Earlier session (`sha256:c9f5338ef236`, rebased on `origin/main` `a22f6ae5`)
+
+These rows are from a previous session on this class of VM. The paired before/after above is the comparison for the pipeline change. They are not the same run.
 
 ### Startup & Frame Telemetry (Headless Chrome + SwiftShader `[SOFTWARE]`)
 
@@ -32,7 +58,7 @@
 | Console / GPU errors | 0 | 0 | 0 | Verified |
 
 ### Immediate Bottlenecks Evident From Baseline Data
-1. **Cold-start shader/pipeline compilation dominates boot:** `pipelines - shore` is **5.8–6.2 seconds** in SwiftShader (compiling 30 render + 19 compute pipelines synchronously before Enter). Splitting non-critical pipelines (e.g., lightning bolt, insects, birds, deep-sea, rain drops) to compile post-Enter will cut time-to-first-meaningful-frame on both integrated and discrete GPUs.
+1. **Cold-start shader/pipeline compilation still dominates boot, and it is smaller.** On the paired SwiftShader run, `pipelines - shore` fell from about 6.2–6.8 s to about 3.7–4.2 s after unused pipelines stopped compiling before the first picture. What remains is the first-frame set (sea, sky, clouds, land, plants, grass, shadows, air, spray). Rain drops were not split off: they share the spray pipeline, which the opening composite draws.
 2. **CPU heightfield + planting scales steeply with preset:** `542 ms + 651 ms = 1,193 ms` on `high` vs `235 ms + 503 ms = 738 ms` on `low`. Profiling and tightening inner height/placement loops (or deferring off-island/deep-sea planting until after frame 1) directly reduces main-thread stall on all hardware.
 3. **Draw-call count (265–366 draws/frame):** Most draws are indexed scene/foliage/rock/wildlife batches across main + shadow + reflection passes; merging compatible static geometry buckets or culling reflection/shadow passes more aggressively can cut CPU submission spikes (`p95 = 4.7–5.1 ms` on `med`/`high`).
 4. **Real-GPU GPU-time blind spot:** Because SwiftShader cannot produce real GPU shader timings and `?perf` stalls on `onSubmittedWorkDone()` in headless Chrome, real-GPU profiling across discrete (Apple M-series / NVIDIA / AMD) and integrated GPUs is the highest-priority measurement gap.
@@ -56,4 +82,4 @@ Per `infinity-infinity-directive.md`, "200×" is an engineering ambition, never 
 | 9 | **Testing** | 9-check `health-gate.mjs` (2.5 s), `budget-gate.mjs`, full `wgsl-gate.mjs`, 3-preset `perf-bench.mjs`, 3 unit checks (`wildlife`, `astro`, `stream`). | Add shader-compilation unit matrix, real-GPU benchmark runner, and deterministic visual golden diffing on GPU hardware. |
 | 10 | **Security** | Zero external runtime network calls (`extNet=0` verified); zero npm runtime dependencies. Dedicated posture in `WINDWARD_SECURITY.md`. | Tracked by security workstream (`WINDWARD_SECURITY.md`, `WINDWARD_SUPPLY_CHAIN.md`, `WINDWARD_SECURITY_ROADMAP.md`). |
 | 11 | **Development Process** | Fast deterministic build (2.9 s, ~94× faster `packCode()`), automatic per-module size deltas & large-addition alerts, single-command `health-gate.mjs` (2.5 s). | CI integration of `health-gate.mjs` + `perf-bench.mjs` regression diffs; pre-commit hooks enabled by default in contributor workflow. |
-| 12 | **User Experience** | Cold start ~7.2 s in SwiftShader (dominated by async pipeline compile); instant 1–7 viewpoint switching; 0 external dependencies. | Real-GPU cold start < 1.5 s to interactive Enter; smooth preset switching; responsive controls across desktop & laptop trackpads. |
+| 12 | **User Experience** | Paired SwiftShader ready 5.3–5.4 s after deferring pipelines the opening picture does not draw (was 7.6–8.1 s on the same command). Not a real-GPU figure. | Real-GPU cold start measured on discrete and integrated GPUs; smooth preset switching. |

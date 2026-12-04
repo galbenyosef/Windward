@@ -41,7 +41,23 @@ During Stage 2 benchmark bring-up, we uncovered two headless Chrome + SwiftShade
 
 ---
 
-## 3. Baseline Run — 2026-12-04 (Headless Chrome + SwiftShader `[SOFTWARE]`)
+## 3. Paired run — deferred pipelines, 2026-12-04 (Headless Chrome + SwiftShader `[SOFTWARE]`)
+
+- **Command:** `node source/perf-bench.mjs --presets low,med,high --frames 20 --mode headless-read`
+- **Before:** build on `9ca8f0a5`, page SHA-256 `c9f5338ef2368d74234fee44acbb3db5b206ba41c7fbcddc3253bf33844c3cb5`
+- **After:** build `ca5bcc223bc639c1`, page SHA-256 `a0e25762254bddc3d8afbf8d8b6624863501728e8945ad54d4d8bd10f861e687`. The committed page (`5ac26b7e5ae0fc8724ffd6dee6739ec549422fdb3b20cb1bd94eb7dd6ff5fceb`) only adds a lost-device log filter. The WGSL gate recovery load on that page reached ready in 5,221 ms.
+- **Renderer:** `google / swiftshader [SOFTWARE]`. Not a discrete GPU and not a visual check.
+- **Result:** **PASS** both times (3/3 presets, 0 external requests, 0 console errors, 5/5 subsystems)
+
+| Preset | Ready before → after (ms) | Pipelines mark (ms) | Render pipelines | Draws avg (min..max) |
+| --- | ---: | ---: | ---: | --- |
+| `low` | 8,079 → 5,333 | 8,048 → 5,300 | 31 → 23 | 286.8 (201..293) → 283.8 (198..290) |
+| `med` | 7,605 → 5,299 | 7,570 → 5,263 | 31 → 23 | 369.5 (369..371) → 365.8 (364..371) |
+| `high` | 7,894 → 5,386 | 7,845 → 5,343 | 31 → 25 | 429.3 (428..431) → 410.7 (322..422) |
+
+Compute pipelines stayed 21. Render passes stayed 11.5 (11..13). Dispatches stayed 29 / 31 / 33. On `high`, the sample window still overlaps deferred compiles (draw min 322).
+
+## 4. Earlier baseline — 2026-12-04 (Headless Chrome + SwiftShader `[SOFTWARE]`)
 
 - **Build:** `sha256:c9f5338ef236` (`719.1 KiB` raw / `255.1 KiB` gzip / `214.5 KiB` brotli / `226.5 KiB` criticalGzip; rebased on `origin/main` `a22f6ae5`)
 - **Command:** `node source/perf-bench.mjs --presets low,med,high --frames 20 --save`
@@ -64,7 +80,7 @@ During Stage 2 benchmark bring-up, we uncovered two headless Chrome + SwiftShade
 
 ---
 
-## 4. Real-GPU Benchmark Matrix (Pending Hardware Execution)
+## 5. Real-GPU Benchmark Matrix (Pending Hardware Execution)
 
 No physical GPU is attached to this cloud VM. Future real-GPU runs should record results in this table using `--mode perf`:
 

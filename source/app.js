@@ -3251,20 +3251,20 @@ async function main() {
     const airPL = device.createPipelineLayout({ bindGroupLayouts: [geoLayout, airLayout] });
     const simPL = device.createPipelineLayout({ bindGroupLayouts: [simLayout] });
     const pipes = {};
-    // Every pipeline starts compiling now, in the driver, while this thread shapes the coast.
-    // The first picture waits only for the ones listed before `late` is set: sky, land, plants,
-    // their shadows, the sea. The wash on the sand, the air's own pass, grass, wildlife and rain
-    // join when they are ready.
+    // The first picture waits only for what it draws: sky, clouds, land, plants, grass,
+    // their shadows, the sea, the shore shade, the air, and the spray sheet. Lightning,
+    // birds, fish (including deep-sea, which shares the fish pipeline), underwater plants,
+    // insects, and the touch-ripple sim are compiled on the first frame that draws them.
+    // The same descriptor either way, so a late pipeline matches one built at boot.
     // name, layout, vertex entry, fragment entry (none for a shadow), then what differs from
     // the common case: buffers, cull, depth, the target's format and blend, another module.
     // What is drawn into the scene or its mirror, which is whatever keeps their depth
     // format, is drawn with their samples.
-    const jobs = [], lateJobs = [];
-    let late = false;
-    const whenBuilt = (name, set, promise) => (late ? lateJobs : jobs).push(promise.then((p) => { set[name] = p; }));
-    const pipe = (name, layout, vs, fs, o) => {
+    const pipeJobs = [];
+    const lazySpecs = {};
+    const launchPipe = (name, layout, vs, fs, o) => {
       const m = o.module || mod;
-      whenBuilt(name, pipes, device.createRenderPipelineAsync({
+      return device.createRenderPipelineAsync({
         layout: layout,
         vertex: { module: m, entryPoint: vs, buffers: o.buffers },
         // depthOnly: a shadow map with a fragment stage (crown gaps) and no colour target.
@@ -3272,8 +3272,36 @@ async function main() {
         primitive: { topology: 'triangle-list', cullMode: o.cull || 'none' },
         depthStencil: o.depth,
         multisample: { count: fs && o.depth && o.depth.format === 'depth32float' ? MS : 1 }
-      }));
+      }).then((p) => { pipes[name] = p; return p; });
     };
+    // A reload after device loss rejects pipelines that were still compiling. That is not a shader bug.
+    const logPipe = (err) => {
+      const msg = String((err && err.message) || err || '');
+      if (/no longer exists|device lost|Device was destroyed/i.test(msg)) return;
+      console.error(err);
+    };
+    const pipe = (name, layout, vs, fs, o) => {
+      const pending = launchPipe(name, layout, vs, fs, o);
+      pending.catch(logPipe);
+      pipeJobs.push(pending);
+    };
+    // Starts the compile on first demand. The draw is skipped until it lands; the shader is unchanged.
+    const needPipe = (name) => {
+      if (pipes[name]) return pipes[name];
+      const spec = lazySpecs[name];
+      if (!spec || spec.started) return null;
+      spec.started = true;
+      launchPipe(name, spec.layout, spec.vs, spec.fs, spec.o).catch((err) => { spec.failed = true; logPipe(err); });
+      return null;
+    };
+    const lazySettled = () => {
+      for (const name in lazySpecs) {
+        const spec = lazySpecs[name];
+        if (spec.started && !pipes[name] && !spec.failed) return false;
+      }
+      return true;
+    };
+    const lazyPipe = (name, layout, vs, fs, o) => { lazySpecs[name] = { layout, vs, fs, o, started: false, failed: false }; };
     // The sea first: its shader is the longest to compile, so it is given the longest start.
     pipe('water', waterPL, 'vsWater', 'fsWater', { buffers: gridBuf, format: format, blend: over, depth: noZ });
     pipe('sky', geoPL, 'vsSky', 'fsSky', { depth: depthOn('depth32float', true, 'always') });
@@ -3282,7 +3310,6 @@ async function main() {
     pipe('skyBake', skyPLs[2], 'vsSky', 'fsSkyBake', {});
     pipe('skyDim', skyPLs[3], 'vsSky', 'fsSkyDim', { blend: { color: lerp, alpha: lerp } });
     pipe('skyIrr', skyPLs[3], 'vsSky', 'fsSkyIrr', {});
-    pipe('bolt', boltPL, 'vsSky', 'fsBoltVol', { blend: add });
     pipe('cloud', cloudPL, 'vsSky', 'fsCloudVol', {});
     pipe('terrain', geoPL, 'vsTerrain', 'fsTerrain', { buffers: posBuf, cull: 'back', depth: sceneZ });
     pipe('mesh', geoPL, 'vsMesh', 'fsMesh', { buffers: meshBuffers, depth: sceneZ });
@@ -3297,33 +3324,37 @@ async function main() {
     // The finished scene goes to the screen through the water's own two groups.
     pipe('blit', waterPL, 'vsSky', 'fsBlit', { format: format, depth: noZ });
     pipe('fluidShade', waterPL, 'vsSky', 'fsFluidShade', { format: format, blend: over, depth: noZ });
+    // Grass and air are in the opening view. Drops is the same pipeline as the wave spray
+    // and the dust motes, and the first above-water frame always draws the spray batch.
+    pipe('grass', geoPL, 'vsGrass', 'fsGrass', { buffers: [vbuf(24, [[0, 0, 3], [1, 16, 2]]), oneVec4], depth: sceneZ });
+    pipe('air', airPL, 'vsSky', 'fsAir', {});
+    pipe('drops', airPL, 'vsDrops', 'fsDrops', { format: format, blend: over, depth: overZ });
     const oceanLayout = layoutOf(device, GPUShaderStage.COMPUTE, 'rwuoo');
     const oceanPL = device.createPipelineLayout({ bindGroupLayouts: [oceanLayout] });
     const oceanPipes = {};
     for (const [key, entry] of [['evolve', 'evolve'], ['ifftRows', 'ifft_rows'], ['ifftCols', 'ifft_cols'], ['pack', 'pack_fields']]) {
-      whenBuilt(key, oceanPipes, device.createComputePipelineAsync({ layout: oceanPL, compute: { module: oceanMod, entryPoint: entry } }));
+      const pending = device.createComputePipelineAsync({ layout: oceanPL, compute: { module: oceanMod, entryPoint: entry } }).then((p) => { oceanPipes[key] = p; return p; });
+      pending.catch(logPipe);
+      pipeJobs.push(pending);
     }
-    late = true;
-    // The wash on the beach starts from still water and takes its first frames to arrive, so
-    // its pipeline can too.
-    pipe('shore', waterPL, 'vsShore', 'fsWater', { buffers: gridBuf, format: format, blend: over, depth: noZ });
-    // Restrained breaker ribbon — multi-valued lip over coherent seaAt→SWE sheets.
-    pipe('breaker', waterPL, 'vsBreaker', 'fsWater', { buffers: gridBuf, format: format, blend: over, depth: noZ });
-    pipe('air', airPL, 'vsSky', 'fsAir', {});
-    pipe('grass', geoPL, 'vsGrass', 'fsGrass', { buffers: [vbuf(24, [[0, 0, 3], [1, 16, 2]]), oneVec4], depth: sceneZ });
-    pipe('bird', geoPL, 'vsBird', 'fsBird', { buffers: meshBuffers, depth: sceneZ });
-    pipe('fish', geoPL, 'vsFish', 'fsFish', { buffers: meshBuffers, depth: sceneZ });
-    pipe('uwVeg', geoPL, 'vsUwVeg', 'fsUwVeg', { buffers: meshBuffers, blend: over, depth: depthOn('depth32float', false, 'less') });
-    pipe('shadowFish', skyPL, 'vsShadowFish', null, { buffers: meshBuffers, depth: shadowZ });
+    // Lightning only while a stroke is lit. Birds, fish, reef plants, and insects only while
+    // one is in the draw list. The ripple sim only in play. Deep-sea animals use the fish pipeline.
+    lazyPipe('bolt', boltPL, 'vsSky', 'fsBoltVol', { blend: add });
+    lazyPipe('bird', geoPL, 'vsBird', 'fsBird', { buffers: meshBuffers, depth: sceneZ });
+    lazyPipe('fish', geoPL, 'vsFish', 'fsFish', { buffers: meshBuffers, depth: sceneZ });
+    lazyPipe('uwVeg', geoPL, 'vsUwVeg', 'fsUwVeg', { buffers: meshBuffers, blend: over, depth: depthOn('depth32float', false, 'less') });
+    lazyPipe('shadowFish', skyPL, 'vsShadowFish', null, { buffers: meshBuffers, depth: shadowZ });
     // Insects go straight onto the finished frame, after the water, so a clear wing over the
     // lagoon is a film over the lagoon and not a hole in it.
-    pipe('bug', airPL, 'vsBug', 'fsBug', { buffers: bugBuffers, format: format, blend: over, depth: depthOn('depth24plus', true, 'less') });
-    pipe('shadowBug', skyPL, 'vsShadowBug', null, { buffers: bugBuffers, depth: shadowZ });
-    pipe('drops', airPL, 'vsDrops', 'fsDrops', { format: format, blend: over, depth: overZ });
-    pipe('sim', simPL, 'vs', 'fs', { module: simMod });
-    // A capture waits for everything, so it is always the whole picture.
+    lazyPipe('bug', airPL, 'vsBug', 'fsBug', { buffers: bugBuffers, format: format, blend: over, depth: depthOn('depth24plus', true, 'less') });
+    lazyPipe('shadowBug', skyPL, 'vsShadowBug', null, { buffers: bugBuffers, depth: shadowZ });
+    lazyPipe('sim', simPL, 'vs', 'fs', { module: simMod });
+    // vsShore / vsBreaker stay in the shader. Nothing binds those meshes anymore: the surf is
+    // the FFT sheet plus the shore solver, so those two pipelines are not compiled.
     // ?read&rf=N grabs one frame. ?read&seq=K&rf=N grabs K frames every stride (default 4)
     // into window.__pngs for beach showcase video without reloading.
+    // A capture waits until any pipeline it has already asked for has landed, so the still
+    // matches a frame where that system is drawing. It does not compile systems the view never used.
     const READ = qstr.has('read'), READ_AT = parseInt(qstr.get('rf'), 10) || 16;
     const READ_SEQ = Math.max(0, parseInt(qstr.get('seq'), 10) || 0);
     const READ_STRIDE = Math.max(1, parseInt(qstr.get('stride'), 10) || 4);
@@ -3331,9 +3362,8 @@ async function main() {
     // offscreen every frame so FPS/GPU cost is real without lowering quality presets.
     const OFFSCREEN = READ || qstr.has('perf');
     if (READ_SEQ) window.__pngs = [];
-    const pipesReady = Promise.all(OFFSCREEN ? jobs.concat(lateJobs) : jobs);
+    const pipesReady = Promise.all(pipeJobs);
     pipesReady.catch(() => {});
-    Promise.all(lateJobs).catch((err) => console.error(err));
     mark('kick');
 
     setStatus('Shaping the coast', 0.1);
@@ -4424,10 +4454,10 @@ async function main() {
         frameDraws++;
       }
       if (!NO.mesh) drawMeshes(pass, pipes.mesh, geo, meshVB, meshIB, instB, draws);
-      if (birds && birdDraws.length && pipes.bird) {
-        drawMeshes(pass, pipes.bird, geo, birdVB, birdIB, birdInstB, birdDraws);
+      if (birds && birdDraws.length) {
+        drawMeshes(pass, needPipe('bird'), geo, birdVB, birdIB, birdInstB, birdDraws);
       }
-      if (birds) drawMeshes(pass, pipes.fish, geo, fishVB, fishIB, fishInstB, fishDraws);
+      if (birds && fishDraws.length) drawMeshes(pass, needPipe('fish'), geo, fishVB, fishIB, fishInstB, fishDraws);
       if (birds && (grassCount || denseCount) && pipes.grass && !NO.grass) {
         pass.setPipeline(pipes.grass); pass.setBindGroup(0, geo);
         pass.setVertexBuffer(0, grassVB);
@@ -4435,8 +4465,8 @@ async function main() {
         if (grassCount) { pass.setVertexBuffer(1, grassInstB); pass.drawIndexed(g.idx.length, grassCount); }
         if (denseCount) { pass.setVertexBuffer(1, denseB); pass.drawIndexed(g.idx.length, denseCount); }
       }
-      if (birds && uwVegVB && uwVegDraws.length && pipes.uwVeg && !NO.mesh) {
-        drawMeshes(pass, pipes.uwVeg, geo, uwVegVB, uwVegIB, uwVegInstB, uwVegDraws);
+      if (birds && uwVegVB && uwVegDraws.length && !NO.mesh) {
+        drawMeshes(pass, needPipe('uwVeg'), geo, uwVegVB, uwVegIB, uwVegInstB, uwVegDraws);
       }
     }
 
@@ -5215,7 +5245,7 @@ async function main() {
       if (!wp.paused && !NO.shoresim) {
         shoreSim.encode(enc, time, dt, { x: camX, y: camY, z: camZ, fx: Math.sin(yaw), fz: -Math.cos(yaw) });
       }
-      if (mode === 2 && !wp.paused && pipes.sim) {
+      if (mode === 2 && !wp.paused && needPipe('sim')) {
         if (ripClear) {
           for (let i = 0; i < 2; i++) {
             simPass.colorAttachments[0].view = ripViews[i];
@@ -5294,8 +5324,11 @@ async function main() {
           np.setIndexBuffer(grassIB, 'uint16');
           np.drawIndexed(g.idx.length, nearGrassCount);
         }
-        if (under) drawMeshes(np, pipes.shadowFish, bgUBN, fishVB, fishIB, fishInstB, fishDraws);
-        else drawMeshes(np, pipes.shadowBug, bgUBN, bugVB, bugIB, bugInstB, bugDraws);
+        if (under) {
+          if (fishDraws.length) drawMeshes(np, needPipe('shadowFish'), bgUBN, fishVB, fishIB, fishInstB, fishDraws);
+        } else if (bugDraws.length) {
+          drawMeshes(np, needPipe('shadowBug'), bgUBN, bugVB, bugIB, bugInstB, bugDraws);
+        }
         np.end();
       }
       if (uf[86] > 0.5 && !NO.refl && passLive('refl')) {
@@ -5316,7 +5349,7 @@ async function main() {
         shoreSim.encodeSSFR(enc, geoNow);
       }
       // The flash is a few frames long. March it into the sky only while it is on.
-      if (bolt.now > 0.004 && pipes.bolt && bgBolt && !under && !NO.sky) {
+      if (bolt.now > 0.004 && bgBolt && !under && !NO.sky && needPipe('bolt')) {
         const bp = enc.beginRenderPass(boltPass);
         bp.setPipeline(pipes.bolt); bp.setBindGroup(0, bgUB); bp.setBindGroup(1, bgBolt);
         bp.draw(3); bp.end();
@@ -5360,7 +5393,7 @@ async function main() {
         // The shore sheet was a second surface. The FFT mesh ended beside it
         // as a cliff. One mesh only: the heightfield above.
         pass.setBindGroup(1, bgAir);
-        drawMeshes(pass, pipes.bug, geoNow, bugVB, bugIB, bugInstB, bugDraws);
+        if (bugDraws.length) drawMeshes(pass, needPipe('bug'), geoNow, bugVB, bugIB, bugInstB, bugDraws);
         if (!under && pipes.drops && !NO.drops) {
           // Spray always, where waves break; rain and its splashes by how hard it is falling;
           // motes by how much the damp air and the low sun have to show.
@@ -5389,7 +5422,7 @@ async function main() {
         drawSwap(context.getCurrentTexture().createView(), swapDepthView, true);
       }
       let doRead = false;
-      if (READ && readTex && !window.__reading && ((READ_SEQ && seqHit) || (!READ_SEQ && !window.__png && frames >= READ_AT))) {
+      if (READ && readTex && lazySettled() && !window.__reading && ((READ_SEQ && seqHit) || (!READ_SEQ && !window.__png && frames >= READ_AT))) {
         enc.copyTextureToBuffer(
           { texture: readTex },
           { buffer: readBuf, bytesPerRow: readBpr, rowsPerImage: viewH },
