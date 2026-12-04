@@ -1,4 +1,6 @@
 source/.wgsl-gate-last.json
+source/.build-last.json
+source/.perf-bench-last.json
 
 # Security gate output. Regenerated each run. Hashes, not signatures.
 dist/windward-release-manifest.json

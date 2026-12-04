@@ -1,0 +1,43 @@
+# Windward Changelog & Evolution Log
+
+*Consolidates verified git commit history and the WINDWARD ∞∞ evolution record (superseding any separate `EVOLUTION_LOG`).*
+
+## Unreleased — `cursor/size-budget-architecture-fcd4` (2026-12-04, WINDWARD ∞∞ Cycles 1–2 Foundation)
+
+### Engineering & Architecture
+- **Upgraded Deterministic Build Pipeline (`source/build.mjs`):**
+  - Replaced flat file lists with a structured module manifest (`CRITICAL_MODULES`, `DEFERRED_MODULES`, `ALL_JS_FILES`) classifying every module by architectural tier (`critical` / `secondary` / `optional`), delivery (`inline` / `deferred`), and subsystem role.
+  - Exported `buildPage({ dev, skipCompression })` as the single source of truth shared by `wgsl-gate.mjs` and `health-gate.mjs` (closing a coverage gap where `wgsl-gate.mjs` previously omitted `deep-sea.js`, `places-data.js`, and `ancient-wreck.js`).
+  - Added rich build diagnostics: raw/gzip/brotli totals, embedded WGSL byte share (`182.1 KiB`, 32.0% of critical JS), CSS/shell overhead, per-module breakdown sorted by gzip, automatic delta comparison vs `source/.build-last.json`, large-addition alerts (`>= 10 KiB` packed / `>= 3 KiB` gzip / `>= 5 KiB` `criticalGzip`), `--check-repro`, `--json`, `--quiet`, and `--no-save`.
+  - **Fixed O(N²) V8 ConsString flattening bug in `packCode()`:** Buffered emitted characters in an array with tracked `last` char instead of calling `out[out.length - 1]` on a growing concatenated string, speeding up `packCode()` by **~94×** (14,132 ms → ~150 ms), total `node source/build.mjs` by **5.9×** (17.2 s → 2.9 s), and `node source/health-gate.mjs` by **12.5×** (31.2 s → 2.5 s) with **byte-for-byte identical output (`sha256:1d29601ec920`)**.
+- **Flexible 3-Tier Size-Budget Policy (`source/budget-caps.mjs`, `source/budget-gate.mjs`):**
+  - Implemented dual-locked `WARNINGS_KIB` (`220 / 350 / 305 KiB`), `TARGETS_KIB` (`250 / 400 / 350 KiB` — deliberate +25% critical allowance over the legacy 200 KiB cap), and preserved founder `CEILINGS_KIB` (`1024 KiB`, `8b77514`).
+  - Fixed `--json` mode to emit clean parseable JSON on stdout and exported `measureHtml(htmlBuf)` for reuse across gates.
+- **Shared Wildlife Core (`source/wildlife-core.js`, `source/wildlife-check.mjs`, `source/birds.js`, `source/insects.js`):**
+  - Extracted zero-allocation shared helpers (`wwWrapAngle` O(1) NaN/Infinity-safe, `wwSteer3D`, `wwInFrustum`, `wwBuildDraws`, `wwRegisterSpecies`).
+  - Adopted in `source/birds.js` and `source/insects.js` (leaving `source/fish.js` untouched to avoid conflicting with an in-flight underwater reef PR). Net bundle delta: +283 B raw / +443 B `criticalGzip`.
+- **Automated Repo Health Gate (`source/health-gate.mjs`):**
+  - Added single-command 9-check gate covering syntax across all 32 `.js`/`.mjs` files, manifest & `ww-deferred-*` integrity, standalone HTML + zero external runtime reference check, 2× SHA-256 build determinism, `budget-gate`, `wgsl-gate --static-only`, and all 3 unit checks (`wildlife`, `astro`, `stream`). Passes 9/9 in 2.5 s.
+- **Multi-Preset Reproducible Benchmark Harness (`source/perf-bench.mjs`):**
+  - Added zero-dependency Node 22 CDP benchmark harness testing `low`, `med`, and `high` in isolated headless Chrome instances with zero shipped app overhead.
+  - Diagnosed and documented headless Chrome `?perf` `onSubmittedWorkDone()` stall and swapchain loss; added `--mode headless-read` (`?read&rf=9999`) for reliable software-renderer metrics plus `--mode perf` for real-GPU hardware runs.
+  - Upgraded per-frame counts to report 20-frame averages and min..max ranges (eliminating single-frame sampling bias) and accurate `timestamp-query` diagnostics.
+- **WINDWARD ∞∞ Documentation Suite:**
+  - Created 10 canonical engineering docs (`WINDWARD_VISION.md`, `WINDWARD_ROADMAP.md`, `WINDWARD_ARCHITECTURE.md`, `WINDWARD_PERFORMANCE.md`, `WINDWARD_BENCHMARKS.md`, `WINDWARD_SIZE_BUDGET.md`, `WINDWARD_TESTING.md`, `WINDWARD_TECHNICAL_DEBT.md`, `WINDWARD_CHANGELOG.md`, `WINDWARD_RECURSIVE_IMPROVEMENT.md`) and updated `DEVELOPMENT_STANDARDS.md`. Left the 4 security docs to the security workstream.
+
+---
+
+## Verified Recent `origin/main` Milestones (Pre-Batch History)
+
+| Commit | Date / PR | Summary |
+| --- | --- | --- |
+| `185f114` | `origin/main` baseline | Merged occasional sharks in swimmer-reachable water (`bf7ef83`) onto main. Measured baseline: `646.2 KiB` raw, `231.6 KiB` gzip, `196.1 KiB` brotli, `208.6 KiB` criticalGzip. |
+| `b31926c` / `c1e08c1` | Shoreline SSFR fixes | Eliminated stranded dry-sand cyan blobs, near-camera smear on Key 1 wash line, and SSFR wall-of-fog blowup; tuned breaking crest and wash. |
+| `fe2e7eb` / `8b77514` | PR #113 | Replaced ocean with 3-cascade spectral FFT (`ocean.js`) and 3D GPU FLIP/PIC shoreline fluid solver (`shore.js`); founder lifted hard size ceiling to `1024 KiB`. |
+| `c0dbbbe` | Ancient wreck | Added sunken ancient wreck (`source/ancient-wreck.js`) on the deep plain reachable by swimming/diving. |
+| `9f7a3cd` / `ae0e095` | PR #109 | Added irregular tropical tree trunks, distinct crowns, varied tropical grass, moss, and soft sand edges. |
+| `0d234ef` / `94ca410` | PR #108 | Unified surf into the shallow-water surface so breaking crests remain one continuous curve. |
+| `9af8714` | Foliage interaction | Dense lawn around viewer; camera body parts grass, leaves, and fronds. |
+| `d14d51b` / `53fedeb` | UX / Viewpoints | Hour and Weather option chips above dock; instant 1-frame snapping across Places 1–7. |
+| `3ee9ca2` / `f09ae3f` | PR #102 | Turn-taking scheduling for heavy periodic passes to prevent multi-pass frame spikes. |
+| `12305e9` / `a0d9fc5` | PR #99 | Pulled waterline to beach, rounded wave crests, and clipped water/wash to sea-level shoreline. |

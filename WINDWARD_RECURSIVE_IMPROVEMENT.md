@@ -1,0 +1,68 @@
+# Windward Recursive Improvement, Research & Independent Review
+
+*Implements the WINDWARD ∞∞ recursive cycle (`DISCOVER → AUDIT → PRIORITIZE → DESIGN → IMPLEMENT → TEST → MEASURE → CRITIQUE → IMPROVE → DOCUMENT`). Consolidates research findings (explicitly distinguishing established facts from speculative hypotheses), the 5-pass independent review, Cycle E skeptical critique, and process improvements.*
+
+---
+
+## 1. Research Synthesis (Established vs Speculative)
+
+### Established (Verified by Code Inspection or Measurement in This Repo)
+1. **Single-file overhead is NOT the primary startup bottleneck:** `index.html` is `232.0 KiB` gzip / `196.4 KiB` brotli (sub-100 ms transfer on typical broadband). Cold start in headless SwiftShader is dominated by **async WebGPU pipeline compilation (5.8–6.2 s for 30 render + 19 compute pipelines)** and **CPU heightfield + forest planting (0.74–1.19 s)**.
+2. **Incompressible data (`astro-data.js`) drives 14.1% of `criticalGzip`:** Base64 Hipparcos star coordinates compress only to 74.7% (`39.5 KiB → 29.5 KiB` gzip). Deferring star upload past frame 1 yields far higher payload return per engineering hour than risky JS minification.
+3. **4 of 6 `ww-deferred-*` chunks are currently boot-critical in practice:** `stream.js`, `places-data.js`, `deep-sea.js`, and `ancient-wreck.js` are evaluated before frame 1; only `score.js` and `bench.js` defer past Enter.
+4. **Custom zero-dep `packCode()` is fast once O(N²) V8 ConsString flattening is removed:** Switching from `out[out.length - 1]` on concatenated strings to array buffering cut packing time from **14,132 ms → ~150 ms (~94×)** while keeping 100% deterministic output (`sha256:1d29601ec920`) and readable stack traces.
+5. **Headless Chrome + SwiftShader `?perf` stall root cause:** `device.queue.onSubmittedWorkDone()` at `source/app.js:5518` hangs indefinitely on frame 1 under SwiftShader, while standard swapchain mode drops the device on frame 3. Offscreen `?read&rf=9999` avoids both and reliably yields CPU, draw/pass, resource, memory, and network baselines.
+6. **Zero-allocation shared wildlife primitives (`wildlife-core.js`):** Consolidating `wwWrapAngle`, `wwSteer3D`, `wwInFrustum`, `wwBuildDraws`, and `wwRegisterSpecies` removes duplicated steering math and fixes an unbounded `while (turn > Math.PI)` infinite-loop risk on NaN/Infinity inputs with only +283 B raw net change (expected to go net-negative once `fish.js` adopts it).
+
+### Speculative / Unverified Hypotheses (Require Real-GPU Measurement Before Acting)
+1. **Volumetric cloud march vs FLIP/PIC Jacobi pressure projection GPU cost:** Likely the two largest real-GPU fragment/compute consumers on `high` preset — **unverified** until per-pass WebGPU `timestamp-query` telemetry runs on discrete & integrated GPUs.
+2. **AST minifier (`esbuild`/`terser`) savings:** Estimated ~25–35 KiB gzip reduction on JS identifiers (no impact on 182.1 KiB WGSL or 29.5 KiB `astro-data.js`) — **not measured** and deferred while 41.0 KiB `criticalGzip` headroom remains.
+3. **Real-GPU pipeline compile latency:** Expected to be 5–15× faster than SwiftShader (and cached across page reloads by browser GPU shader caches), but still likely the #1 cold-start contributor on first visit — **unverified** until hardware benchmarking.
+
+---
+
+## 2. Five-Pass Independent Review & Cycle E Skeptical Critique (This Batch)
+
+Before finalizing this batch, we performed a critical 5-pass audit across **Architecture, Graphics, Performance, Reliability, and Product Experience** to challenge our own implementation.
+
+### Pass-by-Pass Findings
+1. **Architecture Pass:**
+   - Verified zero edits to any file owned by the 5 in-flight PRs or the 4 security docs.
+   - Confirmed single source of truth (`ALL_JS_FILES` exported by `build.mjs`, imported by `wgsl-gate.mjs` and `health-gate.mjs`), closing a real bug where `wgsl-gate.mjs` skipped 3 deferred JS files.
+   - Confirmed honest accounting: did NOT move `astro-data.js` into a fake deferred chunk while `app.js` still calls `astroStarBuffer()` pre-frame-1.
+2. **Graphics Pass:**
+   - Verified 0 WGSL errors across all 7 shader modules and 49 WebGPU pipelines via full `node source/wgsl-gate.mjs`.
+   - Verified `birds.js` and `insects.js` steering math preserves exact finite-input semantics via `wildlife-check.mjs`.
+   - Explicitly flagged that SwiftShader is NOT visual acceptance; discrete-GPU inspection is still required for visual sign-off.
+3. **Performance Pass (Caught Weakness #1):**
+   - Profiling `buildPage()` revealed an **O(N²) V8 ConsString flattening bottleneck** in `packCode()` (`source/build.mjs:108`) taking **14.1 seconds** per build and **31.2 seconds** for `health-gate.mjs`.
+4. **Reliability Pass (Caught Weaknesses #2 & #3):**
+   - Testing `perf-bench.mjs` revealed that `?perf` hung on frame 1 in headless Chrome + SwiftShader (`onSubmittedWorkDone()` stall) and normal swapchain mode destroyed the device on frame 3.
+   - Inspecting `source/.perf-bench-last.json` revealed two subtle telemetry bugs: (a) `gpuTimestampMs` falsely reported `"unavailable (renderer lacks timestamp-query)"` even though `hasTimestampQuery` was `true` (SwiftShader returned `0`/unresolved timestamps), and (b) `perFrameCounts` sampled only the single last frame, causing `low` to look like it had more render passes (`13`) than `med`/`high` (`11`) purely due to landing on a periodic sky/shadow-update frame!
+5. **Product Experience Pass:**
+   - Verified standalone `index.html` loads cleanly with `0` external network requests, `0` console/GPU errors, `5/5` subsystems initialized, thermal hook active, and `device.lost` recovery succeeding on attempt 1.
+
+---
+
+## 3. Top 3 Real Weaknesses Caught & Fixed in Cycle E
+
+| # | Weakness Discovered | Root Cause | Fix Applied | Verified Before → After |
+| --- | --- | --- | --- | --- |
+| **1** | **14.1 s build time & 31.2 s health gate** | `source/build.mjs` `packCode()` read `out[out.length - 1]` on a growing concatenated V8 `ConsString`, forcing O(N) string flattening on every whitespace run (O(N²) total). | Replaced string concatenation + indexing with an array buffer (`out.push(...)`) and tracked `last` char; kept official Brotli q11 for `index.html` and fast q5/q6 for per-module diagnostics + `skipCompression` for repro checks. | `packCode` / `buildPage(noComp)`: **14,132 ms → ~150 ms (~94×)**; `build.mjs`: **17.2 s → 2.9 s (5.9×)**; `health-gate.mjs`: **31.2 s → 2.5 s (12.5×)**; byte-identical `sha256:1d29601ec920`. |
+| **2** | **Headless benchmark hang on `?perf` & swapchain loss on normal load** | `app.js:5518` gates `?perf` frames on `device.queue.onSubmittedWorkDone()` (stalls on SwiftShader); normal mode has no compositor swapchain in headless Chrome (device lost on frame 3). | Added `--mode headless-read` (`?read&rf=9999&dyn=0`) as default headless mode with explicit `[SOFTWARE]` renderer labeling, preserving `--mode perf` for physical GPU hardware runs. | **Hang/timeout → 3/3 presets pass cleanly** (`low`, `med`, `high`, 28–34 frames each, 0 errors, 0 external requests). |
+| **3** | **Inaccurate `timestamp-query` label & single-frame pass-count sampling bias in `perf-bench.mjs`** | Line 454 printed `"renderer lacks timestamp-query"` when `hasTimestampQuery === true` and `gpuMs === 0`; `perFrameCounts` reported only `lastFrame`, misrepresenting periodic 13-pass shadow/sky frames as steady-state on `low`. | Distinguished `hasTimestampQuery` true (`"timestamp-query returned 0 / unresolved on software renderer"`) vs false; averaged `draws`, `renderPasses`, `computePasses`, and `dispatches` across all 20 post-warmup frames with `(min..max)` bounds. | Accurate `timestamp-query` reporting; all 3 presets now cleanly show `renderPasses = 11.5 (11..13)` (11 steady-state + periodic 2-pass sky/shadow update). |
+
+---
+
+## 4. Process Improvements Delivered
+
+1. **Fast Inner Feedback Loop:** A full 9-check repository health gate (`node source/health-gate.mjs`) now runs in **2.5 seconds** — fast enough for developers and agents to run after every single edit without friction.
+2. **Impossible-to-Miss Size Visibility:** Every `node source/build.mjs` prints per-module gzip/brotli/WGSL sizes, delta vs previous build, automatic large-addition warnings, and 3-tier budget headroom.
+3. **Single Source of Truth for Module Lists:** `source/build.mjs` exports `ALL_JS_FILES` and `buildPage()`, eliminating drift between the builder, `wgsl-gate.mjs`, and `health-gate.mjs`.
+4. **Zero-Overhead External Benchmarking:** CDP prototype instrumentation inside `perf-bench.mjs` measures GPU resource creation, draws, passes, and dispatches without adding a single byte to shipped `index.html`.
+
+## 5. Next-Cycle Opportunities
+
+1. Run `node source/perf-bench.mjs --mode perf --presets low,med,high --frames 60 --save` on physical discrete + integrated GPU hardware and populate `WINDWARD_BENCHMARKS.md` §4.
+2. Add per-pass WebGPU timestamp queries behind `?perf` so Cycle 3 graphics optimization targets verified GPU hotspots.
+3. Execute Cycle 2 structural paydowns: split `app.js` monolith, split critical vs post-Enter pipeline compilation, fix `?perf` headless queue-drain timeout, and honestly defer `astro-data.js` + `deep-sea.js` / `ancient-wreck.js`.

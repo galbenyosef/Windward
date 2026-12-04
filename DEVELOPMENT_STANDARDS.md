@@ -30,11 +30,15 @@ Disabling a feature (e.g. grass shadows) to restore Pages is allowed only as a h
 ## Commands
 
 ```bash
-node source/build.mjs          # pack index.html (+ budget gate, which also runs the security gate)
-node source/budget-gate.mjs    # enforce source/budget-caps.mjs, then the security gate
+node source/build.mjs          # pack index.html + per-module breakdown + 3-tier budget gate + security gate (~2.9s)
+node source/health-gate.mjs    # 9-check repo health gate: syntax, manifest, HTML, determinism, budget, WGSL static, unit checks (~2.5s)
+node source/budget-gate.mjs    # 3-tier size policy (warn 220/350/305, target 250/400/350, cap 1024 KiB), then security gate
 node source/security-gate.mjs  # shipped-page network, crypto API, secrets, dependency inventory; writes dist hashes (not a signature)
-node source/wgsl-gate.mjs      # static + WebGPU compile + smoke load + device-loss recovery (required)
-node source/wgsl-gate.mjs --static-only   # reserved-id / ?: scan only
+node source/wgsl-gate.mjs      # static + WebGPU compile + smoke load + thermal + device-loss recovery (required for WGSL/runtime ships)
+node source/wgsl-gate.mjs --static-only   # reserved-id / ?: scan only across ALL_JS_FILES
+node source/perf-bench.mjs --presets low,med,high --frames 20 --save  # multi-preset headless benchmark (use --mode perf on real GPUs)
 ```
+
+Canonical engineering docs: `WINDWARD_VISION.md`, `WINDWARD_ARCHITECTURE.md`, `WINDWARD_ROADMAP.md`, `WINDWARD_PERFORMANCE.md`, `WINDWARD_BENCHMARKS.md`, `WINDWARD_SIZE_BUDGET.md`, `WINDWARD_TESTING.md`, `WINDWARD_TECHNICAL_DEBT.md`, `WINDWARD_CHANGELOG.md`, `WINDWARD_RECURSIVE_IMPROVEMENT.md`. Security posture: `WINDWARD_SECURITY.md`.
 
 `node source/budget-gate.mjs --json` and `--skip-security` skip the security gate. Pre-commit: `.githooks/pre-commit` runs the static WGSL scan and the budget gate (and, through that, the security gate); enable with `git config core.hooksPath .githooks`.

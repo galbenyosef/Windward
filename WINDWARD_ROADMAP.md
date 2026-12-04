@@ -1,0 +1,76 @@
+# Windward Roadmap & Top Leverage Opportunities
+
+*Aligned to WINDWARD ∞∞ (`infinity-infinity-directive.md`). Consolidates completed work, active parallel workstreams, bounded execution cycles, Top 10 leverage items ranked by project-wide impact, known regressions, remaining risks, and unverified assumptions (folding in prior `NEXT_ACTIONS`).*
+
+## 1. Completed Work (This Batch — Cycles 1 & 2 Foundation)
+
+- [x] Full source & subsystem baseline audit on `origin/main` (`185f114`) covering all 21 shipped modules, 49 WebGPU pipelines, render graph, ocean FFT, shoreline FLIP/PIC, atmosphere, wildlife, audio, and startup lifecycle.
+- [x] Deliberate 3-tier size-budget policy (`source/budget-caps.mjs`, `source/budget-gate.mjs`): `220 KiB` warn / `250 KiB` target / `1024 KiB` founder hard ceiling for `criticalGzip`, with dual-lock verification and clean `--json` output.
+- [x] Deterministic single-file build upgrade (`source/build.mjs`): structured tier manifest, shared `buildPage()` API, per-module gzip/brotli/WGSL reporting, delta tracking, large-addition alerts, `--check-repro`, and **~94× speedup** in `packCode()` (14.1 s → ~150 ms) with byte-identical output (`sha256:1d29601ec920`).
+- [x] Shared zero-allocation wildlife core (`source/wildlife-core.js` + `source/wildlife-check.mjs`) adopted in `birds.js` and `insects.js`.
+- [x] Single-command 9-check repository health gate (`source/health-gate.mjs`, passes 9/9 in 2.5 s).
+- [x] Reproducible 3-preset WebGPU benchmark harness (`source/perf-bench.mjs`) measuring `low` / `med` / `high` startup, CPU encode, 20-frame avg/min/max draw/pass/dispatch counts, GPU buffers/textures/pipelines, JS heap, and zero-external-network enforcement.
+- [x] Full WINDWARD ∞∞ engineering documentation suite (10 canonical docs + `DEVELOPMENT_STANDARDS.md` update).
+
+## 2. Recently Landed on `origin/main` (`a22f6ae5`) & Active Parallel Workstreams
+
+The five visual/docs PRs landed onto `origin/main` (`a22f6ae5`) and Pages prior to this rebase — all preserved intact:
+- **Shoreline Fluid (#116):** Fine-particle continuous SSFR shoreline fluid and 360° whole-island breaking surf (`source/shore.js`).
+- **Underwater Reef (#117):** Underwater reef lighting, procedural seabed biomes, and wave-swaying translucent vegetation (`source/underwater.js`, included in `CRITICAL_MODULES`).
+- **Plant Shadows (#118):** Restored dense grass, flower, and understory plant shadows (`source/shaders.js`, `source/app.js`).
+- **Wreck Dressing & Viewpoints 1–8 (#121):** Moss, boulders, kelp, half-buried chest, and 8 fixed viewpoints (Key 8 = wreck) with occlusion/waterline check (`source/ancient-wreck.js`, `source/places-data.js`, `source/view-check.mjs`).
+- **Evolution Entry (`cursor/evolution-entry-d0d2`):** `README.md`, `docs/updates/2026-12-04-evolution.md`, and assets.
+
+Active parallel workstream (untouched by this batch):
+- **Security Workstream:** `WINDWARD_SECURITY.md`, `WINDWARD_CRYPTO_INVENTORY.md`, `WINDWARD_SUPPLY_CHAIN.md`, `WINDWARD_SECURITY_ROADMAP.md`.
+
+---
+
+## 3. Top 10 Highest-Leverage Items (Ranked by Project-Wide Impact)
+
+| Rank | Item | Primary Files | Measured / Expected Project-Wide Impact | Target Cycle |
+| ---: | --- | --- | --- | --- |
+| **1** | **Establish Real-GPU Hardware Benchmark Matrix (`--mode perf`) + Per-Pass GPU Timestamp Queries** | `source/app.js`, `source/perf-bench.mjs`, `WINDWARD_BENCHMARKS.md` | Eliminates our #1 blind spot: we currently have zero real-GPU shader timings for FFT, FLIP/PIC, volumetric clouds, and main pass. Every future graphics/perf decision depends on real hardware GPU ms. | Cycle 2–3 |
+| **2** | **Split Critical vs Post-Enter WebGPU Pipeline Compilation** | `source/app.js`, `source/shaders.js` | Pipeline compilation (30 render + 19 compute) consumes **5.8–6.2 s (~80%)** of cold start in SwiftShader and stalls real browsers too. Deferring non-frame-1 pipelines (lightning, drops, birds, insects, deep-sea) slashes time-to-interactive across every device. | Cycle 2 / 5 |
+| **3** | **Decompose Monolithic `source/app.js` (5,756 LOC)** | `source/app.js` → `audio.js`, `camera-ui.js`, `world-gen.js`, `render-graph.js` | `app.js` accounts for 29% of `criticalGzip` and is touched by almost every feature PR, causing constant merge conflicts and preventing targeted unit tests. | Cycle 2–3 |
+| **4** | **Fix `?perf` Headless `onSubmittedWorkDone()` Stall + Add Bounded Queue-Drain Timeout** | `source/app.js:5518`, `source/perf-bench.mjs` | Restores `?perf` reliability on headless runners and slow/quirky WebGPU drivers without hanging the frame loop. | Cycle 2 |
+| **5** | **Defer `astro-data.js` (29.5 KiB gzip) & True Post-Boot Chunks (`deep-sea.js`, `ancient-wreck.js`)** | `source/app.js`, `source/astro.js`, `source/build.mjs` | Honestly reclaims **~29.5 KiB `criticalGzip`** (14.1% of critical budget) with zero daytime visual impact, and aligns `ww-deferred-*` tags with real post-frame-1 execution. | Cycle 2 / 5 |
+| **6** | **Optimize CPU Startup Heightfield + Forest Planting (`heights` + `planting`: 738–1,193 ms)** | `source/island.js`, `source/app.js` | Cuts main-thread boot stall by 40–60% on `high` preset via typed-array reuse and deferring off-view / underwater placement past frame 1. | Cycle 5 |
+| **7** | **Reduce Per-Frame Draw Calls (265–366 draws/frame) & Tighten Reflection/Shadow Culling** | `source/app.js`, `source/shaders.js` | Lowers CPU encode p95 spikes (`4.7–5.1 ms` on `med`/`high`) and reduces GPU vertex/state-change overhead across main, shadow, and planar reflection passes. | Cycle 3 / 5 |
+| **8** | **Complete `wildlife-core.js` Adoption in `source/fish.js` + Add Distance-Based Simulation LOD** | `source/fish.js`, `source/birds.js`, `source/insects.js`, `source/wildlife-core.js` | Eliminates remaining duplicated 3D steering/culling/packing logic after the underwater reef PR merges, and scales simulation tick cost smoothly across integrated/mobile hardware. | Cycle 4 |
+| **9** | **Ocean ↔ Shoreline Coupling & Volumetric Cloud Temporal/Cost Optimization (Real-GPU Guided)** | `source/ocean.js`, `source/shore.js`, `source/sky.js`, `source/shaders.js` | Improves Windward's two flagship visual systems (seamless deep-to-shore wave handoff + temporally stable clouds/shadows) guided by per-pass GPU timestamps and discrete-GPU visual review. | Cycle 3 |
+| **10** | **Wire `health-gate.mjs` (2.5 s) + `perf-bench.mjs` into CI & `.githooks/pre-commit`** | `.githooks/pre-commit`, CI config | Locks in deterministic builds, 0-external-request guarantees, size-budget transparency, and startup/draw-count regression alerts on every PR automatically. | Cycle 2 |
+
+---
+
+## 4. Bounded WINDWARD ∞∞ Execution Cycles
+
+| Cycle | Focus | Key Deliverables | Exit Criteria |
+| --- | --- | --- | --- |
+| **Cycle 1 (Done)** | Foundation Audit & Baseline | Full subsystem audit, size/WGSL/perf baselines on `origin/main` | Baselines recorded and reproducible |
+| **Cycle 2 (In Progress → Next)** | Foundational Engineering | 3-tier budget, fast `build.mjs`, `health-gate.mjs`, `perf-bench.mjs`, `wildlife-core.js` (**done**); next: real-GPU matrix, `?perf` fix, `app.js` split, lazy pipelines & honest `astro-data` deferral | All gates green; real-GPU baselines published |
+| **Cycle 3** | Flagship Graphics | Ocean FFT ↔ shoreline FLIP/PIC coupling, volumetric clouds/shadows, lighting & terrain guided by per-pass GPU timestamps | Measured GPU ms improvement or equal cost with discrete-GPU visual sign-off |
+| **Cycle 4** | Living Ecosystem | `fish.js` on `wildlife-core.js`, distance-based sim LOD, weather-reactive fauna & richer forest/underwater interplay | Zero-alloc wildlife loop; verified on all 3 presets |
+| **Cycle 5** | Performance & Scaling | CPU planting speedup, draw-call batching, dynamic resolution hysteresis across discrete/integrated/constrained GPUs | Sustained target FPS on mid-range real GPU without stripping flagship algorithms |
+| **Cycle 6** | Integration & Standalone Verification | End-to-end soak test (all 7 viewpoints, weather/hour sweeps, device-loss, audio), standalone `index.html` verification | Zero console/GPU errors; all gates + real-GPU eye-check green |
+| **Cycle 7** | Independent Critique & Fixes | Skeptical 5-pass review (Architecture, Graphics, Performance, Reliability, UX); resolve top weaknesses | All significant findings resolved and re-measured |
+| **Cycle 8** | Next-Generation Roadmap | Re-evaluate 200× matrix against updated hardware baselines; define next bounded batch | Updated roadmap & checkpoints |
+
+*Stopping rule:* At most three substantial iterations per batch, followed by independent critique, verification, and a clean checkpoint. No unbounded self-rewriting loops.
+
+---
+
+## 5. Known Regressions, Remaining Risks & Unverified Assumptions
+
+### Known Regressions
+- **None introduced by this batch:** `health-gate.mjs` (9/9), full `wgsl-gate.mjs` (compile + load + thermal + device-loss recovery), and 3-preset `perf-bench.mjs` all pass with `0` console/GPU errors and `0` external network requests.
+- **Pre-existing behavior documented:** `?perf` hangs on frame 1 in headless Chrome + SwiftShader (`source/app.js:5518`, tracked as TD-03).
+
+### Remaining Risks
+1. **Merge Coordination With 5 In-Flight PRs:** When PRs #115, #116, wreck/viewpoints, underwater reef, and grass shadows land on `main`, `index.html` must be rebuilt cleanly via `node source/build.mjs` (never manually merged) and re-verified with `health-gate.mjs` + `wgsl-gate.mjs`.
+2. **Real-GPU Bottleneck Uncertainty:** Until `--mode perf` runs on discrete and integrated GPUs, GPU ALU/bandwidth rankings between ocean FFT, 3D FLIP/PIC, SSFR blur, and volumetric clouds remain unmeasured.
+3. **`app.js` Monolith Velocity Risk:** Continuing feature work inside 5,756-line `app.js` increases conflict and regression risk across parallel contributors.
+
+### Unverified Assumptions (Explicitly Labeled)
+- Visual appearance of `birds.js` and `insects.js` after migrating to `wildlife-core.js` has been verified by unit tests (`wildlife-check.mjs`), WebGPU compilation (`wgsl-gate.mjs`), and 28–34 frames of SwiftShader execution (`perf-bench.mjs`), **not** yet by discrete-GPU human visual inspection (behavior is mathematically identical for finite inputs and strictly safer for NaN/Infinity angles).
+- Real-GPU cold-start pipeline compilation time (expected to be much faster than SwiftShader's 5.8–6.2 s, likely 300–1,200 ms depending on driver shader cache) is **unmeasured** until physical GPU testing.

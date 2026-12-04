@@ -183,7 +183,14 @@ const BUGS = [
   { id: 'ant', site: 'litter', n: 96, len: 0.007, reach: 6, tints: [[0.22, 0.07, 0.03], [0.05, 0.04, 0.035]] },
   { id: 'firefly', site: 'shade', n: 80, len: 0.012, reach: 24, tints: [[1, 1, 1]] }
 ];
-globalThis.__wwAB = (e) => { for (let i = 0; i < e.length; i++) BUGS.push(e[i]); };
+globalThis.__wwAB = (e) => wwRegisterSpecies(BUGS, e);
+
+const BUG_STEER_OPT = {
+  slowDist: 0.8, slowSlope: 3.2, fastSlope: 5.5,
+  dragNearDist: 0.35, dragNear: 3.5, dragFar: 0.8,
+  minHoriz: 0.12, yawRate: 8, rollKeep: 0.85, rollGain: 1.2, rollMax: 0.65,
+  pitchBias: 0.45, pitchGain: 0.55
+};
 globalThis.__wwBM = (fn) => fn(BUGS);
 // Two levels of detail each, in the order of BUGS; then the ant with its leaf.
 function bugMeshes() {
@@ -302,7 +309,7 @@ function makeFlowerShrub(seed, lod) {
   return { mesh: m, blooms: blooms };
 }
 
-function angTo(a, b) { let d = b - a; while (d > Math.PI) d -= 6.2832; while (d < -Math.PI) d += 6.2832; return d; }
+function angTo(a, b) { return wwWrapAngle(b - a); }
 
 // The living part. sites are the places each kind can be: still shallows, blossoms, forest
 // floor, shaded edges. Only the animals whose home is near the eye are run or drawn; when
@@ -348,24 +355,7 @@ BugLife.prototype.pick = function (list, cx, cz, r, far) {
 };
 // Steer toward a point: accelerate to a speed that falls as it nears, and go.
 BugLife.prototype.fly = function (a, tx, ty, tz, vmax, acc, dt) {
-  // Smooth approach: accelerate toward the goal, ease off near it, bank into turns.
-  const dx = tx - a.x, dy = ty - a.y, dz = tz - a.z, d = Math.hypot(dx, dy, dz) || 1e-6;
-  const sp = Math.min(vmax, d * (d < 0.8 ? 3.2 : 5.5));
-  let ax = dx / d * sp - a.vx, ay = dy / d * sp - a.vy, az = dz / d * sp - a.vz;
-  const al = Math.hypot(ax, ay, az) || 1e-6, k = Math.min(1, acc * dt / al);
-  a.vx += ax * k; a.vy += ay * k; a.vz += az * k;
-  // Soft drag so dashes settle instead of oscillating.
-  const drag = Math.exp(-dt * (d < 0.35 ? 3.5 : 0.8));
-  a.vx *= drag; a.vy *= drag; a.vz *= drag;
-  a.x += a.vx * dt; a.y += a.vy * dt; a.z += a.vz * dt;
-  const h = Math.hypot(a.vx, a.vz);
-  if (h > 0.12) {
-    const t = angTo(a.yaw, Math.atan2(a.vz, a.vx));
-    a.yaw += t * Math.min(1, dt * 8);
-    a.roll = Math.max(-0.65, Math.min(0.65, a.roll * 0.85 + t * 1.2));
-    a.pitch = Math.atan2(a.vy, h + 0.45) * 0.55;
-  }
-  return d;
+  return wwSteer3D(a, tx, ty, tz, vmax, acc, dt, BUG_STEER_OPT);
 };
 // Shared wind: small insects drift; larger ones compensate and only get shoved by gusts.
 BugLife.prototype.blow = function (a, k, dt) {
@@ -684,22 +674,14 @@ BugLife.prototype.collect = function (out, vp, ex, ey, ez, pxw, ranges) {
     if (!a.on) continue;
     const B = BUGS[a.sp], L = B.len * a.sc, x = a.x, y = a.y, z = a.z, dist = Math.hypot(x - ex, y - ey, z - ez);
     if (dist > B.reach) continue;
-    const cw = vp[3] * x + vp[7] * y + vp[11] * z + vp[15], cx = vp[0] * x + vp[4] * y + vp[8] * z + vp[12], cv = vp[1] * x + vp[5] * y + vp[9] * z + vp[13];
-    if (cw < -L || Math.abs(cx) > cw + L * 3 || Math.abs(cv) > cw + L * 3) continue;
+    if (!wwInFrustum(vp, x, y, z, L * 3, L)) continue;
     const meshSp = (a.sp === 8 && a.leaf) ? 10 : (B.mesh != null ? B.mesh : a.sp);
     a.slot = meshSp * 2 + (L > dist * 0.02 ? 0 : 1);
     // Too small to cover a pixel, it is drawn a few pixels long and that much fainter.
     a.big = Math.max(1, dist * pxw * 4 / L);
     counts[a.slot]++;
   }
-  let run = 0;
-  const draws = this._draws || (this._draws = []);
-  draws.length = 0;
-  for (let k = 0; k < 22; k++) {
-    starts[k] = run;
-    if (counts[k]) { const g = ranges[k]; draws.push(g.first, g.count, g.base, run, counts[k]); }
-    run += counts[k];
-  }
+  const draws = wwBuildDraws(counts, starts, ranges, this._draws || (this._draws = []), 22);
   for (const a of this.agents) {
     if (a.slot < 0) continue;
     const t = starts[a.slot]++ * BUG_STRIDE;
@@ -713,7 +695,6 @@ BugLife.prototype.collect = function (out, vp, ex, ey, ez, pxw, ranges) {
     out[t + 17] = q < 0 ? 0 : P[q + 4];
     for (let k = 0; k < 4; k++) out[t + 20 + k] = q < 0 ? 0 : P[q + k];
   }
-  draws.end = run;
   return draws;
 };
 // For captures: the nearest animal of a kind, in a given state if one is asked for.

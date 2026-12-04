@@ -1,0 +1,58 @@
+# Windward Testing & Verification Gates
+
+## 1. Governing Verification Rule
+
+No build, optimization, shader edit, or architectural refactor is complete without running the relevant automated gates and reporting results honestly (`AEI/CHARTER.md`, `DEVELOPMENT_STANDARDS.md`). Headless Chrome + SwiftShader runs prove **syntax, WGSL compilation, pipeline creation, startup lifecycle, CPU encoding, draw/pass counts, device-loss recovery, and zero-error execution**; they are **never** a substitute for real-GPU frame-rate profiling or visual inspection on physical GPU hardware.
+
+## 2. Verification Command Matrix
+
+| Command | Duration (This VM) | What It Verifies | When Required |
+| --- | ---: | --- | --- |
+| `node source/health-gate.mjs` | **~2.5 s** | All 9 repo health checks (JS syntax across all 32 `.js`/`.mjs` files, manifest & `ww-deferred-*` integrity, standalone `index.html` integrity + 0 external runtime refs, 2× deterministic build SHA-256 match, `budget-gate`, `wgsl-gate --static-only`, `wildlife-check`, `astro-check`, `stream-check`) | Every code or build change |
+| `node source/build.mjs` | **~2.9 s** | Deterministic single-file pack (`index.html`), per-module breakdown, delta vs `.build-last.json`, large-addition alerts, runs `budget-gate.mjs` | Every shipped source edit |
+| `node source/build.mjs --check-repro` | **~1.5 s** | Verifies 2× in-memory rebuilds produce identical SHA-256 and match on-disk `index.html` | Release / CI checks |
+| `node source/budget-gate.mjs` | **~0.8 s** | Dual-lock verification of `budget-caps.mjs` vs `budget-gate.mjs` and 3-tier size check (`warn` / `target` / `hard ceiling`); supports `--json` | Every build & pre-commit |
+| `node source/wgsl-gate.mjs` | **~45 s** | Static WGSL reserved-id / `?:` scan + build + headless WebGPU `createShaderModule` / `getCompilationInfo` + smoke load to `playing:true` + thermal hook + `device.lost` recovery (`attempts: 1`) | Every WGSL, shader-adjacent, or runtime JS ship |
+| `node source/wgsl-gate.mjs --static-only` | **~0.3 s** | Fast static WGSL scan across all `ALL_JS_FILES` (single source of truth imported from `build.mjs`) | Pre-commit & `health-gate` |
+| `node source/perf-bench.mjs --presets low,med,high --frames 20 --save` | **~28 s** | Isolated headless Chrome benchmark per preset: startup milestones, CPU encode/cull, 20-frame avg/min/max draw/pass/dispatch counts, GPU buffers/textures/pipelines, JS heap, 0 external network calls, 0 console/GPU errors | Baseline / perf / architecture changes |
+| `node source/wildlife-check.mjs` | **~0.1 s** | Unit test for `wildlife-core.js` (`wwWrapAngle` NaN/Infinity/O(1) bounds, `wwSteer3D`, `wwInFrustum`, `wwBuildDraws`, `wwRegisterSpecies`) + `birds.js`/`insects.js` adoption smoke | Wildlife changes & `health-gate` |
+| `node source/astro-check.mjs` | **~0.1 s** | Unit test for lunar ephemeris, sun altitude, and star catalog invariants (`astro.js` / `astro-data.js`) | Astronomy changes & `health-gate` |
+| `node source/stream-check.mjs` | **~0.1 s** | Unit test for stream channel geometry and flow invariants (`stream.js`) | Stream changes & `health-gate` |
+
+## 3. Pre-Commit Hook
+
+Enable the repository's lightweight pre-commit hook:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+`.githooks/pre-commit` executes:
+1. `node source/wgsl-gate.mjs --static-only`
+2. `node source/budget-gate.mjs`
+
+*(Recommended future upgrade: point `.githooks/pre-commit` to `node source/health-gate.mjs`, which now completes all 9 checks in ~2.5 s.)*
+
+## 4. Verification Boundary: Headless vs Real GPU
+
+| Capability | Headless SwiftShader VM | Physical GPU (Discrete / Integrated) |
+| --- | --- | --- |
+| JS syntax, bundle integrity, determinism, size budget | Verified | Verified |
+| WGSL compilation (`getCompilationInfo`) & bind-group validation | Verified | Verified |
+| Device-loss recovery & thermal hook smoke | Verified | Verified |
+| Startup CPU phases (`heights`, `planting`, `ocean`, `shore`) | Verified (relative) | Verified (target hardware) |
+| Draw calls, render/compute passes, dispatches, GPU buffer bytes | Verified (exact) | Verified (exact) |
+| Zero external network requests & zero console/GPU errors | Verified | Verified |
+| Real GPU frame time (`timestamp-query` / `?perf` queue drain) | **Not valid** (SwiftShader is software CPU rasterization) | **Required** |
+| Visual fidelity (water refraction, SSFR foam, clouds, lighting, foliage) | **Not valid** (SwiftShader is never visual acceptance) | **Required** |
+
+## 5. Latest Verification Run (`cursor/size-budget-architecture-fcd4`, Rebased on `origin/main` `a22f6ae5`)
+
+All checks executed on 2026-12-04 against `index.html` (`sha256:c9f5338ef236`):
+- `node source/build.mjs`: **PASS** (`719.1 KiB` raw / `255.1 KiB` gzip / `214.5 KiB` brotli / `226.5 KiB` criticalGzip)
+- `node source/build.mjs --check-repro`: **PASS** (`REPRO OK sha256:c9f5338ef236`)
+- `node source/budget-gate.mjs`: **PASS** (`status: "warn"` — `criticalGzip 226.5 KiB` > 220 KiB warn, +23.5 KiB below 250 KiB target / 1024 KiB cap)
+- `node source/health-gate.mjs`: **PASS (9/9 — 34 source files, 15 critical + 6 deferred chunks)**
+- `node source/wgsl-gate.mjs`: **PASS** (`STATIC OK`, `LOAD OK`, `playing: true`, `thermal: { n: 10, cut: 2, rise: 2.3 }`, `recovered: { attempts: 1 }`)
+- `node source/perf-bench.mjs --presets low,med,high --frames 20 --save`: **PASS (3/3 presets, `extNet=0`, `errors=0`, `systems=5/5`)**
+- **Unverified (blocked on physical GPU):** Real-GPU frame timing (`--mode perf`) and discrete-GPU visual eye-check.

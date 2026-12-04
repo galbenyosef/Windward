@@ -40,7 +40,14 @@ const BIRD_SPECIES = [
     body: [0.18, 0.28, 0.42], belly: [0.72, 0.55, 0.35], tip: [0.08, 0.1, 0.14], beak: [0.12, 0.1, 0.08],
     span: 0.5, fork: 0.5, neck: 0.03, hunt: 1 }
 ];
-globalThis.__wwABS = (e) => { for (let i = 0; i < e.length; i++) BIRD_SPECIES.push(e[i]); };
+globalThis.__wwABS = (e) => wwRegisterSpecies(BIRD_SPECIES, e);
+
+const BIRD_STEER_OPT = {
+  slowDist: 0, slowSlope: 4, fastSlope: 4,
+  dragNearDist: 1, dragNear: 2.5, dragFar: 0.6,
+  minHoriz: 0.4, yawRate: 5, rollKeep: 0.82, rollGain: 2.1, rollMax: 0.95,
+  pitchBias: 0.5, pitchGain: 0.72
+};
 
 function birdWing(m, side, span, chord, sweep, col, lod) {
   const n = lod ? 2 : 5, base = m.pos.length / 3;
@@ -237,25 +244,7 @@ BirdLife.prototype.newHome = function (a) {
 };
 
 BirdLife.prototype.steer = function (a, tx, ty, tz, vmax, acc, dt) {
-  const dx = tx - a.x, dy = ty - a.y, dz = tz - a.z, d = Math.hypot(dx, dy, dz) || 1e-6;
-  const sp = Math.min(vmax, d * 4);
-  let ax = dx / d * sp - a.vx, ay = dy / d * sp - a.vy, az = dz / d * sp - a.vz;
-  const al = Math.hypot(ax, ay, az) || 1e-6, k = Math.min(1, acc * dt / al);
-  a.vx += ax * k; a.vy += ay * k; a.vz += az * k;
-  const drag = Math.exp(-dt * (d < 1 ? 2.5 : 0.6));
-  a.vx *= drag; a.vy *= drag; a.vz *= drag;
-  a.x += a.vx * dt; a.y += a.vy * dt; a.z += a.vz * dt;
-  const h = Math.hypot(a.vx, a.vz);
-  if (h > 0.4) {
-    const want = Math.atan2(a.vz, a.vx);
-    let turn = want - a.yaw;
-    while (turn > Math.PI) turn -= Math.PI * 2;
-    while (turn < -Math.PI) turn += Math.PI * 2;
-    a.yaw += turn * Math.min(1, dt * 5);
-    a.roll = Math.max(-0.95, Math.min(0.95, a.roll * 0.82 + turn * 2.1));
-    a.pitch = Math.atan2(a.vy, h + 0.5) * 0.72;
-  }
-  return d;
+  return wwSteer3D(a, tx, ty, tz, vmax, acc, dt, BIRD_STEER_OPT);
 };
 
 BirdLife.prototype.flockForces = function (a, B, dt) {
@@ -306,10 +295,7 @@ BirdLife.prototype.updateFlocks = function (dt) {
     const dist = Math.hypot(f.cx, f.cz);
     if (dist > 180) {
       const home = Math.atan2(-f.cz, -f.cx);
-      let turn = home - f.face;
-      while (turn > Math.PI) turn -= Math.PI * 2;
-      while (turn < -Math.PI) turn += Math.PI * 2;
-      f.face += turn * 0.4 * dt;
+      f.face += wwWrapAngle(home - f.face) * 0.4 * dt;
     }
   }
 };
@@ -604,21 +590,11 @@ BirdLife.prototype.collect = function (out, vp, ex, ey, ez, reach, ranges) {
     const dist = Math.hypot(x - ex, y - ey, z - ez);
     if (dist > Math.min(reach, B.reach)) continue;
     if (L < dist * 0.0015) continue;
-    const cw = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
-    const cx = vp[0] * x + vp[4] * y + vp[8] * z + vp[12];
-    const cv = vp[1] * x + vp[5] * y + vp[9] * z + vp[13];
-    if (cw < -L || Math.abs(cx) > cw + L * 3 || Math.abs(cv) > cw + L * 3) continue;
+    if (!wwInFrustum(vp, x, y, z, L * 3, L)) continue;
     a.slot = a.sp * 2 + (L > dist * 0.03 ? 0 : 1);
     counts[a.slot]++;
   }
-  let run = 0;
-  const draws = this._draws || (this._draws = []);
-  draws.length = 0;
-  for (let k = 0; k < this.slots; k++) {
-    starts[k] = run;
-    if (counts[k]) { const g = ranges[k]; draws.push(g.first, g.count, g.base, run, counts[k]); }
-    run += counts[k];
-  }
+  const draws = wwBuildDraws(counts, starts, ranges, this._draws || (this._draws = []), this.slots);
   for (const a of this.agents) {
     if (a.slot < 0) continue;
     const t = starts[a.slot]++ * 12;
@@ -627,7 +603,6 @@ BirdLife.prototype.collect = function (out, vp, ex, ey, ez, reach, ranges) {
     out[t + 5] = a.pitch; out[t + 6] = a.ph; out[t + 7] = a.amp;
     out[t + 8] = a.roll; out[t + 9] = a.sp; out[t + 10] = a.seed; out[t + 11] = a.mode;
   }
-  draws.end = run;
   return draws;
 };
 

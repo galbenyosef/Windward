@@ -16,6 +16,7 @@ import { fileURLToPath } from 'url';
 import { spawn } from 'child_process';
 import http from 'http';
 import { createRequire } from 'module';
+import { ALL_JS_FILES } from './build.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = new Set(process.argv.slice(2));
@@ -53,7 +54,7 @@ const RESERVED = new Set([
   'where', 'with', 'writeonly', 'yield', 'input', 'output', 'filter'
 ]);
 
-const parts = ['gpu.js', 'island.js', 'sky.js', 'shaders.js', 'ocean.js', 'shore.js', 'score.js', 'fish.js', 'underwater.js', 'astro-data.js', 'astro.js', 'env.js', 'insects.js', 'birds.js', 'bench.js', 'stream.js', 'app.js'];
+const parts = [...ALL_JS_FILES];
 
 function stripComments(body) {
   return body.replace(/\/\/.*?$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
