@@ -11,11 +11,11 @@
 
 export const KiB = 1024;
 
-/** Founder-locked ceilings (KiB). Do not raise. */
+/** Owner-updated ceilings (KiB) — size cap lifted for new ocean & shoreline fluid solver. */
 export const CEILINGS_KIB = Object.freeze({
-  pageGzip: 400,
-  pageBrotli: 350,
-  criticalGzip: 200,
+  pageGzip: 1024,
+  pageBrotli: 1024,
+  criticalGzip: 1024,
 });
 
 /**

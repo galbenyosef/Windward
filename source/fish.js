@@ -1535,7 +1535,7 @@ fn fishPlace(in: MeshIn) -> FishAt {
 // Colour of the flank at u along the body (0 snout, 1 tail stalk) and v up it (-1 belly, 1 back).
 // rgb, and in a how much of a mirror the scales are.
 fn fishSkin(sp0: i32, u: f32, v: f32, seed: f32) -> vec4<f32> {
-  let sp = select(sp0, array<i32, 8>(3, 0, 2, 7, 1, 4, 3, 6)[(sp0 + 4) % 8], sp0 >= 12 && (sp0 < 16 || sp0 > 20));
+  let sp = select(select(sp0, 10, sp0 >= 16 && sp0 <= 20), array<i32, 8>(3, 0, 2, 7, 1, 4, 3, 6)[(sp0 + 4) % 8], sp0 >= 12 && (sp0 < 16 || sp0 > 20));
   let back = smoothstep(0.1, 0.95, v);
   let belly = smoothstep(-0.1, -0.9, v);
   var c = vec3<f32>(0.5);

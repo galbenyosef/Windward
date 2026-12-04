@@ -3164,11 +3164,14 @@ async function main() {
         slot.done = () => {
           const a = new BigInt64Array(b.getMappedRange());
           const ms = Number(a[1] - a[0]) / 1e6;
-          gpuMs = ms; b.unmap(); slot.busy = false;
-          PERF.gpuMs = (PERF.gpuMs || 0) + ms;
-          PERF.gpuN = (PERF.gpuN || 0) + 1;
-          PERF.gpuLastMs = ms;
-          if (typeof WW_BENCH !== 'undefined' && WW_BENCH.isBench && WW_BENCH.isBench()) WW_BENCH.recordGpu(ms);
+          b.unmap(); slot.busy = false;
+          if (ms > 0 && ms < 10000) {
+            gpuMs = ms;
+            PERF.gpuMs = (PERF.gpuMs || 0) + ms;
+            PERF.gpuN = (PERF.gpuN || 0) + 1;
+            PERF.gpuLastMs = ms;
+            if (typeof WW_BENCH !== 'undefined' && WW_BENCH.isBench && WW_BENCH.isBench()) WW_BENCH.recordGpu(ms);
+          }
         };
         tsSlots.push(slot);
       }
@@ -3196,7 +3199,7 @@ async function main() {
     const geoLayout = layoutOf(device, VS | FS, 'uttdcuttasdfr');
     const simLayout = layoutOf(device, FS, 'tu');
     const zLetter = MS > 1 ? 'm' : 'd';
-    const waterLayout = layoutOf(device, VS | FS, 't' + zLetter + 'fstttf-----');
+    const waterLayout = layoutOf(device, VS | FS, 't' + zLetter + 'fsattf------t');
     // The air pass reads the scene's depth and nothing else from the second group.
     // Binding 13 is the cloud buffer. The air pass folds it in so water stays under 16 sampled textures.
     const airLayout = layoutOf(device, FS, zLetter + '-----------f', 1);
@@ -3293,10 +3296,11 @@ async function main() {
     pipe('shadowGrass', groundPL, 'vsShadowGrass', null, { buffers: [vbuf(24, [[0, 0, 3], [1, 16, 2]]), oneVec4], depth: shadowZGrass });
     // The finished scene goes to the screen through the water's own two groups.
     pipe('blit', waterPL, 'vsSky', 'fsBlit', { format: format, depth: noZ });
-    const oceanLayout = layoutOf(device, GPUShaderStage.COMPUTE, 'rwuo');
+    pipe('fluidShade', waterPL, 'vsSky', 'fsFluidShade', { format: format, blend: over, depth: noZ });
+    const oceanLayout = layoutOf(device, GPUShaderStage.COMPUTE, 'rwuoo');
     const oceanPL = device.createPipelineLayout({ bindGroupLayouts: [oceanLayout] });
     const oceanPipes = {};
-    for (const [key, entry] of [['evolve', 'evolve'], ['rows', 'ifft_rows'], ['cols', 'ifft_cols'], ['slopes', 'slopes']]) {
+    for (const [key, entry] of [['evolve', 'evolve'], ['ifftRows', 'ifft_rows'], ['ifftCols', 'ifft_cols'], ['pack', 'pack_fields']]) {
       whenBuilt(key, oceanPipes, device.createComputePipelineAsync({ layout: oceanPL, compute: { module: oceanMod, entryPoint: entry } }));
     }
     late = true;
@@ -4221,36 +4225,22 @@ async function main() {
     const starBuf = astroStarBuffer(device);
     const noiseView = sky.noise.createView();
     let skyFor = null, skyPace = 1, cloudOwn = false, cloudOwnBake = false;
-    // web-ocean cascade windows on Windward's 3×128² tiles (their L≈1103/211/40/7/1.4/0.26 → ours 220/24/4).
-    const shapeH0 = makeOceanH0(OCEAN_N, 220, [7.0, 0.0], 0.00055, [5, 56], 0.32, 0, 11);
-    const glintH0 = makeOceanH0(OCEAN_N, 4, [7.0, 0.0], 0.0018, [0.08, 0.45], 0, 0.28, 29);
-    const oceanU = new Float32Array(4);
-    function oceanCascade(h0, size) {
-      const store = (data, extra) => {
-        const b = device.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.STORAGE | (extra || 0), mappedAtCreation: true });
-        new Float32Array(b.getMappedRange()).set(data);
-        b.unmap();
-        return b;
-      };
-      const ub = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-      const tex = device.createTexture({
-        size: [OCEAN_N, OCEAN_N],
-        format: 'rgba16float',
-        usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING
-      });
-      const view = tex.createView();
-      const bg = groupOf(device, oceanLayout, [store(h0), store(new Float32Array(h0.length)), ub, view]);
-      return { size, ub, view, bg };
-    }
-    const chopH0 = makeOceanH0(OCEAN_N, 24, [7.0, 0.0], 0.0009, [0.45, 5], 0, 0.12, 47, 1.6);
-    const cascades = [oceanCascade(shapeH0, 220), oceanCascade(glintH0, 4), oceanCascade(chopH0, 24)];
+    const ocean = createSpectralOcean(device, oceanMod, oceanLayout, oceanPipes);
     mark('ocean');
+    let savedFluid = '';
+    try { savedFluid = localStorage.getItem('ww-fluid') || ''; } catch (e) {}
+    const qFluidParam = (qstr.get('fluid') || '').toLowerCase();
+    const initFluidQ = FLUID_PRESETS[qFluidParam] ? qFluidParam : (FLUID_PRESETS[savedFluid] ? savedFluid : qName);
+    const qFDebug = qstr.get('fdebug') === 'depth' ? 1 : (qstr.get('fdebug') === 'pos' ? 2 : 0);
     const shoreSim = await createShore(
       device, world,
       shore || { x: -150, z: 6, fx: -1, fz: 0 },
-      cascades[0].view,
-      shoreObstacles
+      ocean.arrView,
+      shoreObstacles,
+      { msaa: MS, swapFormat: format, geoLayout, fluidQuality: initFluidQ, fdebug: qFDebug }
     );
+    window.__dumpFluid = () => shoreSim.dumpParticles([camX, camY, camZ]);
+    window.__setFluidDebug = (m) => { shoreSim.setDebug(m); };
     mark('shore');
     await pipesReady;
     mark('pipelines');
@@ -4348,10 +4338,38 @@ async function main() {
       bgGeoR = geoGroup(rbuf, ripViews[0]);
       bgUB = groupOf(device, ubLayout, [ubuf]);
       bgUBR = groupOf(device, ubLayout, [rbuf]);
-      bgWater = groupOf(device, waterLayout, [sv, sd, rv, samp, cascades[0].view, cascades[1].view, cascades[2].view, av]);
+      shoreSim.resize(viewW, viewH, sd);
+      lastWaterViews = { sv, sd, rv, av };
+      bgWater = groupOf(device, waterLayout, [
+        sv, sd, rv, samp, ocean.arrView, shoreSim.zView, shoreSim.attrView, av,
+        null, null, null, null, null, null, shoreSim.thickView
+      ]);
       paceFresh = 2;
     }
+    let lastWaterViews = null;
+    function applyFluidQuality(level) {
+      if (!FLUID_PRESETS[level]) return shoreSim.getStats();
+      shoreSim.setQuality(level);
+      if (lastWaterViews) {
+        const { sv, sd, rv, av } = lastWaterViews;
+        bgWater = groupOf(device, waterLayout, [
+          sv, sd, rv, samp, ocean.arrView, shoreSim.zView, shoreSim.attrView, av,
+          null, null, null, null, null, null, shoreSim.thickView
+        ]);
+      }
+      try { localStorage.setItem('ww-fluid', level); } catch (e) {}
+      document.querySelectorAll('[data-fluid]').forEach((b) => b.classList.toggle('on', b.dataset.fluid === level));
+      const st = shoreSim.getStats();
+      window.__fluidStats = { ...st, oceanCascades: 3, oceanGrid: `${OCEAN_N}x${OCEAN_N}`, gpuMs: +gpuMs.toFixed(2) };
+      return st;
+    }
+    window.setFluidQuality = applyFluidQuality;
+    document.querySelectorAll('[data-fluid]').forEach((b) => {
+      b.classList.toggle('on', b.dataset.fluid === initFluidQ);
+      b.addEventListener('click', () => applyFluidQuality(b.dataset.fluid));
+    });
     resize();
+    window.__fluidStats = { ...shoreSim.getStats(), oceanCascades: 3, oceanGrid: `${OCEAN_N}x${OCEAN_N}`, gpuMs: 0 };
     addEventListener('resize', resize);
 
     let terrainList = null;
@@ -5149,23 +5167,8 @@ async function main() {
 
       encRaw = device.createCommandEncoder();
       const enc = encCounted;
-      {
-        // Upload cascade clocks before the compute pass (no mid-pass writeBuffer churn).
-        for (const c of cascades) {
-          oceanU[0] = time; oceanU[1] = c.size; oceanU[2] = OCEAN_CHOP;
-          device.queue.writeBuffer(c.ub, 0, oceanU);
-        }
-        // Every cascade's spectrum is advanced and transformed in one compute pass.
-        const cp = enc.beginComputePass();
-        for (const c of NO.ocean ? [] : cascades) {
-          cp.setBindGroup(0, c.bg);
-          for (const step of ['evolve', 'rows', 'cols', 'slopes']) {
-            cp.setPipeline(oceanPipes[step]);
-            if (step === 'rows' || step === 'cols') cp.dispatchWorkgroups(OCEAN_N);
-            else cp.dispatchWorkgroups(OCEAN_N / 16, OCEAN_N / 16);
-          }
-        }
-        cp.end();
+      if (!NO.ocean) {
+        ocean.encode(enc, time, Math.max(0.25, wp.amp * env.sea), OCEAN_CHOP);
       }
       if (!wp.paused && !NO.shoresim) shoreSim.encode(enc, time, dt);
       if (mode === 2 && !wp.paused && pipes.sim) {
@@ -5264,6 +5267,9 @@ async function main() {
       const sp = enc.beginRenderPass(scenePass);
       drawWorld(sp, bgUB, geoNow, true, mainDraws, !!under);
       sp.end();
+      if (!under && !NO.water && !NO.shoresim) {
+        shoreSim.encodeSSFR(enc, geoNow);
+      }
       // The flash is a few frames long. March it into the sky only while it is on.
       if (bolt.now > 0.004 && pipes.bolt && bgBolt && !under && !NO.sky) {
         const bp = enc.beginRenderPass(boltPass);
@@ -5299,6 +5305,12 @@ async function main() {
           pass.setPipeline(pipes.water);
           pass.setVertexBuffer(0, waterVB); pass.setIndexBuffer(waterIB, 'uint32');
           pass.drawIndexed(water.idx.length);
+          if (!under && !NO.shoresim && pipes.fluidShade) {
+            pass.setPipeline(pipes.fluidShade);
+            pass.setBindGroup(0, geoNow); pass.setBindGroup(1, bgWater);
+            pass.draw(3);
+            shoreSim.drawSpray(pass, geoNow);
+          }
         }
         // The shore sheet was a second surface. The FFT mesh ended beside it
         // as a cliff. One mesh only: the heightfield above.
@@ -5361,6 +5373,7 @@ async function main() {
         window.__frameMs = (sum / ftN) * 1000;
         window.__cpuFrameMs = cpuFrameMs;
         window.__gpuMs = gpuMs;
+        window.__fluidStats = { ...shoreSim.getStats(), oceanCascades: 3, oceanGrid: `${OCEAN_N}x${OCEAN_N}`, gpuMs: +gpuMs.toFixed(2) };
         window.__pace = costPace;
         window.__dyn = dynScale;
         window.__view = viewW + 'x' + viewH;
@@ -5698,12 +5711,20 @@ async function main() {
     }
 
     {
-      // One submit: seed from the FFT, then let the bore start, before the
-      // first picture. Not a per-frame catch-up — that stalled the opening.
+      // Populate spectral ocean, seed 3D FLIP particles, and pre-warm surf waves
+      // so the first frame shows approaching waves actively shoaling and breaking.
       const seedEnc = device.createCommandEncoder();
+      ocean.encode(seedEnc, 0.0, 1.0, OCEAN_CHOP);
       shoreSim.seed(seedEnc);
-      for (let i = 0; i < 8; i++) shoreSim.encode(seedEnc, (i + 1) * 0.016, 0.016);
       device.queue.submit([seedEnc.finish()]);
+      const warmSteps = shoreSim.getStats().particles > 0 ? (READ ? 32 : 24) : 0;
+      for (let i = 0; i < warmSteps; i++) {
+        const wEnc = device.createCommandEncoder();
+        const tW = (i + 1) * 0.032;
+        if (i % 4 === 0) ocean.encode(wEnc, tW, 1.0, OCEAN_CHOP);
+        shoreSim.encode(wEnc, tW, 0.032);
+        device.queue.submit([wEnc.finish()]);
+      }
     }
 
     const back = window.__gpuRecovered;

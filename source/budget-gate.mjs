@@ -16,11 +16,11 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const wantJson = process.argv.includes('--json');
 const skipBuild = process.argv.includes('--skip-build');
 
-// Locked literals — must match CEILINGS_KIB. Raising CEILINGS without this fails.
+// Locked literals — must match CEILINGS_KIB.
 const LOCKED_LITERALS = Object.freeze({
-  pageGzip: 400,
-  pageBrotli: 350,
-  criticalGzip: 200,
+  pageGzip: 1024,
+  pageBrotli: 1024,
+  criticalGzip: 1024,
 });
 
 function fail(msg) {

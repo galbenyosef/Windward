@@ -1,24 +1,27 @@
-// Primary ocean: Noniv/web-ocean Tessendorf core on Windward's WebGPU path.
-// 1:1 — JONSWAP+Donelan-Banner+swell, capillary ω²=gk+σk³, chop λ, Jacobian J.
-// Adapted — 3×128² tiles (not 6×256), spatial Dx=-λ∇η (not dual spectral FFT),
-// Windward disk mesh + SWE shore ownership (not CDLOD / open-ocean-only).
+// 3D Multi-Cascade Spectral Ocean (Tessendorf JONSWAP + Donelan-Banner + Swell).
+// Computes true 3D spectral displacement (Dx, Dy, Dz), Jacobian J, displaced slopes
+// (sx, sz), whitecap fold, and crest curvature across 3 cascades (180m / 28m / 4.5m)
+// packed into a single 6-layer rgba16float 2D array texture.
 
 const OCEAN_N = 128;
-const OCEAN_CHOP = 1.25; // web-ocean misc.x default
+const OCEAN_CHOP = 1.15;
+const OCEAN_SIZES = [180.0, 28.0, 4.5];
+const OCEAN_CHOPS = [1.15, 0.92, 0.50];
 
 const OCEAN_TAP_WGSL = `
-fn oceanTap(tex: texture_2d<f32>, p: vec2<f32>) -> vec4<f32> {
+fn oceanTapArr(tex: texture_2d_array<f32>, layer: i32, p: vec2<f32>) -> vec4<f32> {
   let q = fract(p) * ${OCEAN_N}.0;
   let i = vec2<i32>(floor(q));
   let f = fract(q);
   let j = (i + 1) & vec2<i32>(${OCEAN_N - 1});
   let k = i & vec2<i32>(${OCEAN_N - 1});
-  return mix(mix(textureLoad(tex, k, 0), textureLoad(tex, vec2<i32>(j.x, k.y), 0), f.x),
-             mix(textureLoad(tex, vec2<i32>(k.x, j.y), 0), textureLoad(tex, j, 0), f.x), f.y);
+  return mix(
+    mix(textureLoad(tex, k, layer, 0), textureLoad(tex, vec2<i32>(j.x, k.y), layer, 0), f.x),
+    mix(textureLoad(tex, vec2<i32>(k.x, j.y), layer, 0), textureLoad(tex, j, layer, 0), f.x),
+    f.y
+  );
 }
-// Tile slopes live in the rotated spectrum frame. R^T brings ∂η back to world XZ
-// so chop leans the crest along the swell, not along world X.
-fn oceanGradWorld(g: vec2<f32>, ang: f32) -> vec2<f32> {
+fn oceanVecWorld(g: vec2<f32>, ang: f32) -> vec2<f32> {
   let cs = cos(ang);
   let sn = sin(ang);
   return vec2<f32>(cs * g.x + sn * g.y, -sn * g.x + cs * g.y);
@@ -30,14 +33,16 @@ struct OceanU {
   time: f32,
   size: f32,
   chop: f32,
-  pad1: f32,
+  amp: f32,
 }
 @group(0) @binding(0) var<storage, read> h0s: array<vec2<f32>>;
 @group(0) @binding(1) var<storage, read_write> spec: array<vec2<f32>>;
 @group(0) @binding(2) var<uniform> U: OceanU;
-@group(0) @binding(3) var outTex: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(3) var dispOut: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(4) var gradOut: texture_storage_2d<rgba16float, write>;
 
 const ON: u32 = 128u;
+const ON2: u32 = 16384u;
 const OLOG: u32 = 7u;
 const TAU: f32 = 6.28318530718;
 const GRAV: f32 = 9.81;
@@ -53,7 +58,7 @@ fn brev7(x: u32) -> u32 {
   v = ((v & 0x0fu) << 4u) | ((v & 0xf0u) >> 4u);
   return (v >> 1u) & 0x7fu;
 }
-fn k_of(i: u32, size: f32) -> f32 {
+fn kOf(i: u32, size: f32) -> f32 {
   var n = i32(i);
   if (n >= 64) { n = n - 128; }
   return f32(n) * TAU / size;
@@ -70,16 +75,18 @@ fn evolve(@builtin(global_invocation_id) id: vec3<u32>) {
   let nz = (ON - z) % ON;
   let h0 = h0s[idx];
   let h0n = h0s[nz * ON + nx];
-  let k = vec2<f32>(k_of(x, U.size), k_of(z, U.size));
-  let len = length(k);
-  // web-ocean: deep-water + capillary; shore SWE still owns nearshore free surface.
-  let w = select(0.0, omegaOf(len), len > 1e-5);
+  let kv = vec2<f32>(kOf(x, U.size), kOf(z, U.size));
+  let klen = length(kv);
+  let w = select(0.0, omegaOf(klen), klen > 1e-5);
   let ph = -w * U.time;
   let e = vec2<f32>(cos(ph), sin(ph));
   let en = vec2<f32>(e.x, -e.y);
-  let a = cmul(h0, e);
-  let b = cmul(vec2<f32>(h0n.x, -h0n.y), en);
-  spec[idx] = a + b;
+  let hSpec = cmul(h0, e) + cmul(vec2<f32>(h0n.x, -h0n.y), en);
+  spec[idx] = hSpec;
+  let invK = select(0.0, 1.0 / klen, klen > 1e-5);
+  // Complex-packed horizontal displacement: IFFT(dSpec) = (Dx, Dz) with crest sharpening.
+  let dSpec = cmul(vec2<f32>(-kv.y * invK, kv.x * invK), hSpec);
+  spec[ON2 + idx] = dSpec;
 }
 
 var<workgroup> col: array<vec2<f32>, 128>;
@@ -107,47 +114,63 @@ fn butterfly(tid: u32) {
 @compute @workgroup_size(128)
 fn ifft_rows(@builtin(workgroup_id) gid: vec3<u32>, @builtin(local_invocation_index) tid: u32) {
   let row = gid.x;
-  col[tid] = spec[row * ON + brev7(tid)];
+  let base = gid.y * ON2;
+  col[tid] = spec[base + row * ON + brev7(tid)];
   butterfly(tid);
-  spec[row * ON + tid] = col[tid] / f32(ON);
+  spec[base + row * ON + tid] = col[tid] / f32(ON);
 }
 
 @compute @workgroup_size(128)
 fn ifft_cols(@builtin(workgroup_id) gid: vec3<u32>, @builtin(local_invocation_index) tid: u32) {
   let c = gid.x;
-  col[tid] = spec[brev7(tid) * ON + c];
+  let base = gid.y * ON2;
+  col[tid] = spec[base + brev7(tid) * ON + c];
   butterfly(tid);
-  spec[tid * ON + c] = col[tid] / f32(ON);
+  spec[base + tid * ON + c] = col[tid] / f32(ON);
 }
 
 @compute @workgroup_size(16, 16)
-fn slopes(@builtin(global_invocation_id) id: vec3<u32>) {
+fn pack_fields(@builtin(global_invocation_id) id: vec3<u32>) {
   let x = id.x;
   let y = id.y;
   if (x >= ON || y >= ON) { return; }
-  let h = spec[y * ON + x].x;
-  let hr = spec[y * ON + (x + 1u) % ON].x;
-  let hl = spec[y * ON + (x + ON - 1u) % ON].x;
-  let hu = spec[((y + 1u) % ON) * ON + x].x;
-  let hd = spec[((y + ON - 1u) % ON) * ON + x].x;
-  let e = U.size / f32(ON);
-  let sx = (hr - hl) / (2.0 * e);
-  let sz = (hu - hd) / (2.0 * e);
-  // Jacobian of spatial chop Dx=-λ∂η/∂x (adapted; web-ocean does this spectrally).
-  let lam = U.chop;
-  let hrr = spec[y * ON + (x + 2u) % ON].x;
-  let hll = spec[y * ON + (x + ON - 2u) % ON].x;
-  let huu = spec[((y + 2u) % ON) * ON + x].x;
-  let hdd = spec[((y + ON - 2u) % ON) * ON + x].x;
-  let hru = spec[((y + 1u) % ON) * ON + (x + 1u) % ON].x;
-  let hrd = spec[((y + ON - 1u) % ON) * ON + (x + 1u) % ON].x;
-  let hlu = spec[((y + 1u) % ON) * ON + (x + ON - 1u) % ON].x;
-  let hld = spec[((y + ON - 1u) % ON) * ON + (x + ON - 1u) % ON].x;
-  let jxx = -lam * (hrr + hll - 2.0 * h) / (4.0 * e * e);
-  let jzz = -lam * (huu + hdd - 2.0 * h) / (4.0 * e * e);
-  let jxz = -lam * (hru - hrd - hlu + hld) / (4.0 * e * e);
-  let J = (1.0 + jxx) * (1.0 + jzz) - jxz * jxz;
-  textureStore(outTex, vec2<i32>(i32(x), i32(y)), vec4<f32>(h, sx, sz, J));
+  let xp = (x + 1u) % ON;
+  let xm = (x + ON - 1u) % ON;
+  let yp = (y + 1u) % ON;
+  let ym = (y + ON - 1u) % ON;
+
+  let idx = y * ON + x;
+  let h = spec[idx].x * U.amp;
+  let hr = spec[y * ON + xp].x * U.amp;
+  let hl = spec[y * ON + xm].x * U.amp;
+  let hu = spec[yp * ON + x].x * U.amp;
+  let hd = spec[ym * ON + x].x * U.amp;
+
+  let dScale = U.chop * U.amp;
+  let d0 = spec[ON2 + idx] * dScale;
+  let dr = spec[ON2 + y * ON + xp] * dScale;
+  let dl = spec[ON2 + y * ON + xm] * dScale;
+  let du = spec[ON2 + yp * ON + x] * dScale;
+  let dd = spec[ON2 + ym * ON + x] * dScale;
+
+  let inv2e = f32(ON) / (2.0 * U.size);
+  let invE2 = (f32(ON) * f32(ON)) / (U.size * U.size);
+  let dhdx = (hr - hl) * inv2e;
+  let dhdz = (hu - hd) * inv2e;
+  let dDxDx = (dr.x - dl.x) * inv2e;
+  let dDxDz = (du.x - dd.x) * inv2e;
+  let dDzDx = (dr.y - dl.y) * inv2e;
+  let dDzDz = (du.y - dd.y) * inv2e;
+
+  let J = (1.0 + dDxDx) * (1.0 + dDzDz) - dDxDz * dDzDx;
+  let sx = dhdx / max(1.0 + dDxDx, 0.35);
+  let sz = dhdz / max(1.0 + dDzDz, 0.35);
+  let fold = smoothstep(0.76, 0.14, J);
+  let curv = clamp(-(hr + hl + hu + hd - 4.0 * h) * invE2 * 0.42, -1.0, 2.5);
+
+  let ip = vec2<i32>(i32(x), i32(y));
+  textureStore(dispOut, ip, vec4<f32>(d0.x, h, d0.y, J));
+  textureStore(gradOut, ip, vec4<f32>(sx, sz, fold, curv));
 }
 `;
 
@@ -174,7 +197,7 @@ function oceanIfft2(h0, n) {
   const bits = Math.log2(n) | 0;
   const spec = new Float32Array(h0);
   const col = new Float32Array(n * 2);
-  const pass = (read, write, stride, count) => {
+  const runAxis = (read, write, count) => {
     for (let g = 0; g < count; g++) {
       for (let tid = 0; tid < n; tid++) {
         const src = read(g, oceanBreve(tid, bits));
@@ -205,21 +228,20 @@ function oceanIfft2(h0, n) {
     }
   };
   const row = new Float32Array(spec);
-  pass(
+  runAxis(
     (g, i) => [spec[g * n * 2 + i * 2], spec[g * n * 2 + i * 2 + 1]],
     (g, i, re, im) => { row[g * n * 2 + i * 2] = re; row[g * n * 2 + i * 2 + 1] = im; },
-    1, n
+    n
   );
-  pass(
+  runAxis(
     (g, i) => [row[i * n * 2 + g * 2], row[i * n * 2 + g * 2 + 1]],
     (g, i, re, im) => { spec[i * n * 2 + g * 2] = re; spec[i * n * 2 + g * 2 + 1] = im; },
-    n, n
+    n
   );
   return spec;
 }
 
-// web-ocean spectrum 1:1 (JONSWAP wind sea + Donelan-Banner + cos^{2s} swell), CPU h0.
-// band clips to this cascade's wavelength window (Windward 3-tile split of their 6 cascades).
+// JONSWAP wind sea + Donelan-Banner directional spreading + cos^{2s} swell.
 function makeOceanH0(n, size, wind, A, band, target, slopeTarget, seed, tilt) {
   const rnd = oceanRand(seed);
   const h0 = new Float32Array(n * n * 2);
@@ -228,20 +250,16 @@ function makeOceanH0(n, size, wind, A, band, target, slopeTarget, seed, tilt) {
   const wx = wind[0], wz = wind[1];
   const U10 = Math.hypot(wx, wz) || 1;
   const wDir = Math.atan2(wz, wx);
-  const fetch = 90000; // web-ocean fetchKm=90
+  const fetch = 95000;
   const gamma = 3.3;
-  const swellHs = 1.8;
-  const swellDir = wDir + 0.35;
-  const swellLen = Math.max(band[1] * 0.85, band[0] * 2);
+  const swellHs = 1.65;
+  const swellDir = wDir + 0.18;
+  const swellLen = Math.max(band[1] * 0.72, band[0] * 2.1);
   const swellWp = Math.sqrt(g * 2 * Math.PI / swellLen);
-  const swellSpread = 48;
+  const swellSpread = 42;
   const omegaOf = (k) => Math.sqrt(g * k + surf * k * k * k);
   const dOmegaOf = (k) => (g + 3 * surf * k * k) / (2 * omegaOf(k));
-  const wrap = (a) => {
-    let x = a;
-    x = x - 2 * Math.PI * Math.floor((x + Math.PI) / (2 * Math.PI));
-    return x;
-  };
+  const wrap = (a) => a - 2 * Math.PI * Math.floor((a + Math.PI) / (2 * Math.PI));
   const jonswap = (w, wp, alpha, gam) => {
     const sigma = w <= wp ? 0.07 : 0.09;
     const d = (w - wp) / (sigma * wp);
@@ -255,10 +273,7 @@ function makeOceanH0(n, size, wind, A, band, target, slopeTarget, seed, tilt) {
     let beta;
     if (ratio < 0.95) beta = 2.61 * Math.pow(ratio, 1.3);
     else if (ratio < 1.6) beta = 2.28 * Math.pow(ratio, -1.3);
-    else {
-      const eps = -0.4 + 0.8393 * Math.exp(-0.567 * Math.log(ratio * ratio));
-      beta = Math.pow(10, eps);
-    }
+    else beta = Math.pow(10, -0.4 + 0.8393 * Math.exp(-0.567 * Math.log(ratio * ratio)));
     const sh = 1 / Math.cosh(Math.min(20, Math.max(-20, beta * theta)));
     return beta / (2 * Math.tanh(beta * Math.PI)) * sh * sh;
   };
@@ -271,7 +286,7 @@ function makeOceanH0(n, size, wind, A, band, target, slopeTarget, seed, tilt) {
     if (k >= n / 2) k -= n;
     return k * Math.PI * 2 / size;
   };
-  const shortCut = 0.0012;
+  const shortCut = 0.0014;
   for (let z = 0; z < n; z++) {
     for (let x = 0; x < n; x++) {
       const kx = kOf(x), kz = kOf(z);
@@ -297,11 +312,10 @@ function makeOceanH0(n, size, wind, A, band, target, slopeTarget, seed, tilt) {
       }
       Sw *= Math.exp(-k2 * shortCut * shortCut);
       Sw *= dOmegaOf(k) / k;
-      // Legacy A + tilt keep cascade energy dials used by app.js callers.
       Sw *= Math.max(A, 1e-8) * 1e4 * (tilt ? Math.pow(k, tilt) : 1);
       const dk = 2 * Math.PI / size;
       let amp = Math.sqrt(Math.max(Sw, 0)) * dk * 0.5;
-      const u = Math.max(0, Math.min(1, (lambda - band[1] * 0.42) / (band[1] * 0.58)));
+      const u = Math.max(0, Math.min(1, (lambda - band[1] * 0.45) / (band[1] * 0.55)));
       amp *= 1 - u * u * (3 - 2 * u);
       h0[o] = oceanGauss(rnd) * amp;
       h0[o + 1] = oceanGauss(rnd) * amp;
@@ -336,4 +350,66 @@ function makeOceanH0(n, size, wind, A, band, target, slopeTarget, seed, tilt) {
   const scale = slopeTarget ? (slopeTarget / sStd) : (target / hStd);
   for (let i = 0; i < h0.length; i++) h0[i] *= scale;
   return h0;
+}
+
+function createSpectralOcean(device, oceanMod, oceanLayout, pipes) {
+  const arrTex = device.createTexture({
+    size: [OCEAN_N, OCEAN_N, 6],
+    format: 'rgba16float',
+    usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING
+  });
+  const arrView = arrTex.createView({ dimension: '2d-array', baseArrayLayer: 0, arrayLayerCount: 6 });
+  const specs = [
+    { size: OCEAN_SIZES[0], chop: OCEAN_CHOPS[0], h0: makeOceanH0(OCEAN_N, OCEAN_SIZES[0], [7.5, 1.2], 0.00055, [8.0, 96.0], 0.24, 0, 11) },
+    { size: OCEAN_SIZES[1], chop: OCEAN_CHOPS[1], h0: makeOceanH0(OCEAN_N, OCEAN_SIZES[1], [7.5, 1.2], 0.0009, [1.1, 12.0], 0.055, 0, 47, 0.8) },
+    { size: OCEAN_SIZES[2], chop: OCEAN_CHOPS[2], h0: makeOceanH0(OCEAN_N, OCEAN_SIZES[2], [7.5, 1.2], 0.0018, [0.09, 1.3], 0, 0.22, 29) }
+  ];
+  const store = (data) => {
+    const b = device.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.STORAGE, mappedAtCreation: true });
+    new Float32Array(b.getMappedRange()).set(data);
+    b.unmap();
+    return b;
+  };
+  const cascades = specs.map((sp, i) => {
+    const ub = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const dispView = arrTex.createView({ dimension: '2d', baseArrayLayer: i * 2, arrayLayerCount: 1 });
+    const gradView = arrTex.createView({ dimension: '2d', baseArrayLayer: i * 2 + 1, arrayLayerCount: 1 });
+    const bg = groupOf(device, oceanLayout, [
+      store(sp.h0),
+      store(new Float32Array(OCEAN_N * OCEAN_N * 4)),
+      ub,
+      dispView,
+      gradView
+    ]);
+    return { size: sp.size, chop: sp.chop, ub, dispView, gradView, bg };
+  });
+  const u = new Float32Array(4);
+  function encode(enc, time, ampScale, chopScale, tsWrites) {
+    const amp = Math.max(0.15, ampScale || 1.0);
+    const ch = chopScale != null ? chopScale : 1.0;
+    const p = enc.beginComputePass(tsWrites ? { timestampWrites: tsWrites } : undefined);
+    for (let i = 0; i < cascades.length; i++) {
+      const c = cascades[i];
+      u[0] = time;
+      u[1] = c.size;
+      u[2] = c.chop * ch;
+      u[3] = amp;
+      device.queue.writeBuffer(c.ub, 0, u);
+      p.setBindGroup(0, c.bg);
+      p.setPipeline(pipes.evolve);
+      p.dispatchWorkgroups(OCEAN_N / 16, OCEAN_N / 16);
+      p.setPipeline(pipes.ifftRows);
+      p.dispatchWorkgroups(OCEAN_N, 2);
+      p.setPipeline(pipes.ifftCols);
+      p.dispatchWorkgroups(OCEAN_N, 2);
+      p.setPipeline(pipes.pack);
+      p.dispatchWorkgroups(OCEAN_N / 16, OCEAN_N / 16);
+    }
+    p.end();
+  }
+  return {
+    arrView,
+    cascades,
+    encode
+  };
 }

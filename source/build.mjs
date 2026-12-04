@@ -194,6 +194,12 @@ const html = `<!DOCTYPE html>
 <button type="button" data-q="med">Medium</button>
 <button type="button" data-q="high">High</button>
 </div>
+<div class="q" role="group" aria-label="Surf fluid">
+<button type="button" data-fluid="off">Surf Off</button>
+<button type="button" data-fluid="low">Surf Low</button>
+<button type="button" data-fluid="med">Surf Med</button>
+<button type="button" data-fluid="high">Surf High</button>
+</div>
 <div class="keys">
 <b>Look</b><span>Mouse. Click the picture if it is not looking.</span>
 <b>Move</b><span>WASD or arrows. Shift runs. Space jumps. In the water, Q dives and Space rises.</span>
