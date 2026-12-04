@@ -61,7 +61,20 @@ Before finalizing this batch, we performed a critical 5-pass audit across **Arch
 3. **Single Source of Truth for Module Lists:** `source/build.mjs` exports `ALL_JS_FILES` and `buildPage()`, eliminating drift between the builder, `wgsl-gate.mjs`, and `health-gate.mjs`.
 4. **Zero-Overhead External Benchmarking:** CDP prototype instrumentation inside `perf-bench.mjs` measures GPU resource creation, draws, passes, and dispatches without adding a single byte to shipped `index.html`.
 
-## 5. Next-Cycle Opportunities
+## 5. Stage 4 ocean batch (measured, not a visual sign-off)
+
+CPU mirror (`source/ocean-check.mjs`), same formulas as the GPU evolve:
+
+| Check | Before | After |
+| --- | ---: | ---: |
+| Swell RMS at t=0 vs t=4 s | 0.480 → 0.253 (standing) | 0.480 → 0.480, t=0 field identical |
+| Downwind correlation at 1.6 s | 0.38 (lag-0 was −0.82) | 0.861 at lag 9 |
+| Swell whitecap texels | ~0% (Jacobian never crossed 0.76) | 1.60% of crests, trough share 0 |
+| Shore waveform RMSE, sDist 4–18 m | 0.127 m | 0 (FLIP uses the mesh skew) |
+
+`vsShore` / `vsBreaker` remain uncompiled. SwiftShader did not yield a still: present drops the device, and the offscreen readback does not resolve here. No M1 Pro number.
+
+## 6. Next-Cycle Opportunities
 
 1. Run `node source/perf-bench.mjs --mode perf --presets low,med,high --frames 60 --save` on physical discrete + integrated GPU hardware and populate `WINDWARD_BENCHMARKS.md` §5.
 2. Add per-pass WebGPU timestamp queries behind `?perf` so Cycle 3 graphics optimization targets verified GPU hotspots.

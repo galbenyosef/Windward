@@ -2,6 +2,28 @@
 
 *Consolidates verified git commit history and the WINDWARD ∞∞ evolution record (superseding any separate `EVOLUTION_LOG`).*
 
+## Unreleased — `cursor/ocean-sim-stage4-9ca8` (2026-12-04, WINDWARD ∞∞ Stage 4 ocean simulation)
+
+One bounded batch, three measured iterations, from `origin/main` `0b8879a`. CPU mirror in `source/ocean-check.mjs`. Not a discrete-GPU result and not a visual sign-off.
+
+### What was wrong
+- The FFT evolve added the conjugate partner on top of an h0 that was already conjugate-symmetric, so each component was `2 h0 cos(ωt)`: a standing wave. Swell height RMS breathed **0.480 → 0.253** by t = 4 s. At 1.6 s the best spatial correlation was **0.38**, and the unshifted field was anti-correlated (**−0.816**).
+- The 180 m cascade's Jacobian bottoms near **0.76**, so the old whitecap test (`smoothstep(0.76, 0.14, J)`) covered **~0%** of that cascade. The fragment ramp (`0.28..0.88`) also rejected a crest fold of ~0.34.
+- `openWaveAt` (the FLIP driver) was an unskewed Stokes wave. `islandShoreWave` (the mesh) uses skew `0.54` and Stokes `0.28 + 0.18 * shoal`. Over sDist 4–18 m the height RMSE was **0.127 m** (max **0.360 m**).
+
+### What changed
+- Traveling phase: `+k` and `-k` advance with opposite phase. The t = 0 open-sea height field is unchanged (**max abs diff 0**). Swell RMS stays **0.480**. Downwind correlation at 1.6 s is **0.861** at lag 9. Imag/real of the field is **4e-8**. Open-sea η was not retuned to hide the shore, and `sDist >= 26` is still outside the shore wave.
+- Whitecaps are a derived fold on swell crests taller than about 1 m (`smoothstep(0.82, 1.25, h)`), **1.60%** of swell texels, correlation with height **0.348**, trough share **0**. Short cascades still use the Jacobian test. The fragment ramp is `0.15..0.62` (response **0.358** at fold 0.34, **0** at 0.05). Height and horizontal displacement are not written by the fold.
+- The FLIP free-surface driver uses the mesh skew and Stokes pair. Spectral `fft.y * 0.24` stays an add after the phase, so it does not slide the crest. Shore waveform RMSE against the mesh formula is **0** (the old disagreement remains in the check as the legacy reference).
+- `vsShore` and `vsBreaker` stay in the shader and stay **uncompiled**. Nothing draws those meshes. The surf is still the FFT sheet plus the shore solver.
+- SwiftShader stills were not captured. Headless present drops the device, and the offscreen `?read` copy does not resolve on this software renderer within 3 minutes. No Apple M1 Pro number.
+
+### Size and gates
+- `criticalGzip` **226.8 KiB** (build `c8a3d2c3ced07526`), under the **250 KiB** target and the **1024 KiB** cap. Caps were not raised. `pageGzip` 255.5 KiB, `pageBrotli` 214.8 KiB.
+- `node source/health-gate.mjs`: 11/11, including `ocean-check`.
+- `node source/wgsl-gate.mjs`: STATIC OK, LOAD OK `playing:true` (thermal hook and device-loss recovery included). That load is the gate's software-rendered smoke, not a picture and not an M1 Pro result.
+- `node source/build.mjs` is the only rebuild of `index.html`.
+
 ## Unreleased — `cursor/defer-unused-pipelines-00c5` (2026-12-04, WINDWARD ∞∞ pipeline deferral)
 
 ### Performance

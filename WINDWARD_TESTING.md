@@ -8,7 +8,7 @@ No build, optimization, shader edit, or architectural refactor is complete witho
 
 | Command | Duration (This VM) | What It Verifies | When Required |
 | --- | ---: | --- | --- |
-| `node source/health-gate.mjs` | **~2.5 s** | All 9 repo health checks (JS syntax across all 32 `.js`/`.mjs` files, manifest & `ww-deferred-*` integrity, standalone `index.html` integrity + 0 external runtime refs, 2× deterministic build SHA-256 match, `budget-gate`, `wgsl-gate --static-only`, `wildlife-check`, `astro-check`, `stream-check`) | Every code or build change |
+| `node source/health-gate.mjs` | **~4 s** | 11 repo health checks (JS syntax, manifest, standalone HTML, deterministic build, `budget-gate`, `security-gate`, WGSL static scan, `wildlife-check`, `astro-check`, `stream-check`, `ocean-check`) | Every code or build change |
 | `node source/build.mjs` | **~2.9 s** | Deterministic single-file pack (`index.html`), per-module breakdown, delta vs `.build-last.json`, large-addition alerts, runs `budget-gate.mjs` | Every shipped source edit |
 | `node source/build.mjs --check-repro` | **~1.5 s** | Verifies 2× in-memory rebuilds produce identical SHA-256 and match on-disk `index.html` | Release / CI checks |
 | `node source/budget-gate.mjs` | **~0.8 s** | Dual-lock verification of `budget-caps.mjs` vs `budget-gate.mjs` and 3-tier size check (`warn` / `target` / `hard ceiling`); supports `--json` | Every build & pre-commit |
@@ -18,6 +18,7 @@ No build, optimization, shader edit, or architectural refactor is complete witho
 | `node source/wildlife-check.mjs` | **~0.1 s** | Unit test for `wildlife-core.js` (`wwWrapAngle` NaN/Infinity/O(1) bounds, `wwSteer3D`, `wwInFrustum`, `wwBuildDraws`, `wwRegisterSpecies`) + `birds.js`/`insects.js` adoption smoke | Wildlife changes & `health-gate` |
 | `node source/astro-check.mjs` | **~0.1 s** | Unit test for lunar ephemeris, sun altitude, and star catalog invariants (`astro.js` / `astro-data.js`) | Astronomy changes & `health-gate` |
 | `node source/stream-check.mjs` | **~0.1 s** | Unit test for stream channel geometry and flow invariants (`stream.js`) | Stream changes & `health-gate` |
+| `node source/ocean-check.mjs` | **~0.3 s** | CPU mirror of the spectral evolve and the shared shore waveform: t=0 open-sea height, traveling-wave correlation, crest whitecap coverage, FLIP/mesh phase lock. Not a picture and not a GPU timing | Ocean changes & `health-gate` |
 
 ## 3. Pre-Commit Hook
 

@@ -159,12 +159,19 @@ fn openWaveAt(u: f32, v: f32, y: f32, bed: f32, sDist: f32, shoreExp: f32) -> ve
   let a2 = 0.14 * amp;
   let ph2 = k2 * sDist + alongMod2 + w2 * U.time + 1.4;
 
-  let c1 = cos(ph1);
-  let s1 = sin(ph1);
+  // Same shoal skew and Stokes pair as islandShoreWave. The crest stays at ph1 = 0;
+  // the face steepens. Spectral fft.y is added after, so it does not slide the phase
+  // and the open-sea sheet (sDist >= 26 m) is not rewritten here.
+  let shoal = smoothstep(18.0, 4.5, sDist) * smoothstep(-0.2, 2.2, sDist);
+  let skew = 0.54 * shoal;
+  let phSkew = ph1 - skew * sin(ph1);
+  let c1 = cos(phSkew);
+  let s1 = sin(phSkew);
   let c2 = cos(ph2);
   let s2 = sin(ph2);
 
-  let etaSwell = a1 * (c1 + 0.28 * (c1 * c1 - s1 * s1)) + a2 * c2;
+  let stokesK = 0.28 + 0.18 * shoal;
+  let etaSwell = a1 * (c1 + stokesK * (c1 * c1 - s1 * s1)) + a2 * c2;
   let eta = clamp(etaSwell + fft.y * 0.24, -0.52, 0.88);
 
   let relH = clamp((y - bed) / max(eta - bed, 0.35), 0.0, 1.25);

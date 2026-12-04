@@ -74,14 +74,20 @@ fn evolve(@builtin(global_invocation_id) id: vec3<u32>) {
   let nx = (ON - x) % ON;
   let nz = (ON - z) % ON;
   let h0 = h0s[idx];
-  let h0n = h0s[nz * ON + nx];
   let kv = vec2<f32>(kOf(x, U.size), kOf(z, U.size));
   let klen = length(kv);
   let w = select(0.0, omegaOf(klen), klen > 1e-5);
-  let ph = -w * U.time;
+  // h0 is already conjugate-symmetric, and the old evolve added the partner on
+  // top of that, so every component was 2 h0 cos(ωt): a standing wave whose
+  // height breathed (swell RMS 0.48 at t=0, 0.25 at t=4). A traveling wave
+  // keeps that t=0 height (the rendered open-sea η) and advances +k and -k
+  // with opposite phase. Self-inverse bins (DC, Nyquist) stay real.
+  let nyq = (nx == x) && (nz == z);
+  let half = !nyq && (kv.x > 1.0e-8 || (abs(kv.x) <= 1.0e-8 && kv.y > 0.0));
+  let ph = select(w, -w, half) * U.time * select(0.0, 1.0, !nyq);
   let e = vec2<f32>(cos(ph), sin(ph));
-  let en = vec2<f32>(e.x, -e.y);
-  let hSpec = cmul(h0, e) + cmul(vec2<f32>(h0n.x, -h0n.y), en);
+  let spun = cmul(h0, e) * 2.0;
+  let hSpec = select(vec2<f32>(h0.x * 2.0, 0.0), spun, !nyq);
   spec[idx] = hSpec;
   let invK = select(0.0, 1.0 / klen, klen > 1e-5);
   // Complex-packed horizontal displacement: IFFT(dSpec) = (Dx, Dz) with crest sharpening.
@@ -165,7 +171,14 @@ fn pack_fields(@builtin(global_invocation_id) id: vec3<u32>) {
   let J = (1.0 + dDxDx) * (1.0 + dDzDz) - dDxDz * dDzDx;
   let sx = dhdx / max(1.0 + dDxDx, 0.35);
   let sz = dhdz / max(1.0 + dDzDz, 0.35);
-  let fold = smoothstep(0.76, 0.14, J);
+  // Jacobian fold stays for the short cascades, where J actually drops.
+  // The 180 m swell's Jacobian bottoms near 0.76, so that test never paints
+  // a whitecap, and the crest cell itself is flat (the steepness is on the
+  // face). The top of that cascade is h > ~1 m, about 1.5% of texels. Foam
+  // there, not in the troughs. Height and horizontal displacement above
+  // are unchanged.
+  let foldJ = smoothstep(0.76, 0.14, J);
+  let fold = max(foldJ, smoothstep(0.82, 1.25, h));
   let curv = clamp(-(hr + hl + hu + hd - 4.0 * h) * invE2 * 0.42, -1.0, 2.5);
 
   let ip = vec2<i32>(i32(x), i32(y));

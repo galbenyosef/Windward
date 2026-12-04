@@ -2957,7 +2957,9 @@ fn hidden(clip: vec4<f32>) -> bool {
   let stormFoam = 1.0 + 0.55 * sat(F.mood.y) + 0.35 * sat(F.wx.x);
   let jacFold = sat(ocn.z * 0.85 + chp.z * 0.95 + smoothstep(0.76, 0.34, shD.w) * 0.65);
   let streakN = n2(oceanRot(in.xz0) * vec2<f32>(0.055, 0.26) + vec2<f32>(F.time * 0.06, 1.7));
-  let openCap = smoothstep(0.28, 0.88, jacFold) * smoothstep(0.22, 0.72, scale)
+  // The swell crest fold lands near 0.4 after the 0.85 scale. The old 0.28..0.88
+  // ramp turned that into almost nothing, so the open sea stayed bare.
+  let openCap = smoothstep(0.15, 0.62, jacFold) * smoothstep(0.22, 0.72, scale)
     * (0.45 + 0.55 * streakN) * (1.0 - shoal * 0.5);
   let openFoam = openCap * 0.75 * max(F.mood.w, 0.35) * stormFoam
     * (1.0 - smoothstep(0.65, 3.2, foot) * 0.72) * (1.0 - band.z * 0.65);

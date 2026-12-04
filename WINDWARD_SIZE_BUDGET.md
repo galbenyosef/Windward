@@ -13,11 +13,11 @@ Per WINDWARD ∞∞:
 
 Both `source/budget-caps.mjs` and `source/budget-gate.mjs` carry dual-locked copies of all three tiers; `budget-gate.mjs` fails immediately if the two files drift out of sync.
 
-| Metric | Warning Tier (WARN) | Revised Target Tier (OVER-TARGET WARN) | Hard Safety Ceiling (FAIL CI) | Current (`c9f5338ef236`) | Status |
+| Metric | Warning Tier (WARN) | Revised Target Tier (OVER-TARGET WARN) | Hard Safety Ceiling (FAIL CI) | Current (`c8a3d2c3ced07526`) | Status |
 | --- | ---: | ---: | ---: | ---: | --- |
-| `criticalGzip` | **220 KiB** | **250 KiB** (+25% over legacy 200 KiB) | **1024 KiB** (founder `8b77514`) | **226.5 KiB** | **WARN** (+23.5 KiB to target) |
-| `pageGzip` | **350 KiB** | **400 KiB** | **1024 KiB** | **255.1 KiB** | **OK** (+144.9 KiB to target) |
-| `pageBrotli` | **305 KiB** | **350 KiB** | **1024 KiB** | **214.5 KiB** | **OK** (+135.5 KiB to target) |
+| `criticalGzip` | **220 KiB** | **250 KiB** (+25% over legacy 200 KiB) | **1024 KiB** (founder `8b77514`) | **226.8 KiB** | **WARN** (+23.2 KiB to target) |
+| `pageGzip` | **350 KiB** | **400 KiB** | **1024 KiB** | **255.5 KiB** | **OK** (+144.5 KiB to target) |
+| `pageBrotli` | **305 KiB** | **350 KiB** | **1024 KiB** | **214.8 KiB** | **OK** (+135.2 KiB to target) |
 
 ### Tier Semantics
 - **Below Warning (`OK`):** Healthy headroom; normal builds pass cleanly.
