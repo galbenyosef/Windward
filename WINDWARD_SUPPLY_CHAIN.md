@@ -36,7 +36,7 @@ The SBOM is CycloneDX 1.5-shaped JSON produced by this script. Components are th
 
 The manifest’s `schemaVersion` is 1. `algorithm` is SHA-256. `signature` is null. The note in the file says the hashes do not authenticate a publisher.
 
-Rebased onto `a22f6ae` (4 December 2026), committed `index.html` is 736,101 bytes, SHA-256 `760414615b9c73cc24aadce8d6c2d7405b099dfbb920fdac863352179a7235d4`. The README size table on that base stays the current one: about 255 KB gzip, 214 KB brotli, and 226 KB critical gzip, with ceilings of 1024 KB. Rebuilds change the digest. The manifest in `dist/` is the current one; the figure here is the page this pass inspected.
+The security pass that wrote this file inspected `a22f6ae` (4 December 2026). That commit's `index.html` was 736,101 bytes, SHA-256 `760414615b9c73cc24aadce8d6c2d7405b099dfbb920fdac863352179a7235d4`, about 255 KB gzip, 214 KB brotli, and 226 KB critical gzip. Later stages changed the page. Current sizes are in `WINDWARD_SIZE_BUDGET.md` (Stage 13: 750,447 bytes, SHA-256 `5ef5be46f1f68f8256529aef357d4ab793d156ff3455f4282c9aef495fdc6a4e`, critical gzip 231.4 KiB). The ceilings are still 1024 KB. This file is the record of that pass, not a new audit.
 
 ## Automated checks and host checks
 

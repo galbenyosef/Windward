@@ -3,8 +3,8 @@
 Compact working notes. Update, do not grow.
 
 ## Layout
-- `source/*.js` -> `node source/build.mjs` -> `index.html` (single file). Showcase budgets (AEI Continuous policy; `node source/budget-gate.mjs` enforces): page gzip ≤400 KB, brotli ≤350 KB, critical-load gzip ≤200 KB. Deep-sea/sharks deferred via `ww-deferred-deep-sea`.
-- Order: gpu, island, sky, shaders, ocean, fish, env, insects, app. One WGSL module from `shaderCode()`.
+- `source/*.js` -> `node source/build.mjs` -> `index.html` (single file). `node source/budget-gate.mjs` enforces the 3-tier policy: warn 220 / target 250 / hard cap 1024 KiB critical gzip (page gzip 350/400/1024, brotli 305/350/1024). The old 200 KiB critical cap is historical. Do not raise the caps in this file. `underwater.js` stays in `CRITICAL_MODULES`. Deep-sea is `ww-deferred-deep-sea` and still evals during boot.
+- Inline order is the `parts` array in `source/build.mjs` (20 files, ending `explore.js`, `world-gen.js`, `audio.js`, `app.js`). Deferred: score, deep-sea, bench, stream, places, ancient wreck.
 - Frame uniform 268 floats (1072 bytes). Env block at 188. Sky vec4s: cldA 220, cldB 224, cldC 228, skyS 232, skyD 236, cldE 240. Bolt ends at 248. Night sky: astro 252, astroB 256, astroC 260. Float 87 (`pad0`) is the sea-disk exponent. `grassFade` is 264, `cloudOwn` is 265. Star map is group 0 bindings 12 and 13 (`uttdcuttasdffs`). Bake and shadow pipelines do not sample it.
 
 ## Night sky (source/astro.js)

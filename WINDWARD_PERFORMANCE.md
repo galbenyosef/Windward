@@ -2,7 +2,11 @@
 
 > **Honest Measurement Boundary:** Every runtime number below was measured on **headless Chrome + SwiftShader (CPU software WebGPU)** using `node source/perf-bench.mjs --presets low,med,high --frames 20 --save` (`?read&rf=9999` offscreen mode). SwiftShader faithfully measures **startup phases, CPU command encoding, draw/pass/dispatch counts, GPU resource counts/bytes, JS heap, and network/error hygiene**. It does **NOT** measure real discrete/integrated GPU render frame time, shader ALU/bandwidth bottlenecks, or visual quality. All real-GPU frame-time fields are explicitly marked **Unmeasured (pending discrete/integrated GPU run)**.
 
-## 1. Current Verified Baselines (paired run, 2026-12-04, headless Chrome + SwiftShader `[SOFTWARE]`)
+## 1. Software-renderer baselines
+
+The Stage 13 table later in this section is the run on Origin `1cee349`. The paired table here is the pipeline-deferral session. Both are headless Chrome + SwiftShader `[SOFTWARE]`. Neither is an M1 Pro result.
+
+### Paired pipeline-deferral run (2026-12-04)
 
 Same command and VM as the “before” column: `node source/perf-bench.mjs --presets low,med,high --frames 20 --mode headless-read`. The after column is build `ca5bcc223bc639c1` (page SHA-256 `a0e25762…`). The committed page is SHA-256 `5ac26b7e5ae0fc8724ffd6dee6739ec549422fdb3b20cb1bd94eb7dd6ff5fceb`, which adds only a filter so a device-loss reload does not log in-flight pipeline rejections. That filter does not create pipelines. On that page the WGSL gate’s recovery load reached ready in 5,221 ms (one software-rendered load, not the three-preset bench). This is not an M1 Pro measurement and it is not a visual-quality result.
 
@@ -56,9 +60,31 @@ The parallel completion list ends at `drops` / `ocean.pack` (~5.1–5.5 s). Thos
 
 Sum of the 22 boot pipelines: **7,695 ms**. Parallel ready on the same preset stayed **5,239 ms**, so the shipped path still overlaps the compiles. Do not boot serially. The next real cut is `terrain`, `water`, and `sky` (about 4.2 s of the 7.7 s), without dropping the opening picture. `ocean.pack` is 16 ms.
 
-`criticalGzip` on this build is **229.800 KiB** (was 229.331 KiB), under the 250 KiB target and the 1024 KiB cap.
+`criticalGzip` on the Stage 11 build is **229.800 KiB** (was 229.331 KiB), under the 250 KiB target and the 1024 KiB cap. The exclusive times above were not re-run for Stage 13.
 
-### Earlier session (`sha256:c9f5338ef236`, rebased on `origin/main` `a22f6ae5`)
+### Stage 13 — current page (2026-12-04, headless Chrome + SwiftShader `[SOFTWARE]`)
+
+Origin `main` `1cee349`, build id `289bbfdc4d949306`, page SHA-256 `5ef5be46f1f68f8256529aef357d4ab793d156ff3455f4282c9aef495fdc6a4e`. Command: `node source/perf-bench.mjs --presets low,med,high --frames 20 --mode headless-read`. `?dyn=0` is on, so the scaler does not run during these frames. Not an M1 Pro measurement and not a visual-quality result. This is a single session, not a paired before/after against Stage 11.
+
+| Metric | `low` | `med` | `high` |
+| --- | ---: | ---: | ---: |
+| Env ready | 5,209 ms | 5,286 ms | 5,584 ms |
+| Heights / planting | 259 / 750 ms | 402 / 962 ms | 601 / 1,307 ms |
+| CPU frame avg / p95 | 0.96 / 1.6 ms | 1.48 / 3.4 ms | 0.99 / 1.7 ms |
+| CPU sim / encode | 0.27 / 0.36 ms | 0.56 / 0.56 ms | 0.40 / 0.16 ms |
+| Draws / frame (avg, min..max) | 304.3 (303..308) | 379.8 (379..384) | 398.1 (396..404) |
+| Render passes | 11.5 (11..13) | 11.5 (11..13) | 11.5 (11..13) |
+| Dispatches | 29 | 31 | 33 |
+| Render / compute pipelines | 23 / 21 | 23 / 21 | 24 / 21 |
+| GPU buffers | 136 / 47.3 MB | 140 / 50.7 MB | 141 / 57.2 MB |
+| JS heap used / total | 150.6 / 194.2 MB | 141.2 / 191.8 MB | 161.8 / 204.3 MB |
+| External network / console errors | 0 / 0 | 0 / 0 | 0 / 0 |
+
+GPU timestamp unresolved on this software renderer. Parallel pipeline names still include queue wait. On `high` the list ends at `ocean.pack` **5,511 ms**. That is not the pack shader's cost. Stage 11 measured that shader at **16 ms** when compiled alone. `criticalGzip` is **231.4 KiB**.
+
+Stage 11's `high` ready on an earlier session was 5,239 ms. This session's `high` ready is 5,584 ms. Those are different builds and different process starts. This batch does not call that a regression or a speedup.
+
+### Earlier session (build id `c9f5338ef236`, rebased on `origin/main` `a22f6ae5`)
 
 These rows are from a previous session on this class of VM. The paired before/after above is the comparison for the pipeline change. They are not the same run.
 
@@ -90,10 +116,10 @@ These rows are from a previous session on this class of VM. The paired before/af
 | Console / GPU errors | 0 | 0 | 0 | Verified |
 
 ### Immediate Bottlenecks Evident From Baseline Data
-1. **Cold-start shader/pipeline compilation still dominates boot, and it is smaller.** On the paired SwiftShader run, `pipelines - shore` fell from about 6.2–6.8 s to about 3.7–4.2 s after unused pipelines stopped compiling before the first picture. What remains is the first-frame set (sea, sky, clouds, land, plants, grass, shadows, air, spray). Rain drops were not split off: they share the spray pipeline, which the opening composite draws.
-2. **CPU heightfield + planting scales steeply with preset:** `542 ms + 651 ms = 1,193 ms` on `high` vs `235 ms + 503 ms = 738 ms` on `low`. Profiling and tightening inner height/placement loops (or deferring off-island/deep-sea planting until after frame 1) directly reduces main-thread stall on all hardware.
-3. **Draw-call count (265–366 draws/frame):** Most draws are indexed scene/foliage/rock/wildlife batches across main + shadow + reflection passes; merging compatible static geometry buckets or culling reflection/shadow passes more aggressively can cut CPU submission spikes (`p95 = 4.7–5.1 ms` on `med`/`high`).
-4. **Real-GPU GPU-time blind spot:** Because SwiftShader cannot produce real GPU shader timings and `?perf` stalls on `onSubmittedWorkDone()` in headless Chrome, real-GPU profiling across discrete (Apple M-series / NVIDIA / AMD) and integrated GPUs is the highest-priority measurement gap.
+1. **Cold-start shader/pipeline compilation still dominates boot.** On this software run, ready is 5.2 / 5.3 / 5.6 s and the world is built by the shore mark (1.0 / 1.3 / 1.7 s). The rest is the first-frame set (sea, sky, clouds, land, plants, grass, shadows, air, spray). The last exclusive breakdown is still Stage 11: terrain 1,464 ms, water 1,432 ms, sky 1,342 ms on `high`. It was not re-run here.
+2. **CPU heightfield + planting on this run:** 259+750 = 1,009 ms on `low`, 402+962 = 1,364 ms on `med`, 601+1,307 = 1,908 ms on `high`. A reduction has not been measured.
+3. **Draw-call count on this run:** 304 / 380 / 398 draws per frame with the camera still. CPU p95 was 1.6 / 3.4 / 1.7 ms. The cost of those draws on a discrete GPU is unmeasured.
+4. **Real-GPU frame time is unmeasured.** SwiftShader timestamps stay unresolved, and `?perf` still waits on `onSubmittedWorkDone()` at `source/app.js:3994`, which stalls on this software renderer. The bench uses `--mode headless-read` and does not take that path.
 
 ---
 
@@ -103,15 +129,15 @@ Per `infinity-infinity-directive.md`, "200×" is an engineering ambition, never 
 
 | # | Dimension | Current Verified Baseline | Concrete Measurable Criteria for Next Cycles |
 | --- | --- | --- | --- |
-| 1 | **Visual Quality** | Unverified on discrete GPU in this batch (headless VM only). 49 pipelines compile & render with 0 errors. | Real-GPU visual checklist across Keys 1–7, dawn/noon/dusk/night, calm/storm; zero SSFR halos, flat-water seams, or harsh transitions. |
-| 2 | **Ocean** | 3-cascade 128×128 JONSWAP FFT (`ocean.js`) + 3D FLIP/PIC (`shore.js`, 16K–49K particles, 6–10 Jacobi iters). | Measured real-GPU FFT + FLIP ms/frame; seamless deep-to-shallow wave coupling; zero stranded dry-sand artifacts across presets. |
-| 3 | **Atmosphere** | 96³ Perlin-Worley 3D noise, 512² weather map, cloud shadow map, double-buffered sky panorama + mip irradiance (`sky.js`), lunar ephemeris + Hipparcos stars. | Measured volumetric cloud ms/frame; temporal stability without ghosting; coherent cloud-shadow attenuation on terrain/water/canopy. |
+| 1 | **Visual Quality** | Unverified on a discrete GPU. This batch's SwiftShader load reached `playing:true` with 0 console errors. That is a software renderer, not a picture and not a sign-off. The caustic-ridge still from the fix batch is the same kind of frame. | A discrete-GPU look at Keys 1–8, including a deep dive, before any visual is called done. |
+| 2 | **Ocean** | Traveling 3-cascade FFT. CPU mirror: correlation **0.861**, whitecap **1.60%**, shore RMSE **0**. FLIP/PIC shoreline remains. No GPU milliseconds. | Measured real-GPU FFT + FLIP ms/frame, then a discrete-GPU look at the shore handoff. |
+| 3 | **Atmosphere** | `chapScale` and the shared cloud light march match a fine integral in `sky-check.mjs`. 96³ noise, weather map, and the panorama are unchanged in role. Not a picture. | Measured volumetric cloud ms/frame on a real GPU. |
 | 4 | **Ecosystem** | Shared `wwSimBand` / `wwFlockStep` / `wwWeatherDrop`. Bird neighbour scans drop past per-species `simNear` (180-frame run: 60,636 of 187,592 pair iterations, 67.6% skipped). Fish schools use the same band, stride, frustum, and draw packer. Shower lowers coastal flocks 6.87 m and frigates 1.39 m on the check's first frame. Fish force integration stays in `fish.js`. SwiftShader load only. | Discrete-GPU eye-check of flocks and rain shelter. Do not fold the fish force loop into `wwSteer3D` without a measured schooling change. |
-| 5 | **Procedural Generation** | Deterministic island heightfield, forest planting, rocks, stream, wreck (`planting` 738–1,193 ms on `low`–`high`). | Planting/heightfield init < 400 ms on `high`; deterministic seed reproducibility tests; richer coastal & canopy variation. |
-| 6 | **Performance** | SwiftShader software: ready ~5.2–5.5 s, CPU ~1 ms (sim larger than encode, cull 0 while still). Exclusive compile on `high`: terrain 1,464 / water 1,432 / sky 1,342 ms. Scaler starts at full quality (`scale-check.mjs`). Real-GPU ms **unmeasured**. | Cut terrain/water/sky compile without dropping the opening picture. Real-GPU matrix still open. Do not treat a parallel completion timestamp as a shader's cost. |
-| 7 | **Architecture** | 21 shipped modules, 1 standalone HTML, shared `wildlife-core.js`, structured build manifest; `app.js` still 5,756 LOC monolith. | Decompose `app.js` into focused render-pass, audio, camera/UI, and world-init modules; honest deferred boot boundary. |
-| 8 | **Reliability** | `wgsl-gate.mjs` verifies WebGPU compile, `playing:true`, thermal hook, and `device.lost` recovery (`attempts: 1`). | Zero console/GPU errors across 5-minute soak tests, all 7 viewpoints, preset switches, and resize/device-loss cycles. |
-| 9 | **Testing** | 9-check `health-gate.mjs` (2.5 s), `budget-gate.mjs`, full `wgsl-gate.mjs`, 3-preset `perf-bench.mjs`, 3 unit checks (`wildlife`, `astro`, `stream`). | Add shader-compilation unit matrix, real-GPU benchmark runner, and deterministic visual golden diffing on GPU hardware. |
-| 10 | **Security** | Zero external runtime network calls (`extNet=0` verified); zero npm runtime dependencies. Dedicated posture in `WINDWARD_SECURITY.md`. | Tracked by security workstream (`WINDWARD_SECURITY.md`, `WINDWARD_SUPPLY_CHAIN.md`, `WINDWARD_SECURITY_ROADMAP.md`). |
-| 11 | **Development Process** | Fast deterministic build (2.9 s, ~94× faster `packCode()`), automatic per-module size deltas & large-addition alerts, single-command `health-gate.mjs` (2.5 s). | CI integration of `health-gate.mjs` + `perf-bench.mjs` regression diffs; pre-commit hooks enabled by default in contributor workflow. |
-| 12 | **User Experience** | Paired SwiftShader ready 5.3–5.4 s after deferring pipelines the opening picture does not draw (was 7.6–8.1 s on the same command). Not a real-GPU figure. | Real-GPU cold start measured on discrete and integrated GPUs; smooth preset switching. |
+| 5 | **Procedural Generation** | Shore-following beach detail and interior forest zoning (`terrain-zone-check.mjs`). This software run: planting **750 / 962 / 1,307 ms**. | A measured cut in planting. The old "< 400 ms on high" line was a wish, not a result. |
+| 6 | **Performance** | This software run: ready **5,209 / 5,286 / 5,584 ms**, CPU about **1.0 / 1.5 / 1.0 ms**, cull 0 while still. Scaler starts at full quality and did not run (`?dyn=0`). Exclusive compile times are the Stage 11 row, not this run. Real-GPU ms **unmeasured**. | Cut terrain/water/sky compile without dropping the opening picture. Do not treat a parallel completion timestamp as a shader's cost. |
+| 7 | **Architecture** | 26 JS modules, one HTML file. `app.js` is **4,236** lines. Plant meshes are `world-gen.js` (1,369) and the voice graph is `audio.js` (409). The pass list stayed. No render graph. | Leave the pass list until a measured split beats it. Four deferred chunks still eval before frame 1. |
+| 8 | **Reliability** | `wgsl-gate.mjs` on SwiftShader: compile, `playing:true`, thermal `{n:10, cut:2, rise:2.3}`, device-loss `attempts: 1`. `view-check` 8/8 is geometry, not a rendered soak. | A longer soak on a real GPU: viewpoints, preset switches, resize, device-loss. |
+| 9 | **Testing** | `health-gate.mjs` **20/20 in 4.2 s**, budget gate, security gate, WGSL gate **18.0 s**, 3-preset bench **21.9 s**, `view-check` **1.5 s**. The CPU checks cover ocean, sky, light, terrain, underwater (including the ridge hold), audio mix, audio graph, world-gen, scale, explore, wildlife, astro, and stream. | Real-GPU benchmark runner. No golden-image claim until a discrete GPU is in the loop. |
+| 10 | **Security** | Security gate passed inside health. `extNet=0` on the bench. Zero npm runtime dependencies. Posture stays in `WINDWARD_SECURITY.md`. | Unchanged workstream. This batch did not add crypto. |
+| 11 | **Development Process** | `node source/build.mjs` **3.4 s** on this run and did not change `index.html`. Health **4.2 s**. The ~94× `packCode()` figure is the earlier measurement. Pre-commit still does not run the health gate. | CI wiring of health and the bench. |
+| 12 | **User Experience** | Phone: left 38% sticks, the rest looks, and a look sample returns no wish. Approach to 63% of a step stays 90.9 / 166.7 / 111.1 ms (land / swim / fly). This software run's ready time is above. Not a handset test and not an M1 Pro figure. | A coarse-pointer pass on a phone, and a real-GPU cold start. |

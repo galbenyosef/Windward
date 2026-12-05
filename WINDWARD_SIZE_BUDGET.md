@@ -13,11 +13,11 @@ Per WINDWARD ∞∞:
 
 Both `source/budget-caps.mjs` and `source/budget-gate.mjs` carry dual-locked copies of all three tiers; `budget-gate.mjs` fails immediately if the two files drift out of sync.
 
-| Metric | Warning Tier (WARN) | Revised Target Tier (OVER-TARGET WARN) | Hard Safety Ceiling (FAIL CI) | Current (`c8a3d2c3ced07526`) | Status |
+| Metric | Warning Tier (WARN) | Revised Target Tier (OVER-TARGET WARN) | Hard Safety Ceiling (FAIL CI) | Current (`289bbfdc4d949306`) | Status |
 | --- | ---: | ---: | ---: | ---: | --- |
-| `criticalGzip` | **220 KiB** | **250 KiB** (+25% over legacy 200 KiB) | **1024 KiB** (founder `8b77514`) | **226.8 KiB** | **WARN** (+23.2 KiB to target) |
-| `pageGzip` | **350 KiB** | **400 KiB** | **1024 KiB** | **255.5 KiB** | **OK** (+144.5 KiB to target) |
-| `pageBrotli` | **305 KiB** | **350 KiB** | **1024 KiB** | **214.8 KiB** | **OK** (+135.2 KiB to target) |
+| `criticalGzip` | **220 KiB** | **250 KiB** (+25% over legacy 200 KiB) | **1024 KiB** (founder `8b77514`) | **231.4 KiB** (236,930 bytes) | **WARN** (18.6 KiB under target) |
+| `pageGzip` | **350 KiB** | **400 KiB** | **1024 KiB** | **260.0 KiB** (266,287 bytes) | **OK** (140.0 KiB under target) |
+| `pageBrotli` | **305 KiB** | **350 KiB** | **1024 KiB** | **218.6 KiB** (223,824 bytes) | **OK** (131.4 KiB under target) |
 
 ### Tier Semantics
 - **Below Warning (`OK`):** Healthy headroom; normal builds pass cleanly.
@@ -30,57 +30,66 @@ Every build compares against `source/.build-last.json` (local, gitignored) and a
 - Any single module growing by **≥ 10 KiB packed** or **≥ 3 KiB gzip**.
 - Any change increasing `criticalGzip` by **≥ 5 KiB**.
 
-## 3. Current Size Breakdown (`sha256:c9f5338ef236`, Rebased on `origin/main` `a22f6ae5`)
+## 3. Size Breakdown
+
+The 16-hex values in older columns are build ids (FNV-1a), not SHA-256. The current page SHA-256 is `5ef5be46f1f68f8256529aef357d4ab793d156ff3455f4282c9aef495fdc6a4e`.
 
 ### Progression Across Milestones
 
-| Metric | Pre-Visual-Landing `185f114` | Pre-Rebase (`1d29601ec920`) | Current Rebased on `a22f6ae5` (`c9f5338ef236`) | Notes |
-| --- | ---: | ---: | ---: | --- |
-| `pageRaw` | 646.2 KiB | 646.4 KiB (+283 B) | **719.1 KiB** | +72.7 KiB from landed `underwater.js`, fine shoreline fluid, plant shadows, wreck dressing |
-| `pageGzip` | 231.6 KiB | 232.0 KiB (+411 B) | **255.1 KiB** | +144.9 KiB headroom to 400 KiB target |
-| `pageBrotli` (q11) | 196.1 KiB | 196.4 KiB (+331 B) | **214.5 KiB** | +135.5 KiB headroom to 350 KiB target |
-| `criticalRaw` | 578.1 KiB | 578.4 KiB (+283 B) | **633.8 KiB** | 15 inline JS modules + 9.2 KiB CSS |
-| `criticalGzip` | 208.6 KiB | 209.0 KiB (+443 B) | **226.5 KiB** | `WARN` tier (>220 KiB); +23.5 KiB headroom to 250 KiB target |
-| `deferredRaw` | 64.5 KiB | 64.5 KiB (0 B) | **81.8 KiB** | 6 `ww-deferred-*` chunks (27.4 KiB gz / 26.6 KiB br) |
-| Embedded WGSL | ~182.1 KiB | 182.1 KiB | **204.2 KiB** | 32.7% of critical packed JS |
+| Metric | `185f114` | Foundation id `c9f5338ef236` | Current `1cee349` / `289bbfdc4d949306` |
+| --- | ---: | ---: | ---: |
+| `pageRaw` | 646.2 KiB | 719.1 KiB | **732.9 KiB** (750,447 bytes) |
+| `pageGzip` | 231.6 KiB | 255.1 KiB | **260.0 KiB** |
+| `pageBrotli` (q11) | 196.1 KiB | 214.5 KiB | **218.6 KiB** |
+| `criticalRaw` | 578.1 KiB | 633.8 KiB | **647.2 KiB** (662,689 bytes) |
+| `criticalGzip` | 208.6 KiB | 226.5 KiB | **231.4 KiB** (`WARN`; 18.6 KiB under 250) |
+| Deferred packed / gzip | — | 81.8 KiB recorded then | **81.8 KiB packed / 27.4 KiB gzip** |
+| Embedded WGSL packed | ~182.1 KiB | 204.2 KiB | **205.0 KiB** (32.1% of 637.6 KiB critical packed JS) |
 
-### Per-Module Size Table (Sorted by Standalone Gzip — `c9f5338ef236`)
+### Per-Module Size Table (standalone gzip, build `289bbfdc4d949306`)
 
-| Module | Tier | Delivery | Packed | WGSL | Standalone Gzip | Standalone Brotli |
+On the foundation page, `app.js` alone was 187.0 KiB packed / 62.3 KiB gzip. After Stage 12 it is 132.8 / 44.3, and `world-gen.js` (15.1 KiB gzip) plus `audio.js` (4.7 KiB gzip) hold what moved. `criticalGzip` fell 159 bytes on that split (231.532 → 231.377 KiB) and is unchanged on this docs batch.
+
+| Module | Tier | Delivery | Packed | WGSL | Standalone Gzip | Brotli q5 |
 | --- | --- | --- | ---: | ---: | ---: | ---: |
-| `app.js` | critical | inline | 187.0 KiB | 1.3 KiB | 62.3 KiB | 59.3 KiB |
-| `shaders.js` | critical | inline | 112.0 KiB | 112.0 KiB | 35.9 KiB | 34.9 KiB |
+| `app.js` | critical | inline | 132.8 KiB | 1.3 KiB | 44.3 KiB | 41.9 KiB |
+| `shaders.js` | critical | inline | 112.4 KiB | 112.3 KiB | 36.1 KiB | 35.1 KiB |
 | `astro-data.js` | secondary | inline | 39.5 KiB | 0.0 KiB | 29.5 KiB | 29.4 KiB |
-| `fish.js` | secondary | inline | 60.0 KiB | 10.3 KiB | 20.0 KiB | 19.5 KiB |
-| `shore.js` | critical | inline | 51.7 KiB | 29.0 KiB | 14.6 KiB | 14.0 KiB |
-| `underwater.js` | secondary | inline | 37.7 KiB | 14.3 KiB | 13.4 KiB | 13.1 KiB |
-| `insects.js` | secondary | inline | 33.1 KiB | 5.0 KiB | 12.3 KiB | 12.0 KiB |
-| `sky.js` | critical | inline | 30.3 KiB | 26.9 KiB | 11.5 KiB | 11.3 KiB |
+| `fish.js` | secondary | inline | 59.8 KiB | 10.3 KiB | 19.9 KiB | 19.4 KiB |
+| `world-gen.js` | critical | inline | 43.1 KiB | 0.0 KiB | 15.1 KiB | 14.8 KiB |
+| `shore.js` | critical | inline | 51.9 KiB | 29.1 KiB | 14.6 KiB | 14.1 KiB |
+| `underwater.js` | secondary | inline | 37.5 KiB | 14.2 KiB | 13.5 KiB | 13.0 KiB |
+| `insects.js` | secondary | inline | 33.3 KiB | 5.0 KiB | 12.3 KiB | 12.1 KiB |
+| `sky.js` | critical | inline | 30.6 KiB | 27.3 KiB | 11.6 KiB | 11.4 KiB |
 | `ancient-wreck.js` | optional | deferred | 30.7 KiB | 0.0 KiB | 10.4 KiB | 10.1 KiB |
-| `birds.js` | secondary | inline | 20.9 KiB | 1.6 KiB | 7.6 KiB | 7.4 KiB |
-| `env.js` | critical | inline | 15.5 KiB | 0.0 KiB | 6.2 KiB | 6.2 KiB |
+| `birds.js` | secondary | inline | 21.3 KiB | 1.6 KiB | 7.8 KiB | 7.6 KiB |
+| `env.js` | critical | inline | 15.7 KiB | 0.0 KiB | 6.3 KiB | 6.3 KiB |
 | `stream.js` | critical | deferred | 16.2 KiB | 0.0 KiB | 5.5 KiB | 5.4 KiB |
 | `astro.js` | secondary | inline | 12.8 KiB | 0.0 KiB | 5.0 KiB | 4.9 KiB |
 | `deep-sea.js` | secondary | deferred | 16.6 KiB | 0.0 KiB | 4.8 KiB | 4.5 KiB |
-| `ocean.js` | critical | inline | 10.5 KiB | 3.9 KiB | 4.2 KiB | 4.2 KiB |
-| `island.js` | critical | inline | 10.4 KiB | 0.0 KiB | 3.6 KiB | 3.5 KiB |
+| `audio.js` | critical | inline | 15.5 KiB | 0.0 KiB | 4.7 KiB | 4.6 KiB |
+| `ocean.js` | critical | inline | 10.6 KiB | 4.0 KiB | 4.3 KiB | 4.2 KiB |
+| `island.js` | critical | inline | 10.9 KiB | 0.0 KiB | 3.8 KiB | 3.8 KiB |
 | `score.js` | optional | deferred | 8.9 KiB | 0.0 KiB | 3.0 KiB | 3.0 KiB |
+| `ui.css` | critical | inline | 9.5 KiB | 0.0 KiB | 2.6 KiB | 2.4 KiB |
 | `bench.js` | optional | deferred | 5.8 KiB | 0.0 KiB | 2.5 KiB | 2.4 KiB |
-| `ui.css` | critical | inline | 9.2 KiB | 0.0 KiB | 2.5 KiB | 2.3 KiB |
 | `places-data.js` | secondary | deferred | 3.6 KiB | 0.0 KiB | 1.6 KiB | 1.5 KiB |
-| `wildlife-core.js` | secondary | inline | 1.7 KiB | 0.0 KiB | 0.9 KiB | 0.8 KiB |
+| `wildlife-core.js` | secondary | inline | 3.4 KiB | 0.0 KiB | 1.5 KiB | 1.5 KiB |
+| `explore.js` | critical | inline | 2.3 KiB | 0.0 KiB | 1.0 KiB | 1.0 KiB |
+| `audio-mix.js` | critical | inline | 1.7 KiB | 0.0 KiB | 0.8 KiB | 0.7 KiB |
 | `gpu.js` | critical | inline | 1.4 KiB | 0.0 KiB | 0.6 KiB | 0.6 KiB |
+| `scale.js` | critical | inline | 1.1 KiB | 0.0 KiB | 0.5 KiB | 0.5 KiB |
 
 ## 4. Major Size Findings & Compression Analysis
 
 ### Key Finding: `astro-data.js` Is the #3 Largest Gzip Contributor
-`source/astro-data.js` contains a base64-encoded Hipparcos star catalog (`39.5 KiB` packed, **`29.5 KiB` gzip / `29.4 KiB` brotli** — 74.7% post-compression ratio vs ~33% for JS/WGSL). It alone accounts for **14.1% of `criticalGzip`**.
-- **Why it was NOT moved to deferred in this batch:** `app.js:4225` calls `astroStarBuffer(device)` prior to frame 1. Moving `astro-data.js` to a `ww-deferred-*` tag without changing boot timing would be metric gaming. In a future startup-optimization cycle, deferring star-field upload until after frame 1 (or until night/twilight approaches) would honestly reclaim **~29.5 KiB `criticalGzip`** with zero visual loss during daytime startup.
+`source/astro-data.js` contains a base64-encoded Hipparcos star catalog (`39.5 KiB` packed, **`29.5 KiB` gzip / `29.4 KiB` brotli** — 74.7% post-compression ratio vs ~33% for JS/WGSL). Its standalone gzip is **12.7%** of the current **231.4 KiB** `criticalGzip` (it was 14.1% when critical gzip was 209 KiB). The catalog itself did not grow.
+- **Why it stays inline:** `app.js:2688` calls `astroStarBuffer(device)` before frame 1. Moving `astro-data.js` to a `ww-deferred-*` tag without changing that call would game the metric. Deferring the upload until after frame 1, or until night, would be an honest reclaim of about **29.5 KiB**. That move is not this batch.
 
 ### Minifier Evaluation: Custom Zero-Dep `packCode()` vs `esbuild` / `terser`
 We evaluated introducing `esbuild` or `terser` as a build-time devDependency:
-- **Zero-dependency `packCode()` (kept):** Now runs in ~150 ms (after eliminating an O(N²) V8 ConsString flattening bug that previously took 14.1 s), preserves JS identifiers for clean browser stack traces, safely preserves WGSL template strings, adds zero supply-chain attack surface, and achieves 232.0 KiB gzip / 196.4 KiB brotli.
-- **`esbuild` / `terser` (deferred, not adopted yet):** Would likely cut JS identifier overhead by ~15–25% on JS (~25–35 KiB gzip) while leaving embedded WGSL (182.1 KiB, 32% of JS) and `astro-data.js` (29.5 KiB gzip) untouched. Given 41.0 KiB `criticalGzip` headroom and 168.0 KiB `pageGzip` headroom, the added dependency and stack-trace obfuscation cost is not yet justified. Re-evaluate only if `criticalGzip` crosses the 250 KiB target after legitimate lazy-loading (`astro-data.js` + post-Enter wildlife init).
+- **Zero-dependency `packCode()` (kept):** The O(N²) fix was measured at ~150 ms (was 14.1 s). Names stay, so stack traces stay readable, and WGSL template strings stay intact. This page is **260.0 KiB** gzip / **218.6 KiB** brotli.
+- **`esbuild` / `terser` (not adopted):** An identifier minify was estimated, not measured, at ~25–35 KiB gzip on the JS, with no effect on the **205.0 KiB** of packed WGSL or the **29.5 KiB** star catalog. Headroom to the 250 KiB critical target is now **18.6 KiB**, not the 41 KiB of the foundation page. That is not a reason to add a minifier in this batch. Re-evaluate only if `criticalGzip` crosses 250 KiB after the honest deferrals, or if a measured minify beats them without hiding names we still need.
 
 ## 5. Budget Revision Governance
 

@@ -1,40 +1,40 @@
 # Windward Architecture
 
-*Audited against actual codebase rebased onto `origin/main` `a22f6ae5` (shoreline fluid, underwater reef `underwater.js`, plant shadows, wreck dressing & viewpoints 1–8, Dec 4 evolution entry).*
+*Current page: Origin `main` `1cee349d52a54811fffb9c5b4f077e8b8863e50d`, build id `289bbfdc4d949306`, SHA-256 `5ef5be46f1f68f8256529aef357d4ab793d156ff3455f4282c9aef495fdc6a4e`. The 16-hex build id is FNV-1a, not SHA-256. Stages 4–12, the caustic ridge hold, the phone stick, and the mesh/voice split are on this commit. Sizes below are that build.*
 
 ## 1. Distribution & Build Architecture
 
 Windward compiles 26 browser source modules (`source/*.js`) plus `source/ui.css` into a single standalone HTML file (`index.html`) via `source/build.mjs`. No bundler or runtime npm dependency is used.
 
-- **Critical inline script (`<script>`)**: 20 JS modules concatenated in strict load order (including `underwater.js`, `wildlife-core.js`, `audio-mix.js`, `scale.js`, `explore.js`, `world-gen.js`, and `audio.js`), stripped of comments and redundant whitespace by `packCode()` (preserving identifier names for runtime stack traces and WGSL template semantics). Stage 12 moved plant meshes and the voice graph out of `app.js` without a render graph. Build `289bbfdc4d949306`.
-- **Deferred inline chunks (`<script type="text/plain" id="ww-deferred-*">`)**: 6 modules embedded inside inert `<script type="text/plain">` tags and evaluated on demand via `loadDeferred(id)` (`new Function(...)`) in `source/app.js`.
-- **HTML shell & CSS**: 3.6 KiB HTML shell + 9.2 KiB packed CSS (`source/ui.css`, 2.5 KiB gzip).
-- **Determinism**: `buildPage()` produces byte-identical output across repeated runs (`sha256:c9f5338ef236` on current HEAD), verified by `node source/build.mjs --check-repro` and `node source/health-gate.mjs`.
+- **Critical inline script (`<script>`)**: 20 JS modules concatenated in strict load order (including `underwater.js`, `wildlife-core.js`, `audio-mix.js`, `scale.js`, `explore.js`, `world-gen.js`, and `audio.js`), stripped of comments and redundant whitespace by `packCode()` (preserving identifier names for runtime stack traces and WGSL template semantics). Stage 12 moved plant meshes and the voice graph out of `app.js` without a render graph.
+- **Deferred inline chunks (`<script type="text/plain" id="ww-deferred-*">`)**: 6 modules embedded inside inert `<script type="text/plain">` tags and evaluated with `eval` of that element's `textContent` from `source/app.js` and `source/audio.js`.
+- **HTML shell & CSS**: 4,040-byte shell + 9.5 KiB packed CSS (`source/ui.css`, 2.6 KiB gzip).
+- **Determinism**: `buildPage()` produced byte-identical output on this run (build id `289bbfdc4d949306`, page SHA-256 `5ef5be46f1f68f8256529aef357d4ab793d156ff3455f4282c9aef495fdc6a4e`), checked by `node source/health-gate.mjs`.
 
 ### Module Inventory & Honest Tier Classification
 
 | Module | Tier | Delivery | Packed | WGSL | Gzip | Role |
 | --- | --- | --- | ---: | ---: | ---: | --- |
 | `gpu.js` | critical | inline | 1.4 KiB | 0.0 KiB | 0.6 KiB | WebGPU device helpers & feature checks |
-| `island.js` | critical | inline | 10.4 KiB | 0.0 KiB | 3.6 KiB | Island heightfield, bathymetry, biome & slope queries |
-| `sky.js` | critical | inline | 30.3 KiB | 26.9 KiB | 11.5 KiB | 96³ Perlin-Worley 3D noise, weather map, cloud shadows, sky panorama/irradiance |
-| `shaders.js` | critical | inline | 112.0 KiB | 112.0 KiB | 35.9 KiB | Core WGSL shaders (water, terrain, mesh, foliage, plant shadows, sky, clouds, air, blit) |
-| `ocean.js` | critical | inline | 10.5 KiB | 3.9 KiB | 4.2 KiB | 3-cascade 128×128 Tessendorf JONSWAP FFT ocean compute solver |
-| `shore.js` | critical | inline | 51.7 KiB | 29.0 KiB | 14.6 KiB | 3D GPU FLIP/PIC fine-particle shoreline fluid solver, 360° surf, SSFR & spray |
-| `wildlife-core.js` | secondary | inline | 1.7 KiB | 0.0 KiB | 0.9 KiB | Shared zero-alloc wildlife steering, angle wrap, frustum cull, draw packing |
-| `fish.js` | secondary | inline | 60.0 KiB | 10.3 KiB | 20.0 KiB | Marine ecosystem (reef fish, schools, pelagic species, sharks) |
-| `underwater.js` | secondary | inline | 37.7 KiB | 14.3 KiB | 13.4 KiB | Underwater reef lighting, procedural seabed biomes & wave-swaying translucent flora |
+| `island.js` | critical | inline | 10.9 KiB | 0.0 KiB | 3.8 KiB | Island heightfield, bathymetry, biome & slope queries |
+| `sky.js` | critical | inline | 30.6 KiB | 27.3 KiB | 11.6 KiB | 96³ Perlin-Worley 3D noise, weather map, cloud shadows, sky panorama/irradiance |
+| `shaders.js` | critical | inline | 112.4 KiB | 112.3 KiB | 36.1 KiB | Core WGSL shaders (water, terrain, mesh, foliage, plant shadows, sky, clouds, air, blit) |
+| `ocean.js` | critical | inline | 10.6 KiB | 4.0 KiB | 4.3 KiB | 3-cascade 128×128 Tessendorf JONSWAP FFT ocean compute solver |
+| `shore.js` | critical | inline | 51.9 KiB | 29.1 KiB | 14.6 KiB | 3D GPU FLIP/PIC fine-particle shoreline fluid solver, 360° surf, SSFR & spray |
+| `wildlife-core.js` | secondary | inline | 3.4 KiB | 0.0 KiB | 1.5 KiB | Shared zero-alloc wildlife steering, sim bands, frustum cull, draw packing |
+| `fish.js` | secondary | inline | 59.8 KiB | 10.3 KiB | 19.9 KiB | Marine ecosystem (reef fish, schools, pelagic species, sharks) |
+| `underwater.js` | secondary | inline | 37.5 KiB | 14.2 KiB | 13.5 KiB | Underwater reef lighting, seabed biomes, caustic web. Ridge exponents stay 3.8 and 3.4 |
 | `astro-data.js` | secondary | inline | 39.5 KiB | 0.0 KiB | 29.5 KiB | Base64 Hipparcos star catalog (incompressible; read pre-frame-1) |
 | `astro.js` | secondary | inline | 12.8 KiB | 0.0 KiB | 5.0 KiB | Real lunar ephemeris, sun/star placement, celestial GPU buffers |
-| `env.js` | critical | inline | 15.5 KiB | 0.0 KiB | 6.2 KiB | Unified weather, wind, day/night & atmosphere state |
+| `env.js` | critical | inline | 15.7 KiB | 0.0 KiB | 6.3 KiB | Unified weather, wind, day/night & atmosphere state |
 | `audio-mix.js` | critical | inline | 1.7 KiB | 0.0 KiB | 0.8 KiB | Place and weather levels for the procedural beds (`wwAudioMix`) |
-| `insects.js` | secondary | inline | 33.1 KiB | 5.0 KiB | 12.3 KiB | Butterflies, dragonflies, fireflies & terrestrial pollinators |
-| `birds.js` | secondary | inline | 20.9 KiB | 1.6 KiB | 7.6 KiB | Avian flocking, soaring, perching, instanced wing animation |
+| `insects.js` | secondary | inline | 33.3 KiB | 5.0 KiB | 12.3 KiB | Butterflies, dragonflies, fireflies & terrestrial pollinators |
+| `birds.js` | secondary | inline | 21.3 KiB | 1.6 KiB | 7.8 KiB | Avian flocking, soaring, perching, instanced wing animation |
 | `scale.js` | critical | inline | 1.1 KiB | 0.0 KiB | 0.5 KiB | Measured resolution and pass-pace scaler (`wwScaleStep`). Starts at the preset's full picture |
 | `explore.js` | critical | inline | 2.3 KiB | 0.0 KiB | 1.0 KiB | Walk, swim, fly, and the phone stick/look wish |
-| `world-gen.js` | critical | inline | 43.1 KiB | 0.0 KiB | 15.1 KiB | Plant meshes, forest mask, scatter. Same functions as the old `app.js` block. Build `289bbfdc4d949306` |
+| `world-gen.js` | critical | inline | 43.1 KiB | 0.0 KiB | 15.1 KiB | Plant meshes, forest mask, scatter. Same functions as the old `app.js` block |
 | `audio.js` | critical | inline | 15.5 KiB | 0.0 KiB | 4.7 KiB | Procedural surf, wind, wildlife, and weather voices |
-| `app.js` | critical | inline | 132.8 KiB | 1.3 KiB | 44.3 KiB | Boot, render loop, camera, placement, UI. Meshes and the voice graph are no longer in this file |
+| `app.js` | critical | inline | 132.8 KiB | 1.3 KiB | 44.3 KiB | Boot, render loop, camera, placement, UI. 4,236 lines. Meshes and the voice graph are no longer in this file |
 | `stream.js` | critical | deferred* | 16.2 KiB | 0.0 KiB | 5.5 KiB | Terrain/grass LOD streaming manager |
 | `places-data.js` | secondary | deferred* | 3.6 KiB | 0.0 KiB | 1.6 KiB | Eight fixed viewpoints (Keys 1–8, Key 8 = wreck) and place metadata |
 | `deep-sea.js` | secondary | deferred* | 16.6 KiB | 0.0 KiB | 4.8 KiB | Deep-sea floor bathymetry & abyssal life |
@@ -42,27 +42,27 @@ Windward compiles 26 browser source modules (`source/*.js`) plus `source/ui.css`
 | `score.js` | optional | deferred | 8.9 KiB | 0.0 KiB | 3.0 KiB | Generative Web Audio musical score (post-Enter) |
 | `bench.js` | optional | deferred | 5.8 KiB | 0.0 KiB | 2.5 KiB | `?bench` / `?perf` telemetry & HUD harness |
 
-> **Honest Deferred Chunk Audit (`*` above):** Although 6 modules live in `<script type="text/plain" id="ww-deferred-*">` chunks (64.5 KiB raw / 22.2 KiB gzip), **4 of the 6** (`stream.js`, `places-data.js`, `deep-sea.js`, `ancient-wreck.js`) are evaluated during initial boot in `app.js` before frame 1. Only `score.js` (loaded after user Enter / audio start) and `bench.js` (loaded on `?bench` or `?perf`) are truly post-boot deferred. Similarly, `astro-data.js` (29.5 KiB gzip — 14.1% of `criticalGzip`) remains in the critical inline pack because `app.js` calls `astroStarBuffer(device)` prior to frame 1. We disclose this transparently instead of gaming the `criticalGzip` metric.
+> **Honest Deferred Chunk Audit (`*` above):** The six deferred chunks are **81.8 KiB** packed / **27.4 KiB** gzip. **4 of the 6** (`places-data.js` at parse, then `stream.js`, `deep-sea.js`, and `ancient-wreck.js` during boot) run before frame 1. Only `score.js` (audio start) and `bench.js` (`?bench` or `?perf`) wait. `astro-data.js` standalone gzip is **29.5 KiB**, **12.7%** of the **231.4 KiB** `criticalGzip`, and stays inline because `app.js` calls `astroStarBuffer(device)` before frame 1. `underwater.js` stays in `CRITICAL_MODULES`.
 
 ---
 
 ## 2. Startup Lifecycle
 
-Measured in `source/app.js` via `mark(...)` milestones (`window.__perf`):
+Measured in `source/app.js` via `mark(...)` milestones (`window.__perf`). The times below are one headless Chrome + SwiftShader `[SOFTWARE]` run of `node source/perf-bench.mjs --presets low,med,high --frames 20 --mode headless-read` on this commit (`low` / `med` / `high`). Not an M1 Pro result.
 
-1. **`t0` → `device` (~21–26 ms SwiftShader):** Request WebGPU adapter & device (`timestamp-query` requested when offered by adapter), configure canvas swapchain context, attach `uncapturederror` and `device.lost` recovery handlers (`window.__onDeviceLost`).
-2. **`kick` (~24–30 ms):** Kick off asynchronous shader module creation (`7` `GPUShaderModule`s total) and the first-frame `createRenderPipelineAsync` / ocean `createComputePipelineAsync` work in parallel with CPU world generation. Lightning, birds, fish, underwater plants, insects, and the ripple sim are not created here.
-3. **`heights` (~220–542 ms depending on preset):** Build procedural island heightfield, coastal bathymetry, and beach masks (`island.js`).
-4. **`planting` (~700–1,193 ms):** Generate procedural vegetation (trees, palms, ferns, moss, dense grass patches, rocks, stream banks, ancient wreck) and upload static geometry buffers (`buffers` ~758–1,200 ms).
-5. **`ocean` (~819–1,329 ms):** Initialize 3-cascade 128×128 spectral FFT ocean compute resources (`ocean.js`).
-6. **`shore` (~1,001–1,553 ms):** Initialize 3D GPU FLIP/PIC shoreline fluid buffers, grid, SSFR render targets, and ballistic spray (`shore.js`).
-7. **`pipelines` → `frame1` → `ready` (paired SwiftShader run, 2026-12-04: ready 5,299–5,386 ms, was 7,605–8,079 ms on the same command):** Await the first-frame pipelines (sea, sky, clouds, land, plants, grass, shadows, air, spray, ocean FFT), render the first frame, and reveal Enter (`window.__ready = true`). Other render pipelines compile on first use. Compute pipeline count at the sample stayed 21 (ocean, sky-noise bake, shore solver), because those run before the first frame.
+1. **`device` (22 / 24 / 24 ms):** Request WebGPU adapter & device (`timestamp-query` requested when offered by adapter), configure canvas swapchain context, attach `uncapturederror` and `device.lost` recovery handlers (`window.__onDeviceLost`).
+2. **`kick`:** Kick off asynchronous shader module creation (`7` `GPUShaderModule`s total) and the first-frame `createRenderPipelineAsync` / ocean `createComputePipelineAsync` work in parallel with CPU world generation. Lightning, birds, fish, underwater plants, insects, and the ripple sim are not created here.
+3. **`heights` (259 / 402 / 601 ms):** Build procedural island heightfield, coastal bathymetry, and beach masks (`island.js`).
+4. **`planting` (750 / 962 / 1,307 ms):** Generate procedural vegetation (trees, palms, ferns, moss, dense grass patches, rocks, stream banks, ancient wreck) and upload static geometry buffers.
+5. **`ocean` (878 / 1,124 / 1,471 ms):** Initialize 3-cascade 128×128 spectral FFT ocean compute resources (`ocean.js`).
+6. **`shore` (1,037 / 1,317 / 1,657 ms):** Initialize 3D GPU FLIP/PIC shoreline fluid buffers, grid, SSFR render targets, and ballistic spray (`shore.js`).
+7. **`pipelines` → `frame1` → `ready` (ready 5,209 / 5,286 / 5,584 ms):** Await the first-frame pipelines (sea, sky, clouds, land, plants, grass, shadows, air, spray, ocean FFT), render the first frame, and reveal Enter (`window.__ready = true`). Other render pipelines compile on first use. Compute pipelines at the sample stayed 21. An earlier paired run on the deferral (ready 5,299–5,386 ms, from 7,605–8,079 ms) is a different session. This run is not that pair.
 
 ---
 
 ## 3. WebGPU Render & Compute Architecture
 
-Every frame is encoded by `source/app.js` into WebGPU command buffers. Measured per-frame totals across presets (`perf-bench.mjs`): **3 compute passes (29–33 workgroup dispatches)**, **11 steady-state render passes (13 on periodic sky/shadow update frames)**, and **265–366 draw calls** (256–357 indexed).
+Every frame is encoded by `source/app.js` into WebGPU command buffers. This software run (`?dyn=0`, camera still): **3 compute passes (29 / 31 / 33 dispatches)**, **11.5 render passes (11..13)**, and **304.3 / 379.8 / 398.1 draws** per frame on `low` / `med` / `high`. Cull stayed 0 ms. CPU frame avg was **0.96 / 1.48 / 0.99 ms**. GPU timestamp unresolved. Not a discrete-GPU frame time.
 
 ### Pipeline Inventory
 
@@ -79,7 +79,7 @@ The old boot created 31 render pipelines and 21 compute pipelines before the fir
   - *Atmosphere (`sky.js` — 1):* 96³ 3D Perlin-Worley cloud noise bake (startup/on-demand).
   - *Shoreline FLIP/PIC (`shore.js` — 14):* Particle advection, P2G splat, grid forces/wave injection, divergence, Jacobi pressure projection (6/8/10 iterations for `low`/`med`/`high`), gradient subtraction, G2P velocity transfer, foam/spray emission, and SSFR prep.
 
-### Per-Frame Execution Graph (`source/app.js:5170–5330`)
+### Per-Frame Execution Graph (`frameBody` in `source/app.js`, from line 3218)
 
 ```
 [Compute Pass 1] Ocean 3-Cascade FFT (180m / 28m / 4.5m @ 128x128) -> 6-layer rgba16float array
@@ -107,6 +107,7 @@ The old boot created 31 render pipelines and 21 compute pipelines before the fir
 ### 4.1 Ocean Flagship (`source/ocean.js`)
 - 3-cascade Tessendorf spectral FFT (`128×128` per cascade: `180 m` swell, `28 m` wind waves, `4.5 m` capillary/chop).
 - JONSWAP wave spectrum + Donelan-Banner directional spreading + dedicated long-period swell component. The three cascades are baked at wind `[7.5, 1.2]`. Live weather does not rebuild that spectrum (open-sea η stays on the baked field). It scales the evolve amplitude by `env.sea`, the same factor the Gerstner uses.
+- Stage 4: `+k` and `-k` advance with opposite phase, so the swell travels. CPU mirror (`ocean-check.mjs`): t = 0 height unchanged, swell RMS stays **0.480**, downwind correlation at 1.6 s is **0.861**. Crest whitecaps cover **1.60%** of swell texels. The FLIP driver uses the mesh skew, so shore waveform RMSE on sDist 4–18 m is **0**. `vsShore` and `vsBreaker` stay in the shader and are not compiled. Not a picture.
 - Packs displacement, normal slopes, and Jacobian folding (whitecap/foam mask) into a 6-layer `rgba16float` 2D array texture sampled by the water vertex and fragment shaders.
 
 ### 4.2 Shoreline Fluid Solver (`source/shore.js`)
@@ -121,6 +122,8 @@ The old boot created 31 render pipelines and 21 compute pipelines before the fir
 - Procedural 96³ 3D Perlin-Worley noise volume, 512² scrolling weather map, cloud shadow map, and double-buffered equirectangular sky panorama with mip-chain diffuse irradiance for IBL.
 - Physical sun/moon ephemeris and Hipparcos star catalog (`astro-data.js`) driving real celestial positions, night illumination, and twilight color shifts.
 - `env.js` provides a single source of truth for wind vector, storm intensity, rain, fog, ambient light, and time-of-day interpolation across every visual and audio subsystem.
+- Stage 5 (`sky-check.mjs`): `chapScale` shortens the low-sun Rayleigh column. The cloud light march spreads the same tap count up to the layer top. Not a picture.
+- Stage 7 (`terrain-zone-check.mjs`): dry-beach detail follows the shore and stays inside ±6 cm. Interior forest is rain, kapok, breadfruit, and fig. Pandanus and frangipani stay on the coast. Not a picture.
 
 ### 4.4 Living Wildlife & Shared Core (`source/wildlife-core.js`, `birds.js`, `insects.js`, `fish.js`, `deep-sea.js`)
 - All wildlife renders via hardware instancing with GPU vertex-shader locomotion (wing beats, tail undulation, fin articulation) and CPU-side behavioral state machines.
@@ -139,16 +142,23 @@ The old boot created 31 render pipelines and 21 compute pipelines before the fir
 - `wwAudioMix` is the bed-level reader of the shared state: `env.sea`, `env.v[1]`, and `envWindAt`, then place (shore, canopy, underwater). Clear-trade gains match the previous ocean, wind, and insect formulas. A storm raises the swell; rain on open water raises the hiss; a canopy moves that rain onto the leaf patter. Checked in `source/audio-mix-check.mjs`. The voice graph itself is `source/audio.js`, locked by `source/audio-graph-check.mjs` (30 filters, not a listen test). The five air beds still ease the gain node, so their AudioParams stay at 0.
 - `source/score.js` loads lazily after Enter. It plays the written phrases. It does not read weather or the hour.
 
-### 4.6 GPU Resource Footprint (Measured Across Presets on `a22f6ae5` + PR #119)
+### 4.6 Underwater window, caustics, and the phone (`source/underwater.js`, `source/explore.js`)
+- From below the surface the exit uses `dot(I, N)` and the unpolarized dielectric Fresnel for n = 1.333 (`light-check.mjs`). Zenith transmission is **98.0%**. At the critical angle and beyond, reflectance is **1**. The downward waterline branch is unchanged. Not a picture.
+- `uwLensWeb` is the filament field for the floor caustic and the god rays. The ridge exponents stay **3.8** and **3.4**. Depth still enlarges the cells. The god-ray gain stays **0.66**. `underwater-check.mjs` rejects a mix back toward 1.9. A SwiftShader still of that change exists from the fix batch. It is a software frame, not a sign-off.
+- `explore.js` splits a coarse pointer: the left **38%** is a stick and the rest looks. A look sample returns no wish. Keyboard walk and fly match the previous wish (max abs difference under **1e-9**). `explore-check.mjs` locks that. Not a device test and not a picture.
+
+### 4.7 GPU Resource Footprint (this commit, headless Chrome + SwiftShader `[SOFTWARE]`)
+
+Sample end of the 20-frame window. A render pipeline that compiles on first use can still appear here. The opening picture does not wait on all of them. Not an M1 Pro count.
 
 | Resource Type | `low` | `med` | `high` |
 | --- | ---: | ---: | ---: |
-| GPU Buffers (count / bytes) | 134 / 47.2 MB | 138 / 50.7 MB | 139 / 57.2 MB |
+| GPU Buffers (count / bytes) | 136 / 47.3 MB | 140 / 50.7 MB | 141 / 57.2 MB |
 | GPU Textures | 31 | 31 | 31 |
-| Render Pipelines | 31 | 31 | 31 |
+| Render Pipelines | 23 | 23 | 24 |
 | Compute Pipelines | 21 | 21 | 21 |
 | Shader Modules | 7 | 7 | 7 |
-| JS Heap Used / Total | 123.1 / 186.1 MB | 140.5 / 192.2 MB | 154.8 / 204.6 MB |
+| JS Heap Used / Total | 150.6 / 194.2 MB | 141.2 / 191.8 MB | 161.8 / 204.3 MB |
 
 ## 5. Architectural Strengths & Known Constraints
 

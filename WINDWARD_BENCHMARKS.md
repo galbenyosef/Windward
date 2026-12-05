@@ -38,7 +38,7 @@ node source/perf-bench.mjs --presets high --frames 12 --pipes serial --save
 
 During Stage 2 benchmark bring-up, we uncovered two headless Chrome + SwiftShader behaviors in `source/app.js` that every benchmark consumer must understand:
 
-1. **Why `?perf` hangs on headless SwiftShader:** In `source/app.js:5518`, `?perf` gates `scheduleFrame()` behind `device.queue.onSubmittedWorkDone()`. Under headless Chrome + SwiftShader (`--disable-gpu --use-angle=swiftshader`), `onSubmittedWorkDone()` stalls indefinitely on frame 1 after pipeline compilation.
+1. **Why `?perf` hangs on headless SwiftShader:** In `source/app.js:3994`, `?perf` gates `scheduleFrame()` behind `device.queue.onSubmittedWorkDone()`. Under headless Chrome + SwiftShader (`--disable-gpu --use-angle=swiftshader`), `onSubmittedWorkDone()` stalls indefinitely on frame 1 after pipeline compilation. The line number moved when `app.js` was split. The call did not.
 2. **Why normal swapchain mode fails after frame 3 on headless Chrome:** Without `?read` (offscreen render target), headless Chrome has no live compositor swapchain, causing WebGPU to destroy the device (`Device was destroyed`) after ~3 frames.
 3. **Why `--mode headless-read` (`?read&rf=9999&q=<preset>&dyn=0`) works cleanly:** It renders offscreen continuously at full steady-state pipeline depth for 28–34+ frames with zero console/GPU errors, accurately measuring startup, CPU encode, draw/pass/dispatch counts, GPU resource allocations, heap, and network hygiene.
 4. **What `--mode headless-read` does NOT measure:** Real-GPU fragment/compute execution time (`gpuTimestampMs` resolves to `0` on SwiftShader despite the adapter advertising `timestamp-query`). Real-GPU frame timing **must** be measured with `--mode perf` on physical GPU hardware.
@@ -61,9 +61,24 @@ During Stage 2 benchmark bring-up, we uncovered two headless Chrome + SwiftShade
 
 Compute pipelines stayed 21. Render passes stayed 11.5 (11..13). Dispatches stayed 29 / 31 / 33. On `high`, the sample window still overlaps deferred compiles (draw min 322).
 
+## 3b. Stage 13 page — 2026-12-04 (Headless Chrome + SwiftShader `[SOFTWARE]`)
+
+- **Command:** `node source/perf-bench.mjs --presets low,med,high --frames 20 --mode headless-read`
+- **Page:** Origin `1cee349`, build id `289bbfdc4d949306`, SHA-256 `5ef5be46f1f68f8256529aef357d4ab793d156ff3455f4282c9aef495fdc6a4e`, `732.9 KiB` raw / `260.0 KiB` gzip / `218.6 KiB` brotli / `231.4 KiB` criticalGzip
+- **Renderer:** `google / swiftshader [SOFTWARE]`. Not a discrete GPU and not a visual check. `?dyn=0`.
+- **Result:** **PASS** (3/3, 21.9 s, 0 external requests, 0 console errors, 5/5 subsystems). GPU timestamp unresolved.
+
+| Preset | Ready (ms) | CPU avg / p95 (ms) | Draws avg (min..max) | Render pipes | Passes | Dispatches |
+| --- | ---: | ---: | --- | ---: | --- | ---: |
+| `low` | 5,209 | 0.96 / 1.6 | 304.3 (303..308) | 23 | 11.5 (11..13) | 29 |
+| `med` | 5,286 | 1.48 / 3.4 | 379.8 (379..384) | 23 | 11.5 (11..13) | 31 |
+| `high` | 5,584 | 0.99 / 1.7 | 398.1 (396..404) | 24 | 11.5 (11..13) | 33 |
+
+Not paired with section 3. Do not subtract these ready times from section 3 and call the difference a speedup.
+
 ## 4. Earlier baseline — 2026-12-04 (Headless Chrome + SwiftShader `[SOFTWARE]`)
 
-- **Build:** `sha256:c9f5338ef236` (`719.1 KiB` raw / `255.1 KiB` gzip / `214.5 KiB` brotli / `226.5 KiB` criticalGzip; rebased on `origin/main` `a22f6ae5`)
+- **Build id:** `c9f5338ef236` (FNV-1a, not SHA-256). `719.1 KiB` raw / `255.1 KiB` gzip / `214.5 KiB` brotli / `226.5 KiB` criticalGzip; rebased on `origin/main` `a22f6ae5`. This is not the current page.
 - **Command:** `node source/perf-bench.mjs --presets low,med,high --frames 20 --save`
 - **Renderer:** `google / swiftshader [SOFTWARE]`, Linux 6.12 VM
 - **Result:** **PASS** (3/3 presets, `0` external network requests, `0` console/GPU errors, `5/5` subsystems initialized)
@@ -80,7 +95,9 @@ Compute pipelines stayed 21. Render passes stayed 11.5 (11..13). Dispatches stay
 | --- | ---: | ---: | ---: |
 | `buildPage({ skipCompression: true })` | 14,132 ms | ~150 ms | **~94×** |
 | `node source/build.mjs` (full build + brotli q11 + budget-gate) | 17.2 s | 2.9 s | **5.9×** |
-| `node source/health-gate.mjs` (9/9 checks incl. 2× repro build) | 31.2 s | 2.5 s | **12.5×** |
+| `node source/health-gate.mjs` (then 9/9, including 2× repro) | 31.2 s | 2.5 s | **12.5×** |
+
+The health gate is now 20 checks. On this VM that run took **4.2 s**. The 2.5 s figure is the 9-check measurement, not the current one.
 
 ---
 

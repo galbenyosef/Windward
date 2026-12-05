@@ -2,6 +2,36 @@
 
 *Consolidates verified git commit history and the WINDWARD ∞∞ evolution record (superseding any separate `EVOLUTION_LOG`).*
 
+The 16-hex `buildId` printed by `source/build.mjs` is an FNV-1a fingerprint of the page bytes. It is not SHA-256. The page digest is the 64-hex SHA-256 of `index.html`.
+
+## Unreleased — `cursor/stage13-integration-docs-5d0e` (2026-12-04, WINDWARD ∞∞ Stage 13 integration)
+
+One bounded batch from Origin `main` `1cee349d52a54811fffb9c5b4f077e8b8863e50d`. Documentation and a fresh gate run. No product behavior change. Not an M1 Pro result and not a visual sign-off. Headless Chrome + SwiftShader is a software renderer.
+
+### What was wrong
+Several canonical docs still described the foundation page as current: build id `c9f5338ef236` called a SHA-256, `criticalGzip` **226.5 KiB**, health **9/9**, `app.js` **5,756** lines, and five visual PRs still "in flight." Stages 4–12, the caustic ridge hold, the phone stick, and the mesh/voice split were already on `main` and in this changelog. `WINDWARD_NOTES.md` still said the budget gate enforces a **200 KiB** critical cap.
+
+### What this batch did
+The current-state sections now follow this commit. Historical before/after tables stay labeled as those sessions. No regression check was added. The locks that already fail are still the ones that matter: `underwater.js` in the critical inline list, ridge exponents **3.8** and **3.4**, phone look returning no wish, `vsShore` / `vsBreaker` uncompiled, the security gate, and the 3-tier caps. `view-check` stays outside `health-gate` because that gate does not launch a browser.
+
+`node source/build.mjs` reproduced `index.html` with no diff.
+
+### This run (same VM, 2026-12-04 night America/New_York)
+Page SHA-256 `5ef5be46f1f68f8256529aef357d4ab793d156ff3455f4282c9aef495fdc6a4e`, **750,447** bytes, build id `289bbfdc4d949306`. That digest is the live Pages hash this batch was started from. This run did not push Pages.
+
+| Gate | Result |
+| --- | --- |
+| `node source/build.mjs` | exit 0, **3.4 s**, id unchanged |
+| `node source/budget-gate.mjs` | passed, `status=warn`. `criticalGzip` **231.4 KiB** (236,930 bytes). Warn **220**, target **250**, cap **1024**. **18.6 KiB** under the target. `pageGzip` **260.0 KiB**, `pageBrotli` **218.6 KiB**. Caps were not raised. |
+| `node source/health-gate.mjs` | **20/20** in **4.2 s**. Ocean travel correlation **0.861**. |
+| `node source/wgsl-gate.mjs` | STATIC OK, LOAD OK `playing:true`. SwiftShader `[SOFTWARE]`. Pipelines **5,247 ms**, ready **5,275 ms**, heights **364 ms**, planting **975 ms**. Thermal `{n:10, cut:2, rise:2.3}`, device-loss `attempts: 1`. |
+| `node source/perf-bench.mjs --presets low,med,high --frames 20 --mode headless-read` | **3/3** in **21.9 s**. Renderer `google / swiftshader [SOFTWARE]`. Ready **5,209 / 5,286 / 5,584 ms**. CPU avg **0.96 / 1.48 / 0.99 ms** (p95 **1.6 / 3.4 / 1.7**). Draws **304.3 / 379.8 / 398.1**. Passes **11.5**. Dispatches **29 / 31 / 33**. Render pipelines at sample end **23 / 23 / 24**. Compute pipelines **21**. `extNet=0`, `errors=0`. GPU timestamp unresolved. Not an M1 Pro number. |
+| `node source/view-check.mjs` | **8/8** in **1.5 s**. Geometry and waterline only. It does not draw a picture. |
+
+Stage 11's one-at-a-time compile times (terrain **1,464 ms**, water **1,432 ms**, sky **1,342 ms**) were not re-run. A parallel completion name on this bench still includes queue wait. On `high` the list ends at `ocean.pack` **5,511 ms**.
+
+`criticalGzip` did not cross **250 KiB** or **1024 KiB**.
+
 ## Unreleased — `cursor/stage12-app-architecture-1dc5` (2026-12-04, WINDWARD ∞∞ Stage 12 architecture)
 
 One bounded batch, two measured extractions, from Origin `main` `d835b20923c76d1532936641418af3c05086b3c1`. Not an M1 Pro result and not a visual sign-off. The load gate is headless Chrome + SwiftShader, a software renderer.
