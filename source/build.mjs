@@ -53,6 +53,7 @@ const parts = [
   { file: 'insects.js', tier: 'secondary', delivery: 'inline', role: 'Insect & blossom procedural life' },
   { file: 'birds.js', tier: 'secondary', delivery: 'inline', role: 'Tropical bird flocks & behaviors' },
   { file: 'scale.js', tier: 'critical', delivery: 'inline', role: 'Measured resolution and pass-pace scaler' },
+  { file: 'explore.js', tier: 'critical', delivery: 'inline', role: 'Walk, swim, fly, and phone touch wish' },
   { file: 'app.js', tier: 'critical', delivery: 'inline', role: 'Main app, passes, camera, audio, UI' },
 ];
 export const CRITICAL_MODULES = Object.freeze(parts);
@@ -320,9 +321,9 @@ export function buildPage({ dev = false, skipCompression = false } = {}) {
 <button type="button" data-fluid="high">Surf High</button>
 </div>
 <div class="keys">
-<b>Look</b><span>Mouse. Click the picture if it is not looking.</span>
-<b>Move</b><span>WASD or arrows. Shift runs. Space jumps. In the water, Q dives and Space rises.</span>
-<b>Fly</b><span>F. W follows your look. Space up, Q down.</span>
+<b>Look</b><span>Mouse, or drag the right side. Click the picture if the mouse is not looking.</span>
+<b>Move</b><span>WASD or arrows, or drag the left side. Shift or a full push runs. Space jumps. In the water, Q dives and Space rises. A phone uses Down and Up.</span>
+<b>Fly</b><span>F. W follows your look. Space up, Q down. On a phone, drag the left side.</span>
 <b>Places</b><span>1–8 change the view. Weather and the hour stay. Shift+1–6 are six places.</span>
 <b>Watch</b><span>C hides the controls.</span>
 </div>
@@ -336,7 +337,7 @@ export function buildPage({ dev = false, skipCompression = false } = {}) {
 <b>Menu</b><span>Esc releases the mouse, then opens this card.</span>
 </div>
 </details>
-<p class="fine">Chrome or Edge. On a phone, drag to look and tap the water. One HTML file. MIT.</p>
+<p class="fine">Chrome or Edge. On a phone, drag the left side to move and the right side to look. In the water, Down and Up are in the bar. One HTML file. MIT.</p>
 </div>
 <nav id="places" aria-label="Places"></nav>
 <div id="chrome">
@@ -347,6 +348,8 @@ export function buildPage({ dev = false, skipCompression = false } = {}) {
 <button id="placebtn" type="button">Places</button>
 <button id="walkbtn" type="button" aria-pressed="true">Walk</button>
 <button id="flybtn" type="button" aria-pressed="false">Fly</button>
+<button id="sinkbtn" type="button" hidden aria-pressed="false">Down</button>
+<button id="risebtn" type="button" hidden aria-pressed="false">Up</button>
 <button id="watchbtn" type="button">Watch</button>
 </div>
 <div class="grp">

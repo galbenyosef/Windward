@@ -59,6 +59,11 @@ const hintEl = $('hint');
 const statsEl = $('stats');
 const failEl = $('fail');
 const menuBtn = $('menubtn');
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function coarseOnly() {
+  return matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+}
 
 function setStatus(text, t) {
   if (statusEl) statusEl.textContent = text;
@@ -1901,11 +1906,25 @@ function markPlace(i) {
   // Places strip lists SPACES; highlight every card whose spot matches this place.
   document.querySelectorAll('#places button').forEach((b, n) => {
     const s = SPACES[n];
-    b.classList.toggle('on', !!(s && s.spot === i));
+    const on = !!(s && s.spot === i);
+    b.classList.toggle('on', on);
+    if (on) b.setAttribute('aria-current', 'true');
+    else b.removeAttribute('aria-current');
   });
 }
 function markSpace(i) {
-  document.querySelectorAll('#places button').forEach((b, n) => b.classList.toggle('on', n === i));
+  document.querySelectorAll('#places button').forEach((b, n) => {
+    const on = n === i;
+    b.classList.toggle('on', on);
+    if (on) b.setAttribute('aria-current', 'true');
+    else b.removeAttribute('aria-current');
+  });
+}
+function syncPlacesOpen() {
+  const b = $('placebtn');
+  if (!b) return;
+  b.setAttribute('aria-controls', 'places');
+  b.setAttribute('aria-expanded', document.body.classList.contains('places-open') ? 'true' : 'false');
 }
 function releaseSpace() {
   envCineRelease();
@@ -2034,8 +2053,11 @@ function bindStudio() {
   $('placebtn').addEventListener('click', () => {
     document.body.classList.remove('hour-open', 'weather-open');
     document.body.classList.toggle('places-open');
+    syncPlacesOpen();
   });
   bindPickMenus();
+  bindDepthHold('sinkbtn', 1);
+  bindDepthHold('risebtn', -1);
   $('walkbtn').addEventListener('click', () => {
     trip = null;
     orbit = false;
@@ -2043,8 +2065,9 @@ function bindStudio() {
     mode = 2;
     document.body.classList.add('playing', 'studio');
     document.body.classList.remove('places-open', 'cinema');
+    syncPlacesOpen();
     showModeHint(false);
-    tryLockPointer();
+    if (!coarseOnly()) tryLockPointer();
   });
   const flyBtn = $('flybtn');
   if (flyBtn) flyBtn.addEventListener('click', () => {
@@ -2053,9 +2076,10 @@ function bindStudio() {
     mode = 2;
     document.body.classList.add('playing', 'studio');
     document.body.classList.remove('places-open', 'cinema');
+    syncPlacesOpen();
     setFlyMode(true);
     showModeHint(true);
-    tryLockPointer();
+    if (!coarseOnly()) tryLockPointer();
   });
   const musicBtn = $('musicbtn');
   if (musicBtn) musicBtn.addEventListener('click', () => { musicOn = !musicOn; paintMusic(); });
@@ -2066,6 +2090,7 @@ function bindStudio() {
     const on = !document.body.classList.contains('cinema');
     document.body.classList.toggle('cinema', on);
     document.body.classList.remove('places-open', 'cinema-peek');
+    syncPlacesOpen();
     if (on && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
     if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
   });
@@ -2558,7 +2583,10 @@ function paintMusic() {
 const K = Object.create(null);
 const ARROWS = { ArrowUp: 'KeyW', ArrowDown: 'KeyS', ArrowLeft: 'KeyA', ArrowRight: 'KeyD' };
 ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'Space', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight'].forEach((c) => { K[c] = 0; });
-let lookX = 0, lookY = 0, dragging = false, touchN = 0;
+let lookX = 0, lookY = 0, lookYawAdd = 0, lookPitchAdd = 0, dragging = false, touchN = 0;
+let stickX = 0, stickZ = 0, stickSprint = 0, touchDive = 0, wet = false;
+const finger = new Map();
+let moveId = null, lookId = null;
 let velX = 0, velY = 0, velZ = 0, hop = 0, hopV = 0;
 // What a walker cannot pass through: trunks, boulders and the skiff as upright columns,
 // coral and sea stacks as domes. Each is a circle on the plan at the eye's height.
@@ -2597,6 +2625,7 @@ function syncPickOpen() {
   const hourBtn = $('hourbtn'), skyBtn = $('skybtn');
   if (hourBtn) hourBtn.setAttribute('aria-expanded', document.body.classList.contains('hour-open') ? 'true' : 'false');
   if (skyBtn) skyBtn.setAttribute('aria-expanded', document.body.classList.contains('weather-open') ? 'true' : 'false');
+  syncPlacesOpen();
 }
 function pickHour(stopH) {
   releaseSpace();
@@ -2706,16 +2735,47 @@ function paintMoveMode() {
   if (w) w.setAttribute('aria-pressed', fly ? 'false' : 'true');
   if (f) f.setAttribute('aria-pressed', fly ? 'true' : 'false');
 }
+function paintDepthButtons() {
+  const show = coarseOnly() && (fly || wet);
+  const s = $('sinkbtn'), r = $('risebtn');
+  if (s) s.hidden = !show;
+  if (r) r.hidden = !show;
+  if (!show) touchDive = 0;
+}
+function bindDepthHold(id, dir) {
+  const b = $(id);
+  if (!b || b.dataset.ready) return;
+  b.dataset.ready = '1';
+  const down = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    try { b.setPointerCapture(e.pointerId); } catch (err) {}
+    touchDive = dir;
+    b.setAttribute('aria-pressed', 'true');
+  };
+  const up = () => {
+    if (touchDive === dir) touchDive = 0;
+    b.setAttribute('aria-pressed', 'false');
+  };
+  b.addEventListener('pointerdown', down);
+  b.addEventListener('pointerup', up);
+  b.addEventListener('pointercancel', up);
+}
 function setFlyMode(on) {
   fly = !!on;
-  if (fly) dive = 0;
+  if (fly) { dive = 0; wet = false; }
   velX = velY = velZ = 0;
   paintMoveMode();
+  paintDepthButtons();
 }
 function showModeHint(flying) {
-  hintEl.textContent = flying
-    ? 'Mouse looks. W flies. Space up, Q down. F walks.'
-    : 'Mouse looks. WASD moves. Shift runs. F flies.';
+  hintEl.textContent = coarseOnly()
+    ? (flying
+      ? 'Drag the left side to fly. Drag the right side to look. Down and Up are in the bar.'
+      : 'Drag the left side to move. Drag the right side to look. In the water, Down and Up are in the bar.')
+    : (flying
+      ? 'Mouse looks. W flies. Space up, Q down. F walks.'
+      : 'Mouse looks. WASD moves. Shift runs. F flies.');
   showHint = 6;
   hintEl.classList.add('show');
 }
@@ -2872,13 +2932,15 @@ function walkStep(dt, time) {
   }
   const gh = fieldSample(world, camX, camZ);
   const wh = waveY(world, camX, camZ, time);
-  if (gh < wh - 0.25) {
-    if (K.KeyQ) dive = Math.min(6, dive + dt * 1.6);
-    else if (K.KeyE || K.Space) dive = Math.max(0, dive - dt * 2.2);
-    else if (dive < 0.7) dive = Math.max(0, dive - dt * 0.35);
+  const nowWet = gh < wh - 0.25;
+  if (nowWet !== wet) { wet = nowWet; paintDepthButtons(); }
+  if (nowWet) {
+    const down = !!(K.KeyQ || touchDive > 0);
+    const up = !!(K.KeyE || K.Space || touchDive < 0);
+    dive = wwDive(dive, dt, down, up);
     // A diver pressing on against coral floats up until the way is clear over it. A hollow
     // among the coral heads, sunk into from above, is left the same way and holds nobody.
-    if (held && !K.KeyQ) dive = Math.max(0, Math.min(dive, wh + 0.42 - camY) - dt * 1.5);
+    if (held && !down) dive = Math.max(0, Math.min(dive, wh + 0.42 - camY) - dt * 1.5);
   } else {
     dive = Math.max(0, Math.min(dive, 0.7) - dt * 3.5);
   }
@@ -2985,10 +3047,37 @@ function bootKeys() {
   });
   addEventListener('keyup', (e) => { const kc = ARROWS[e.code] || e.code; if (K[kc] != null) K[kc] = 0; });
   // A key held when the window loses focus never sends its keyup, and the walker would run on.
-  addEventListener('blur', () => { for (const c in K) K[c] = 0; });
+  addEventListener('blur', () => {
+    for (const c in K) K[c] = 0;
+    stickX = stickZ = stickSprint = 0;
+    touchDive = 0;
+    finger.clear();
+    moveId = lookId = null;
+  });
   const canvas = $('c');
+  function claimFinger(t) {
+    const rect = canvas.getBoundingClientRect();
+    const x = t.clientX - rect.left, y = t.clientY - rect.top;
+    const zone = wwTouchZone(x, rect.width);
+    if (zone === 'move' && moveId == null) {
+      moveId = t.identifier;
+      finger.set(t.identifier, { zone: 'move', x0: x, y0: y });
+    } else if (zone === 'look' && lookId == null) {
+      lookId = t.identifier;
+      finger.set(t.identifier, { zone: 'look', lx: x, ly: y });
+    }
+  }
+  function releaseFinger(id) {
+    const f = finger.get(id);
+    if (!f) return;
+    finger.delete(id);
+    if (id === moveId) { moveId = null; stickX = 0; stickZ = 0; stickSprint = 0; }
+    else if (id === lookId) lookId = null;
+  }
   canvas.addEventListener('mousedown', (e) => {
     if (mode !== 2 || e.button !== 0) return;
+    // A phone touch can synthesize a click. The finger path already looks.
+    if (coarseOnly() && !orbit) return;
     dragging = true;
     if (orbit) { downX = e.clientX; downY = e.clientY; moved = 0; return; }
     // With the mouse already looking, a click touches the water where the eye is aimed.
@@ -3022,32 +3111,62 @@ function bootKeys() {
   canvas.addEventListener('touchstart', (e) => {
     touchN = e.touches.length;
     if (mode === 2) e.preventDefault();
-    if (e.touches[0]) { touchLX = e.touches[0].clientX; touchLY = e.touches[0].clientY; if (orbit) moved = 0; }
+    if (mode !== 2) return;
+    if (orbit) {
+      if (e.touches[0]) { touchLX = e.touches[0].clientX; touchLY = e.touches[0].clientY; moved = 0; }
+      return;
+    }
+    for (let i = 0; i < e.changedTouches.length; i++) claimFinger(e.changedTouches[i]);
   }, { passive: false });
   canvas.addEventListener('touchmove', (e) => {
     if (mode !== 2 || !e.touches.length) return;
-    const t = e.touches[0];
-    if (orbit && e.touches.length === 1 && touchLX != null) {
-      if (trip) trip = null;
-      orbitYaw -= (t.clientX - touchLX) * 0.007;
-      orbitPitch = Math.max(0.08, Math.min(1.25, orbitPitch + (t.clientY - touchLY) * 0.006));
-      moved += Math.abs(t.clientX - touchLX) + Math.abs(t.clientY - touchLY);
-      applyOrbitPose();
-    } else if (orbit && e.touches.length >= 2) {
-      orbitDist = Math.min(180, Math.max(4, orbitDist * 0.985));
-      applyOrbitPose();
-    } else if (touchLX != null) {
-      lookX += (t.clientX - touchLX) * 1.4; lookY += (t.clientY - touchLY) * 1.4;
+    if (orbit) {
+      const t = e.touches[0];
+      if (e.touches.length === 1 && touchLX != null) {
+        if (trip) trip = null;
+        orbitYaw -= (t.clientX - touchLX) * 0.007;
+        orbitPitch = Math.max(0.08, Math.min(1.25, orbitPitch + (t.clientY - touchLY) * 0.006));
+        moved += Math.abs(t.clientX - touchLX) + Math.abs(t.clientY - touchLY);
+        applyOrbitPose();
+      } else if (e.touches.length >= 2) {
+        orbitDist = Math.min(180, Math.max(4, orbitDist * 0.985));
+        applyOrbitPose();
+      }
+      touchLX = t.clientX; touchLY = t.clientY;
+      touchN = e.touches.length;
+      e.preventDefault();
+      return;
     }
-    touchLX = t.clientX; touchLY = t.clientY; touchN = e.touches.length;
+    const rect = canvas.getBoundingClientRect();
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
+      const f = finger.get(t.identifier);
+      if (!f) continue;
+      const x = t.clientX - rect.left, y = t.clientY - rect.top;
+      if (f.zone === 'move') {
+        const s = wwTouchSample('move', x - f.x0, y - f.y0);
+        stickX = s.x; stickZ = s.z; stickSprint = s.sprint;
+      } else if (f.zone === 'look') {
+        const s = wwTouchSample('look', x - f.lx, y - f.ly);
+        lookYawAdd += s.yaw;
+        lookPitchAdd += s.pitch;
+        f.lx = x; f.ly = y;
+      }
+    }
+    touchN = e.touches.length;
     e.preventDefault();
   }, { passive: false });
-  canvas.addEventListener('touchend', (e) => {
+  const endTouch = (e) => {
     const t = e.changedTouches && e.changedTouches[0];
     if (orbit && e.touches.length === 0 && moved < 8 && t) dropRipple(t.clientX, t.clientY);
+    if (!orbit && mode === 2 && e.changedTouches) {
+      for (let i = 0; i < e.changedTouches.length; i++) releaseFinger(e.changedTouches[i].identifier);
+    }
     touchN = e.touches.length;
     if (!e.touches.length) { touchLX = null; touchLY = null; }
-  });
+  };
+  canvas.addEventListener('touchend', endTouch);
+  canvas.addEventListener('touchcancel', endTouch);
   document.addEventListener('pointerlockchange', () => {
     const locked = document.pointerLockElement === $('c');
     document.body.classList.toggle('locked', locked);
@@ -4938,10 +5057,10 @@ async function main() {
       }
 
       if (mode === 0 && !qstr.has('shot')) {
-        const a = time * 0.045;
+        const a = reduceMotion ? 0.9 : time * 0.045;
         camX = Math.sin(a) * 230 + 24;
         camZ = Math.cos(a) * 190 - 10;
-        camY = 42 + Math.sin(a * 0.8) * 7;
+        camY = 42 + (reduceMotion ? 0 : Math.sin(a * 0.8) * 7);
         const lp = lookYP(8 - camX, 4 - camY, -6 - camZ);
         yaw = lp[0]; pitch = lp[1];
       } else if (mode === 1 && introFrom) {
@@ -4977,44 +5096,30 @@ async function main() {
         if (camY < 0.35) camY = 0.35;
         }
       } else if (mode === 2) {
-        // Mouse-look: yaw/pitch independent of WASD. Accumulate then clear each frame.
-        yaw += lookX * 0.00215; pitch -= lookY * 0.00215;
+        // Mouse pixels stay on the pointer-lock gain. A thumb adds radians of its own.
+        const look = wwLookDelta(lookX, lookY, true);
+        yaw += look.yaw + lookYawAdd;
+        pitch += look.pitch + lookPitchAdd;
         pitch = Math.max(-1.45, Math.min(1.45, pitch));
-        const sprint = K.ShiftLeft || K.ShiftRight || touchN >= 2;
-        const fx = Math.sin(yaw), fz = -Math.cos(yaw);
-        const rx = Math.cos(yaw), rz = Math.sin(yaw);
-        let wishX = 0, wishY = 0, wishZ = 0;
-        const forward = (K.KeyW || (touchN >= 1 && !orbit)) ? 1 : 0;
-        const back = K.KeyS ? 1 : 0;
-        if (forward) { wishX += fx; wishZ += fz; }
-        if (back) { wishX -= fx; wishZ -= fz; }
-        if (K.KeyD) { wishX += rx; wishZ += rz; }
-        if (K.KeyA) { wishX -= rx; wishZ -= rz; }
+        const sprint = !!(K.ShiftLeft || K.ShiftRight || stickSprint);
+        const rise = !!(K.Space || K.KeyE || touchDive < 0);
+        const sink = !!(K.ControlLeft || K.ControlRight || K.KeyQ || touchDive > 0);
+        const wish = wwWish(
+          yaw, pitch,
+          K.KeyW ? 1 : 0, K.KeyS ? 1 : 0, K.KeyA ? 1 : 0, K.KeyD ? 1 : 0,
+          stickX, stickZ, fly, rise, sink,
+        );
+        const wishX = wish.x, wishY = wish.y, wishZ = wish.z;
         const hLen = Math.hypot(wishX, wishZ);
-        if (hLen > 1e-6) { wishX /= hLen; wishZ /= hLen; }
         if (fly) {
-          // W and S go along the line of sight, as in any first-person fly-through; A and D
-          // stay level. Space and Q still rise and sink.
-          const along = forward - back, cp = Math.cos(pitch);
-          wishX = fx * cp * along + rx * ((K.KeyD ? 1 : 0) - (K.KeyA ? 1 : 0));
-          wishZ = fz * cp * along + rz * ((K.KeyD ? 1 : 0) - (K.KeyA ? 1 : 0));
-          wishY = Math.sin(pitch) * along;
-          const wl3 = Math.hypot(wishX, wishY, wishZ);
-          if (wl3 > 1) { wishX /= wl3; wishY /= wl3; wishZ /= wl3; }
-          if (K.Space || K.KeyE) wishY += 1;
-          if (K.ControlLeft || K.ControlRight || K.KeyQ) wishY -= 1;
-          // Near the ground the old speeds stand. Higher up the air thins the trip:
-          // the cloud base is about a kilometre up, and the ceiling is above the cirrus.
+          // W and the left thumb go along the line of sight. Space and Up rise. Q and Down sink.
           const altLift = 1 + Math.min(6.5, Math.max(0, camY - 80) / 180);
           const spm = (sprint ? 48 : 14) * altLift;
-          const accel = 9.0, friction = 7.0;
-          const tx = wishX * spm, ty = wishY * spm, tz = wishZ * spm;
-          const kA = 1 - Math.exp(-accel * dt), kF = 1 - Math.exp(-friction * dt);
-          velX += (tx - velX) * (wishX || wishZ || wishY ? kA : kF);
-          velY += (ty - velY) * (wishY ? kA : kF);
-          velZ += (tz - velZ) * (wishX || wishZ || wishY ? kA : kF);
+          const pushing = wishX || wishZ || wishY;
+          velX = wwApproach(velX, wishX * spm, pushing ? 9 : 7, dt);
+          velY = wwApproach(velY, wishY * spm, wishY ? 9 : 7, dt);
+          velZ = wwApproach(velZ, wishZ * spm, pushing ? 9 : 7, dt);
           camX += velX * dt; camY += velY * dt; camZ += velZ * dt;
-          // Flying stops at the ground instead of passing under it.
           const floor = fieldSample(world, camX, camZ) + 0.4;
           if (camY < floor) { camY = floor; if (velY < 0) velY = 0; }
         } else {
@@ -5022,12 +5127,10 @@ async function main() {
           const wy = waveY(world, camX, camZ, time);
           const swimming = ground < wy - 0.25;
           const spm = swimming ? (dive > 0.7 ? (sprint ? 3.6 : 1.5) : (sprint ? 7.5 : 3.2)) : (sprint ? 8.4 : 4.2);
-          const accel = swimming ? 6.0 : 11.0, friction = swimming ? 5.0 : 14.0;
-          const tx = wishX * spm, tz = wishZ * spm;
-          const kA = 1 - Math.exp(-accel * dt), kF = 1 - Math.exp(-friction * dt);
           const moving = hLen > 1e-6;
-          velX += (tx - velX) * (moving ? kA : kF);
-          velZ += (tz - velZ) * (moving ? kA : kF);
+          const rate = moving ? (swimming ? 6 : 11) : (swimming ? 5 : 14);
+          velX = wwApproach(velX, wishX * spm, rate, dt);
+          velZ = wwApproach(velZ, wishZ * spm, rate, dt);
           velY = 0;
           walkStep(dt, time);
         }
@@ -5044,7 +5147,7 @@ async function main() {
         for (let k = 0; k < 4; k++) g = Math.max(g, fieldSample(world, camX + (k === 0 ? 0.9 : k === 1 ? -0.9 : 0), camZ + (k === 2 ? 0.9 : k === 3 ? -0.9 : 0)));
         if (camY < g + 0.45) { camY = g + 0.45; if (velY < 0) velY = 0; }
       }
-      lookX = 0; lookY = 0;
+      lookX = 0; lookY = 0; lookYawAdd = 0; lookPitchAdd = 0;
 
       // Fish only matter near/under the surface — skip sim when flying high over land.
       let waveHere = waveY(world, camX, camZ, time);
@@ -5702,7 +5805,7 @@ async function main() {
           showCaption(spPhone);
         }
         showHint = 7;
-        $('hint').textContent = 'Drag to look. Places moves you. Walk sets you down.';
+        $('hint').textContent = 'Drag to look around. Walk sets you down: left side moves, right side looks.';
       } else {
         putPlace(WATER);
         const sp = env.spacePick >= 0 ? SPACES[env.spacePick] : null;

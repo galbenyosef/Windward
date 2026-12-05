@@ -2,6 +2,47 @@
 
 *Consolidates verified git commit history and the WINDWARD ∞∞ evolution record (superseding any separate `EVOLUTION_LOG`).*
 
+## Unreleased — `cursor/stage12-ux-controls-63f7` (2026-12-04, WINDWARD ∞∞ Stage 12 UX)
+
+One bounded batch, two measured iterations, written from Origin `main` `7a0bd39` and rebased onto `e201702` so the caustic ridge hold stays. Not an M1 Pro result and not a visual sign-off. The load gate is headless Chrome + SwiftShader, a software renderer. The viewport numbers are a layout measurement, not a picture.
+
+### What was wrong
+- In first person, any phone touch both turned the view and walked forward (`touchN >= 1`). A second finger sprinted. You could not look without moving, and there was no dive control.
+- Look used the mouse gain, 0.00215 rad/px, times 1.4. A 160 px swipe turned **27.6°**. The screen is the whole travel.
+- On an 844×390 layout the bar buttons measured **31 px** tall.
+
+### What changed
+- The left 38% of the screen is a stick. The rest looks. A look sample returns no wish. A move sample returns no turn. The stick wish is that sample: **0 ms** of extra filtering. The dead zone is 18% of a 72 px radius. A full push sprints. A half stick stays half. Key plus stick is clamped to length 1.
+- Keyboard walk and fly match the previous wish. Across the sampled yaws, pitches, and Space/Q combinations the max absolute difference is under **1e-9**.
+- Down and Up sit in the bar only for a coarse pointer, and only while swimming or flying. They use the same dive rates: 1.6 m/s down, cap 6 m, 2.2 m/s up.
+- Phone look: 160 px turns **90°**. The mouse gain is still 0.00215 rad/px.
+- Place cards set `aria-current`. The Places button sets `aria-expanded`.
+- `prefers-reduced-motion` holds the opening camera and sets the hint transition to `none`.
+
+### Latency
+The only lag is the approach the walker already used. Time to 63% of a step at 60 Hz:
+- land, accel 11: **90.9 ms**, frame 6
+- swim, accel 6: **166.7 ms**, frame 10
+- fly, accel 9: **111.1 ms**, frame 7
+
+### Viewport
+Headless Chrome, shipped `source/ui.css`, not a rendered island:
+- 390×844, coarse pointer: Walk **44×53 px**, bar 56 px, move lane 148 px, free height above the bar 788 px
+- 844×390, coarse pointer: Walk **44×59 px**, bar 58 px, free height 332 px
+- 1280×800, fine pointer: Walk **31×55 px**
+- 240 px wide is under the 96 px move lane and is not a supported width
+
+The first landscape pass was 31 px. The 44 px rule then depended on a coarse pointer, and that pass had not applied one. `max-height: 500px` covers the short layout. The second pass measured 44 px.
+
+### What did not change
+Open-sea η (travel correlation **0.861**), `vsShore` / `vsBreaker` (still uncompiled), shoreline, reef, plant shadows, wreck viewpoints, deferred pipelines, the security gate, `underwater.js` in the inline list, and the 3-tier caps.
+
+### Size and gates
+- `criticalGzip` **229.781 → 231.5 KiB** (rebuilt on `e201702`, build `467343f622fc6904`). Under the **250 KiB** target (**18.5 KiB** left) and the **1024 KiB** cap. Caps were not raised. `pageGzip` 260.2 KiB, `pageBrotli` 219.0 KiB. Warning tier remains (warn at 220 KiB). `explore.js` standalone gzip **1.0 KiB**.
+- `node source/health-gate.mjs`: 18/18, including `explore-check` and `ocean-check`.
+- `node source/wgsl-gate.mjs`: STATIC OK, LOAD OK `playing:true` on headless Chrome + SwiftShader (software renderer). Pipelines 4,936 ms, ready 4,969 ms. Heights 349 ms, planting 859 ms. Thermal `{n:10, cut:2, rise:2.3}`, device-loss recovery `attempts: 1`. Not an M1 Pro result. No still: a software frame would not show the thumb.
+- `node source/build.mjs` is the only rebuild of `index.html`.
+
 ## Unreleased — `cursor/fix-underwater-checked-boxes-f963` (2026-12-04)
 
 White checked boxes on a deep dive. From Origin `main` `7a0bd39`. Headless Chrome + SwiftShader is a software renderer. Not an M1 Pro result and not a visual sign-off.
@@ -22,7 +63,6 @@ White checked boxes on a deep dive. From Origin `main` `7a0bd39`. Headless Chrom
 - `node source/wgsl-gate.mjs`: STATIC OK, LOAD OK `playing:true` on headless Chrome + SwiftShader (software renderer). Pipelines 5,042 ms, ready 5,074 ms. Thermal `{n:10, cut:2, rise:2.3}`, device-loss recovery `attempts: 1`.
 - `node source/build.mjs` is the only rebuild of `index.html`.
 - SwiftShader stills, same pose, `?shot=1&q=low&at=220,40,15,40,-12&read&rf=8`, 460×196. Mean absolute difference **5.41** levels; **17.6%** of pixels differ by more than 8. Floor luminance above 210: **4.97% → 4.55%**. Readback took about three minutes and stalled once at the copy. This is a grazing look up through the surface on a software renderer, not a sign-off.
-
 ## Unreleased — `cursor/stage-11-perf-scale-84c8` (2026-12-04, WINDWARD ∞∞ Stage 11 performance scalability)
 
 One bounded batch from Origin `main` `0c93deb`. Headless Chrome + SwiftShader (software WebGPU). Not an M1 Pro result and not a visual sign-off. `?dyn=0` stays on for the bench, so these frame counts are the full preset.

@@ -58,6 +58,8 @@ Active parallel workstream (untouched by this batch):
 
 *Stopping rule:* At most three substantial iterations per batch, followed by independent critique, verification, and a clean checkpoint. No unbounded self-rewriting loops.
 
+Stage 12 (this batch): phone look and move are separate thumbs. The stick adds no filter. Time to 63% of a step stays the old approach: land 90.9 ms, swim 166.7 ms, fly 111.1 ms. Not a visual sign-off.
+
 ---
 
 ## 5. Known Regressions, Remaining Risks & Unverified Assumptions

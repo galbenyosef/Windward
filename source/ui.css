@@ -273,7 +273,7 @@ body.cinema.cinema-peek #weathermenu { pointer-events: auto; }
 }
 @media (max-width: 480px) {
   #chromebar { gap: 6px 10px; padding: 5px; border-radius: 16px; }
-  #chromebar button { padding: 6px 10px; font-size: 13px; }
+  #chromebar button { min-height: 44px; padding: 10px 12px; font-size: 14px; touch-action: manipulation; }
   #hint {
     bottom: calc(108px + env(safe-area-inset-bottom, 0px));
     max-width: calc(100vw - 24px);
@@ -290,4 +290,10 @@ body.cinema.cinema-peek #weathermenu { pointer-events: auto; }
     width: calc(100% - 20px);
   }
   #caption { bottom: calc(168px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (pointer: coarse) and (min-width: 481px), (max-height: 500px) {
+  #chromebar button { min-height: 44px; padding: 10px 14px; touch-action: manipulation; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #scrim, #hint, #caption, #panel, #menubtn { transition: none; }
 }
