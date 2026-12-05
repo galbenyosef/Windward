@@ -410,15 +410,19 @@ fn seaBedNormal(xz: vec2<f32>) -> vec3<f32> {
   let hx = seaBedAt(xz + vec2<f32>(e, 0.0)) - seaBedAt(xz - vec2<f32>(e, 0.0));
   let hz = seaBedAt(xz + vec2<f32>(0.0, e)) - seaBedAt(xz - vec2<f32>(0.0, e));
   var n = normalize(vec3<f32>(-hx, e * 2.0, -hz));
-  let g = n2(xz * 0.55) - 0.5;
-  n = normalize(n + vec3<f32>(g, 0.0, n2(xz * 0.55 + 3.0) - 0.5) * 0.12);
+  // 0.55/m was a 1.8 m square bump. The far bed and the abyss skirt were tiling it.
+  let gq = vec2<f32>(xz.x * 0.46 + xz.y * 0.33, -xz.x * 0.29 + xz.y * 0.48);
+  let g = n2(gq) - 0.5;
+  n = normalize(n + vec3<f32>(g, 0.0, n2(gq + vec2<f32>(2.4, 1.1)) - 0.5) * 0.12);
   return n;
 }
 fn shadeFarBed(wp: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
   let Lw = sunUnder();
   let nl = max(dot(n, Lw), 0.0);
   let deep = sat(-wp.y / 22.0);
-  let grain = n2(wp.xz * 0.35) * 0.55 + n2(wp.xz * 1.1) * 0.45;
+  // 0.35/m was a 2.9 m square in the raymarched bed. Same tint, off the axes.
+  let grainQ = vec2<f32>(wp.x * 0.28 + wp.z * 0.21, -wp.x * 0.16 + wp.z * 0.31);
+  let grain = n2(grainQ) * 0.55 + n2(grainQ * 3.1 + vec2<f32>(3.0, 1.4)) * 0.45;
   var alb = mix(vec3<f32>(0.72, 0.66, 0.52), vec3<f32>(0.22, 0.28, 0.30), deep);
   alb = mix(alb, vec3<f32>(0.55, 0.50, 0.40), grain * 0.4 * (1.0 - deep));
   alb *= mix(vec3<f32>(0.7, 0.74, 0.72), vec3<f32>(1.0), sat(deep * 1.2));

@@ -9,6 +9,8 @@
  *   cell pitch growing from 0.48 to 1.05 by 10 m, which stretched the ridges into plates
  *   crispness falling to 0.95 by 10 m, which lifted the cell interiors
  *   a fixed 26 cm cobble, and the axis-aligned floor lattices, which read as squares once the ripples fade
+ *   the 3.6 m midN value-noise grid, which is the mid-ground rectangle once the pebbles alias away
+ *   a rectangular caustic net that stayed rectangular after the pitch was held at 0.48
  *   vegetation orbit decay e^{-0.24 d} and e^{-0.055 d} instead of e^{-k d}
  *
  * SwiftShader is not involved. This does not sign off a look.
@@ -267,6 +269,22 @@ assert(shaderSrc.includes('mix(1.7, 3.6, deepK)'), 'deep floor detail is tighten
 assert(shaderSrc.includes('smoothstep(-4.0, -8.0, in.world.y)'), 'the lattice fix starts below 4 m');
 assert(uw.includes('mix(3.8, 9.5, smoothstep(4.0, 9.0, depth))'), 'deep cobbles tighten off the 26 cm tiles');
 assert(!uw.includes('let pq1 = q * 3.8'), 'cobble pitch is no longer a fixed 26 cm tile');
+
+// The 3.6 m grid and the rectangular caustic net are what a mid-ground dive
+// still showed after the cobble pitch and the cell hold. Shallow samples stay.
+const deepMix = (d) => smoothstep(3, 8, d);
+const webBend = (d) => smoothstep(3.5, 9, d);
+assert(deepMix(0.5) === 0 && deepMix(2) === 0 && webBend(0.5) === 0 && webBend(2) === 0, 'shallow floor and web are the unbent samples');
+assert(deepMix(12) === 1 && webBend(12) === 1, 'by 12 m the square grid and the rectangular net are fully replaced');
+assert(uw.includes('mid0 * 0.35 + midR * 0.65'), 'deep floor grain is crossed off the 3.6 m grid');
+assert(uw.includes('smoothstep(3.0, 8.0, depth)'), 'the 3.6 m grid fades in below 3 m');
+assert(uw.includes('let bend = smoothstep(3.5, 9.0, depth);'), 'caustic bend starts at 3.5 m');
+assert(uw.includes('bend * 0.85'), 'deep web is bent off the rectangular net');
+assert(uw.includes('let cell = 0.48;'), 'web cell literal stays the shallow pitch');
+assert(!shaderSrc.includes('n2(xz * 0.55)'), 'far-bed normal is not the 1.8 m square lattice');
+assert(!shaderSrc.includes('n2(wp.xz * 0.35)'), 'raymarched bed grain is not the 2.9 m square lattice');
+assert(shaderSrc.includes('xz.x * 0.46 + xz.y * 0.33'), 'far-bed normal is rotated');
+assert(shaderSrc.includes('wp.x * 0.28 + wp.z * 0.21'), 'raymarched bed grain is rotated');
 
 for (const d of [12, 20]) {
   const oldC = Math.exp(-d * 0.24) / Math.exp(-d * K28);

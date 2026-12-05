@@ -29,13 +29,21 @@ fn uwLensWeb(xz: vec2<f32>, depth: f32) -> UwWeb {
   let rW = oceanRot(xz + refractOff);
   let t = F.time;
   let dir = vec2<f32>(cos(F.ctrl.w), sin(F.ctrl.w));
-  let uq = vec2<f32>(dot(xz + refractOff, dir), dot(xz + refractOff, vec2<f32>(-dir.y, dir.x)));
+  let uq0 = vec2<f32>(dot(xz + refractOff, dir), dot(xz + refractOff, vec2<f32>(-dir.y, dir.x)));
   // Pitch stays at the shallow cell. It used to grow from 0.48 to 1.05 by 10 m.
   // Ridge width is a fixed fraction of the cell, so that growth turned the net
   // into metre-wide white bands: on the floor through uwCaustic, and on the
   // surface view through uwGodRays, which samples this same web. The exponents
   // below already stay 3.8 and 3.4; holding them did not hold the band width.
+  // Holding the pitch left the two sine grids rectangular. Past 3.5 m those
+  // rectangles are the flat cells under the shafts. The bend is zero below that,
+  // so a shallow filament is the same sample.
   let cell = 0.48;
+  let bend = smoothstep(3.5, 9.0, depth);
+  let wobA = sin(dot(xz, vec2<f32>(0.23, 0.11)) + t * 0.17);
+  let wobB = sin(dot(xz, vec2<f32>(-0.09, 0.27)) - t * 0.13);
+  let wobC = sin(dot(xz, vec2<f32>(0.41, -0.19)) + wobA * 1.4);
+  let uq = uq0 + vec2<f32>(wobA + wobC * 0.65, wobB - wobC * 0.45) * bend * 0.85;
   let pA = uq / (1.85 * cell) + gCap.xy * 0.45;
   let pB = vec2<f32>(uq.x * 0.82 - uq.y * 0.57, uq.x * 0.57 + uq.y * 0.82) / (1.42 * cell) + gChp.xy * 0.38;
   let w1 = abs(sin(pA.x * 3.1 + t * 1.15 + sin(pA.y * 2.6 - t * 0.85) * 0.95)
@@ -185,9 +193,19 @@ fn uwSeabedShade(wp: vec3<f32>, nIn: vec3<f32>, slope: f32, foot: f32, albIn: ve
     n2(q * 0.034 + vec2<f32>(13.1, 8.9)) - 0.5
   ) * 14.0;
   let bq = q + warp;
-  let macroA = n2(bq * 0.045 + vec2<f32>(2.1, 4.7));
-  let macroB = n2(bq * 0.095 + vec2<f32>(9.4, 3.2));
-  let midN = n2(q * 0.28 + vec2<f32>(1.3, 7.6));
+  // 0.28/m is a 3.6 m square. Cobbles hide it up close. In the mid-ground the
+  // pebbles alias away and that one axis-aligned cell is the flat light-blue
+  // rectangle. Above 3 m the sample is the original one.
+  let deepB = smoothstep(3.0, 8.0, depth);
+  let macroA0 = n2(bq * 0.045 + vec2<f32>(2.1, 4.7));
+  let macroB0 = n2(bq * 0.095 + vec2<f32>(9.4, 3.2));
+  let macroAr = n2(vec2<f32>(bq.y * 0.040 - bq.x * 0.025, bq.x * 0.030 + bq.y * 0.038) + vec2<f32>(1.2, 8.8));
+  let macroBr = n2(vec2<f32>(bq.x * 0.070 + bq.y * 0.050, -bq.x * 0.038 + bq.y * 0.082) + vec2<f32>(4.0, 2.2));
+  let macroA = mix(macroA0, macroA0 * 0.45 + macroAr * 0.55, deepB);
+  let macroB = mix(macroB0, macroB0 * 0.45 + macroBr * 0.55, deepB);
+  let mid0 = n2(q * 0.28 + vec2<f32>(1.3, 7.6));
+  let midR = n2(vec2<f32>(q.y * 0.22 - q.x * 0.16, q.x * 0.19 + q.y * 0.24) + vec2<f32>(5.5, 1.4));
+  let midN = mix(mid0, mid0 * 0.35 + midR * 0.65, deepB);
   // Two crossed octaves, about 0.3 m. One n2 at 1.45/m was a 0.7 m square lattice
   // aligned to the world axes, and it is the grain the deep silt and rock ride on
   // after the sand ripples have faded. That lattice read as checked boxes.

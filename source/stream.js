@@ -653,7 +653,11 @@ WorldStream.prototype.patches = function () {
       return null;
     }
     let vb = this.sharedVB, ib = rec.ib, count = rec.idx0.length;
-    if (rec.deep && rec.ring > 0 && rec.lodVB && rec.lodIB) {
+    // Half-resolution is for a flat floor the eye is not in. Underwater that
+    // step-2 grid is a few metres on a side and reads as plates across the
+    // mid-ground, so a dive keeps every triangle of the deep cells in view.
+    const under = this.eyeY < -0.35;
+    if (!under && rec.deep && rec.ring > 0 && rec.lodVB && rec.lodIB) {
       vb = rec.lodVB;
       ib = rec.lodIB;
       count = rec.lodCount;

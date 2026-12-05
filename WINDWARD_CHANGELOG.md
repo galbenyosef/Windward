@@ -4,6 +4,31 @@
 
 The 16-hex `buildId` printed by `source/build.mjs` is an FNV-1a fingerprint of the page bytes. It is not SHA-256. The page digest is the 64-hex SHA-256 of `index.html`.
 
+## Unreleased — mid-ground plates (2026-12-05)
+
+Not a visual sign-off. This machine did not produce a page frame. Headless Chrome on SwiftShader reached `playing` on the live page, then sat on `copyTextureToBuffer` with `__stage=copy` and no `__png`. The before/after images are CPU shades of the shader formulas, 640×360. They are not a rendered page and not a Mac frame. Jordan's M1 Pro has not seen this page. This did not merge and did not push Pages.
+
+The page that is live after the cobble and cell-pitch change is Origin `e5549f487e030d90fa2b0c553e0abf01086dd3ec`, Pages `76276c45d0c1964b326356c182d53f7f18903e79`, SHA-256 `04cb86add3e9b978e9992a557a2a53c2181eff6ad8cc5fb569e3a88fd00d494e`. That change removed the close-up 26 cm gravel. The mid-ground grid is a different lattice. `midN = n2(q * 0.28)` is a **3.6 m** axis-aligned value-noise cell, used as floor color, with no distance fade. Once the pebbles alias away, that cell is the flat light-blue rectangle. The same class of axis noise shades the far bed (`n2(xz * 0.55)`, **1.8 m**) and the raymarched bed (`n2(wp.xz * 0.35)`, **2.9 m**). The caustic net stayed rectangular because holding the cell at **0.48** did not bend the two sine grids. Underwater, deep cells past the camera cell were still the half-resolution mesh, about **7.4 m** on the high preset.
+
+### What changed
+- Below **3 m**, `midN` and the two macro samples mix in a rotated octave. At the surface they are the previous samples.
+- Past **3.5 m**, `uwLensWeb` bends the sample. The cell stays **0.48**. The fade cell stays **0.38**. Filament power stays **1.42**. Ridge exponents stay **3.8** and **3.4**. God-ray gain stays **0.66**. Below **3.5 m** the bend is zero, so a shallow filament is the same sample.
+- The far-bed normal and the raymarched grain are rotated off the world axes at the same frequency.
+- A dive (`eyeY < -0.35`) draws the full terrain grid. Above water the coarse deep floor is unchanged. Open-sea η is unchanged.
+
+### This run (2026-12-05, evening, America/New_York)
+
+Page SHA-256 `5aa515d2f186a47f35b49ed6581d4252d6688f17a5cc17886505ef242d5c9d3b`. Build id `feb8f7e59a024214` (FNV-1a). `criticalGzip` **231.9 KiB**, **18.1 KiB** under the **250 KiB** target, under the **1024 KiB** cap. Caps were not raised. Status `warn`.
+
+| Gate | Result |
+| --- | --- |
+| `node source/build.mjs` | exit 0, id `feb8f7e59a024214` |
+| `node source/underwater-check.mjs` | passed. Shallow and 12 m bright-run p90 stay **0.70 m**. Bend and the 3.6 m mix are zero at 0.5 m and 2 m, and full by 12 m |
+| `node source/stream-check.mjs` | passed. A dive draws no coarse deep cells. Above water the coarse floor returns |
+| `node source/health-gate.mjs` | **20/20** |
+| `node source/wgsl-gate.mjs` | STATIC OK, LOAD OK `playing:true`. Ready **5,258 ms**. Pipelines **5,202 ms**. Device-loss `attempts: 1` |
+| `node source/budget-gate.mjs` | passed, `status=warn`. `pageGzip` **260.5 KiB**. `pageBrotli` **219.3 KiB** |
+
 ## Unreleased — deep-floor squares (2026-12-05)
 
 Not a visual sign-off. The stills are headless Chrome on SwiftShader, a software renderer. Jordan's discrete GPU has not seen this page. This did not merge and did not push Pages.

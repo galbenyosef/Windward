@@ -144,6 +144,12 @@ check('gpu upload marks cells live', s.stats.live > 10 && s.gpuBytes > 0);
 const patches = s.patches();
 check('ready cells draw as patches', patches && s.patchN > 0 && s.stats.fallback === 0);
 check('deep draw uses its own buffer', s.stats.drawCoarse > 0);
+s.eyeY = -2;
+s.patches();
+check('a dive keeps the full deep grid', s.stats.drawCoarse === 0 && s.stats.fallback === 0);
+s.eyeY = 2;
+s.patches();
+check('above water the deep floor is coarse again', s.stats.drawCoarse > 0);
 
 const off = new WorldStream({ enabled: false });
 off.update(0, 0, 2, 0.016, 1, 0, null);
