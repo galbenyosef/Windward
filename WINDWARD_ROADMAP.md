@@ -32,7 +32,7 @@ Active parallel workstream (untouched by this batch):
 | ---: | --- | --- | --- | --- |
 | **1** | **Establish Real-GPU Hardware Benchmark Matrix (`--mode perf`) + Per-Pass GPU Timestamp Queries** | `source/app.js`, `source/perf-bench.mjs`, `WINDWARD_BENCHMARKS.md` | Eliminates our #1 blind spot: we currently have zero real-GPU shader timings for FFT, FLIP/PIC, volumetric clouds, and main pass. Every future graphics/perf decision depends on real hardware GPU ms. | Cycle 2–3 |
 | **2** | **Split Critical vs Post-Enter WebGPU Pipeline Compilation** | `source/app.js` | Done for the pipelines that are not in the first picture. Paired SwiftShader ready **7.6–8.1 s → 5.3–5.4 s**. Lightning, birds, fish/deep-sea, insects, underwater plants, and the ripple sim compile on first use. Drops stayed, because spray uses that pipeline. `vsShore` / `vsBreaker` are not compiled. Real-GPU time is still unmeasured. No render graph in this batch. | Cycle 5 |
-| **3** | **Decompose Monolithic `source/app.js` (5,756 LOC)** | `source/app.js` → `audio.js`, `camera-ui.js`, `world-gen.js`, `render-graph.js` | `app.js` accounts for 29% of `criticalGzip` and is touched by almost every feature PR, causing constant merge conflicts and preventing targeted unit tests. | Cycle 2–3 |
+| **3** | **Decompose monolithic `source/app.js`** | `world-gen.js`, `audio.js`, `explore.js` done; pass list still in `app.js` | Stage 12: meshes and the voice graph moved with matching CPU locks. `app.js` is 4,236 lines (was 6,005). No render graph. Placement and the frame loop still conflict. | Cycle 2–3 |
 | **4** | **Fix `?perf` Headless `onSubmittedWorkDone()` Stall + Add Bounded Queue-Drain Timeout** | `source/app.js:5518`, `source/perf-bench.mjs` | Restores `?perf` reliability on headless runners and slow/quirky WebGPU drivers without hanging the frame loop. | Cycle 2 |
 | **5** | **Defer `astro-data.js` (29.5 KiB gzip) & True Post-Boot Chunks (`deep-sea.js`, `ancient-wreck.js`)** | `source/app.js`, `source/astro.js`, `source/build.mjs` | Honestly reclaims **~29.5 KiB `criticalGzip`** (14.1% of critical budget) with zero daytime visual impact, and aligns `ww-deferred-*` tags with real post-frame-1 execution. | Cycle 2 / 5 |
 | **6** | **Optimize CPU Startup Heightfield + Forest Planting (`heights` + `planting`: 738–1,193 ms)** | `source/island.js`, `source/app.js` | Cuts main-thread boot stall by 40–60% on `high` preset via typed-array reuse and deferring off-view / underwater placement past frame 1. | Cycle 5 |
@@ -58,7 +58,9 @@ Active parallel workstream (untouched by this batch):
 
 *Stopping rule:* At most three substantial iterations per batch, followed by independent critique, verification, and a clean checkpoint. No unbounded self-rewriting loops.
 
-Stage 12 (this batch): phone look and move are separate thumbs. The stick adds no filter. Time to 63% of a step stays the old approach: land 90.9 ms, swim 166.7 ms, fly 111.1 ms. Not a visual sign-off.
+Stage 12 phone controls: look and move are separate thumbs. The stick adds no filter. Time to 63% of a step stays the old approach: land 90.9 ms, swim 166.7 ms, fly 111.1 ms. Not a visual sign-off.
+
+Stage 12 architecture: plant meshes and the voice graph left `app.js`. Mesh hashes and 30 filters match the previous page. `criticalGzip` 231.5 → 231.4 KiB. The pass list stayed. Not a visual sign-off.
 
 ---
 
@@ -66,12 +68,12 @@ Stage 12 (this batch): phone look and move are separate thumbs. The stick adds n
 
 ### Known Regressions
 - **None introduced by this batch:** `health-gate.mjs` (9/9), full `wgsl-gate.mjs` (compile + load + thermal + device-loss recovery), and 3-preset `perf-bench.mjs` all pass with `0` console/GPU errors and `0` external network requests.
-- **Pre-existing behavior documented:** `?perf` hangs on frame 1 in headless Chrome + SwiftShader (`source/app.js:5518`, tracked as TD-03).
+- **Pre-existing behavior documented:** `?perf` hangs on frame 1 in headless Chrome + SwiftShader (`source/app.js:3994`, tracked as TD-03).
 
 ### Remaining Risks
 1. **Merge Coordination With 5 In-Flight PRs:** When PRs #115, #116, wreck/viewpoints, underwater reef, and grass shadows land on `main`, `index.html` must be rebuilt cleanly via `node source/build.mjs` (never manually merged) and re-verified with `health-gate.mjs` + `wgsl-gate.mjs`.
 2. **Real-GPU Bottleneck Uncertainty:** Until `--mode perf` runs on discrete and integrated GPUs, GPU ALU/bandwidth rankings between ocean FFT, 3D FLIP/PIC, SSFR blur, and volumetric clouds remain unmeasured.
-3. **`app.js` Monolith Velocity Risk:** Continuing feature work inside 5,756-line `app.js` increases conflict and regression risk across parallel contributors.
+3. **`app.js` still owns the frame:** Plant meshes and voices are separate files. Placement, the sea mesh, and the pass list are still in the 4,236-line `app.js`, so those PRs still conflict.
 
 ### Unverified Assumptions (Explicitly Labeled)
 - Visual appearance of `birds.js` and `insects.js` after migrating to `wildlife-core.js` has been verified by unit tests (`wildlife-check.mjs`), WebGPU compilation (`wgsl-gate.mjs`), and 28–34 frames of SwiftShader execution (`perf-bench.mjs`), **not** yet by discrete-GPU human visual inspection (behavior is mathematically identical for finite inputs and strictly safer for NaN/Infinity angles).

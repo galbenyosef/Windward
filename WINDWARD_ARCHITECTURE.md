@@ -4,9 +4,9 @@
 
 ## 1. Distribution & Build Architecture
 
-Windward compiles 23 browser source modules (`source/*.js`) plus `source/ui.css` into a single standalone HTML file (`index.html`) via `source/build.mjs`. No bundler or runtime npm dependency is used.
+Windward compiles 26 browser source modules (`source/*.js`) plus `source/ui.css` into a single standalone HTML file (`index.html`) via `source/build.mjs`. No bundler or runtime npm dependency is used.
 
-- **Critical inline script (`<script>`)**: 17 JS modules concatenated in strict load order (including `underwater.js`, `wildlife-core.js`, `audio-mix.js`, and `scale.js`), stripped of comments and redundant whitespace by `packCode()` (preserving identifier names for runtime stack traces and WGSL template semantics).
+- **Critical inline script (`<script>`)**: 20 JS modules concatenated in strict load order (including `underwater.js`, `wildlife-core.js`, `audio-mix.js`, `scale.js`, `explore.js`, `world-gen.js`, and `audio.js`), stripped of comments and redundant whitespace by `packCode()` (preserving identifier names for runtime stack traces and WGSL template semantics). Stage 12 moved plant meshes and the voice graph out of `app.js` without a render graph. Build `289bbfdc4d949306`.
 - **Deferred inline chunks (`<script type="text/plain" id="ww-deferred-*">`)**: 6 modules embedded inside inert `<script type="text/plain">` tags and evaluated on demand via `loadDeferred(id)` (`new Function(...)`) in `source/app.js`.
 - **HTML shell & CSS**: 3.6 KiB HTML shell + 9.2 KiB packed CSS (`source/ui.css`, 2.5 KiB gzip).
 - **Determinism**: `buildPage()` produces byte-identical output across repeated runs (`sha256:c9f5338ef236` on current HEAD), verified by `node source/build.mjs --check-repro` and `node source/health-gate.mjs`.
@@ -31,7 +31,10 @@ Windward compiles 23 browser source modules (`source/*.js`) plus `source/ui.css`
 | `insects.js` | secondary | inline | 33.1 KiB | 5.0 KiB | 12.3 KiB | Butterflies, dragonflies, fireflies & terrestrial pollinators |
 | `birds.js` | secondary | inline | 20.9 KiB | 1.6 KiB | 7.6 KiB | Avian flocking, soaring, perching, instanced wing animation |
 | `scale.js` | critical | inline | 1.1 KiB | 0.0 KiB | 0.5 KiB | Measured resolution and pass-pace scaler (`wwScaleStep`). Starts at the preset's full picture |
-| `app.js` | critical | inline | 187.0 KiB | 1.3 KiB | 62.3 KiB | Boot orchestration, scene/mesh gen, render loop, camera, UI, Web Audio |
+| `explore.js` | critical | inline | 2.3 KiB | 0.0 KiB | 1.0 KiB | Walk, swim, fly, and the phone stick/look wish |
+| `world-gen.js` | critical | inline | 43.1 KiB | 0.0 KiB | 15.1 KiB | Plant meshes, forest mask, scatter. Same functions as the old `app.js` block. Build `289bbfdc4d949306` |
+| `audio.js` | critical | inline | 15.5 KiB | 0.0 KiB | 4.7 KiB | Procedural surf, wind, wildlife, and weather voices |
+| `app.js` | critical | inline | 132.8 KiB | 1.3 KiB | 44.3 KiB | Boot, render loop, camera, placement, UI. Meshes and the voice graph are no longer in this file |
 | `stream.js` | critical | deferred* | 16.2 KiB | 0.0 KiB | 5.5 KiB | Terrain/grass LOD streaming manager |
 | `places-data.js` | secondary | deferred* | 3.6 KiB | 0.0 KiB | 1.6 KiB | Eight fixed viewpoints (Keys 1–8, Key 8 = wreck) and place metadata |
 | `deep-sea.js` | secondary | deferred* | 16.6 KiB | 0.0 KiB | 4.8 KiB | Deep-sea floor bathymetry & abyssal life |
@@ -131,9 +134,9 @@ The old boot created 31 render pipelines and 21 compute pipelines before the fir
 - `birds.js` and `insects.js` use the shared helpers. Flocking species carry `simNear` / `simMid` on the species row. Past `simNear` the neighbour scan is skipped. Frigates past `simMid` are carried with the flock. A shower lowers coastal flocks and perches dragonflies, butterflies, and bees. Moths stay up. The dry gust clamp is unchanged.
 - `fish.js` uses `wwSimBand`, `wwSimScale`, `wwInFrustum`, `wwBuildDraws`, and `wwWrapAngle`. The per-fish force integrator stays in `fish.js` (bed, predators, blocks). It is not the bird arrival steer. Verified by `source/wildlife-check.mjs`.
 
-### 4.5 Procedural Audio (`source/audio-mix.js`, `source/app.js`, `source/score.js`)
+### 4.5 Procedural Audio (`source/audio-mix.js`, `source/audio.js`, `source/score.js`)
 - 100% Web Audio API procedural synthesis: master bus, depth-modulated underwater lowpass filter, ocean surf & swell noise generators, wind resonance, bird/insect voices, thunder bursts, splash transients, and LFO-modulated stereo panning.
-- `wwAudioMix` is the bed-level reader of the shared state: `env.sea`, `env.v[1]`, and `envWindAt`, then place (shore, canopy, underwater). Clear-trade gains match the previous ocean, wind, and insect formulas. A storm raises the swell; rain on open water raises the hiss; a canopy moves that rain onto the leaf patter. Checked in `source/audio-mix-check.mjs`. Not a listen test.
+- `wwAudioMix` is the bed-level reader of the shared state: `env.sea`, `env.v[1]`, and `envWindAt`, then place (shore, canopy, underwater). Clear-trade gains match the previous ocean, wind, and insect formulas. A storm raises the swell; rain on open water raises the hiss; a canopy moves that rain onto the leaf patter. Checked in `source/audio-mix-check.mjs`. The voice graph itself is `source/audio.js`, locked by `source/audio-graph-check.mjs` (30 filters, not a listen test). The five air beds still ease the gain node, so their AudioParams stay at 0.
 - `source/score.js` loads lazily after Enter. It plays the written phrases. It does not read weather or the hour.
 
 ### 4.6 GPU Resource Footprint (Measured Across Presets on `a22f6ae5` + PR #119)
@@ -151,7 +154,7 @@ The old boot created 31 render pipelines and 21 compute pipelines before the fir
 
 - **Strengths:** Clean single-file output; zero runtime network/library risk; physically grounded ocean/shore/sky algorithms; turn-taking frame pacing; automated device-loss recovery; fast deterministic build (~2.9 s).
 - **Primary Structural Bottlenecks (tracked in `WINDWARD_TECHNICAL_DEBT.md`):**
-  1. `source/app.js` is a 5,756-line monolith combining boot, procedural geometry generation, audio synthesis, camera/UI, and the full render loop.
+  1. `source/app.js` is still the boot and the render loop (4,236 lines). Plant meshes and the voice graph now live in `world-gen.js` and `audio.js`. Placement, the sea mesh, and the pass list stayed. There is no render graph.
   2. First-frame pipeline compilation still dominates cold start (about 3.7–4.2 s of the SwiftShader `pipelines` mark after the split). Lightning, birds, fish, insects, and the ripple sim no longer compile before that mark.
   3. 4 of 6 `ww-deferred-*` chunks plus 29.5 KiB gzip `astro-data.js` still execute before frame 1.
   4. `?perf` mode hangs on headless SwiftShader due to `device.queue.onSubmittedWorkDone()` gating `scheduleFrame()` (documented in `WINDWARD_BENCHMARKS.md`).

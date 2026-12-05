@@ -9,7 +9,7 @@
  *   4. Deterministic build reproducibility (2x in-memory SHA-256 + disk match)
  *   5. Size-budget gate (warning / target / hard ceiling)
  *   6. WGSL static scan (reserved identifiers & ?: operator across all modules)
- *   7. Fast Node unit checks (wildlife-check, astro-check, stream-check, ocean-check, sky-check, light-check, terrain-zone-check, underwater-check, audio-mix-check, scale-check, explore-check)
+ *   7. Fast Node unit checks (wildlife-check, astro-check, stream-check, ocean-check, sky-check, light-check, terrain-zone-check, underwater-check, audio-mix-check, audio-graph-check, world-gen-check, scale-check, explore-check)
  *
  * Usage: node source/health-gate.mjs [--skip-repro] [--with-wgsl] [--json]
  */
@@ -85,14 +85,17 @@ function runNode(scriptRel, extraArgs = []) {
   }
   if (!existsSync(join(root, 'source', 'ui.css'))) issues.push('missing source/ui.css');
 
-  const appSrc = readFileSync(join(root, 'source', 'app.js'), 'utf8');
   const manifestIds = new Set(DEFERRED_MODULES.map((d) => d.id));
-  const referencedIds = new Set([...appSrc.matchAll(/ww-deferred-[a-z0-9-]+/g)].map((m) => m[0]));
+  const referencedIds = new Set();
+  for (const f of ALL_JS_FILES) {
+    const text = readFileSync(join(root, 'source', f), 'utf8');
+    for (const m of text.matchAll(/ww-deferred-[a-z0-9-]+/g)) referencedIds.add(m[0]);
+  }
   for (const id of referencedIds) {
-    if (!manifestIds.has(id)) issues.push(`app.js references unknown deferred chunk: ${id}`);
+    if (!manifestIds.has(id)) issues.push(`source references unknown deferred chunk: ${id}`);
   }
   for (const id of manifestIds) {
-    if (!referencedIds.has(id)) issues.push(`manifest deferred chunk unused in app.js: ${id}`);
+    if (!referencedIds.has(id)) issues.push(`manifest deferred chunk unused in source: ${id}`);
   }
   record(
     'manifest-integrity',
@@ -198,7 +201,7 @@ if (existsSync(join(root, 'source', 'security-gate.mjs'))) {
 }
 
 // 7. Fast Node unit checks
-for (const checkFile of ['source/wildlife-check.mjs', 'source/astro-check.mjs', 'source/stream-check.mjs', 'source/ocean-check.mjs', 'source/sky-check.mjs', 'source/light-check.mjs', 'source/terrain-zone-check.mjs', 'source/underwater-check.mjs', 'source/audio-mix-check.mjs', 'source/scale-check.mjs', 'source/explore-check.mjs']) {
+for (const checkFile of ['source/wildlife-check.mjs', 'source/astro-check.mjs', 'source/stream-check.mjs', 'source/ocean-check.mjs', 'source/sky-check.mjs', 'source/light-check.mjs', 'source/terrain-zone-check.mjs', 'source/underwater-check.mjs', 'source/audio-mix-check.mjs', 'source/audio-graph-check.mjs', 'source/world-gen-check.mjs', 'source/scale-check.mjs', 'source/explore-check.mjs']) {
   const name = checkFile.replace(/^source\/|\.mjs$/g, '');
   if (!existsSync(join(root, checkFile))) {
     record(name, false, `missing ${checkFile}`);

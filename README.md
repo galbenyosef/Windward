@@ -109,7 +109,9 @@ Capture helpers (`?tod=`, `?wx=`, `?shot=`, `?space=`, and related flags) are do
 | `source/fish.js` | Reef, coral, seagrass, fish |
 | `source/env.js` | Shared hour, sun/moon, weather, wind |
 | `source/insects.js` | Insects and flowering shrubs |
-| `source/app.js` | WebGPU app, camera, vegetation, audio |
+| `source/world-gen.js` | Plant meshes, forest mask, instance scatter |
+| `source/audio.js` | Procedural surf, wind, wildlife, and weather voices |
+| `source/app.js` | WebGPU app, camera, placement, and the frame |
 | `source/bench.js` | Repeatable fly-through benchmark |
 | `source/ui.css` | Overlay UI |
 | `source/build.mjs` | Packs the files above into `index.html` |

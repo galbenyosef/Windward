@@ -16,6 +16,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => readFileSync(join(root, rel), 'utf8');
 const islandSrc = read('source/island.js');
 const appSrc = read('source/app.js');
+const worldSrc = read('source/world-gen.js');
 const buildSrc = read('source/build.mjs');
 
 let failed = 0;
@@ -51,7 +52,7 @@ const zoneStart = appSrc.indexOf('// ZONE-TREE-BEGIN');
 const zoneEnd = appSrc.indexOf('// ZONE-TREE-END');
 if (zoneStart < 0 || zoneEnd < zoneStart) throw new Error('zone tree block missing');
 const zone = new Function(`${appSrc.slice(zoneStart, zoneEnd)}\nreturn { zoneTreeForms, pickZonedTree, nearestTreeForm, hash01 };`)();
-const forest = new Function(`${extractFn(appSrc, 'forestNoise')}\n${extractFn(appSrc, 'forestMask')}\n${extractFn(appSrc, 'smooth01')}\nreturn { forestMask, smooth01 };`)();
+const forest = new Function(`${extractFn(worldSrc, 'forestNoise')}\n${extractFn(worldSrc, 'forestMask')}\n${extractFn(worldSrc, 'smooth01')}\nreturn { forestMask, smooth01 };`)();
 
 const H = island.coastHeight;
 

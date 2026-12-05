@@ -54,7 +54,9 @@ const parts = [
   { file: 'birds.js', tier: 'secondary', delivery: 'inline', role: 'Tropical bird flocks & behaviors' },
   { file: 'scale.js', tier: 'critical', delivery: 'inline', role: 'Measured resolution and pass-pace scaler' },
   { file: 'explore.js', tier: 'critical', delivery: 'inline', role: 'Walk, swim, fly, and phone touch wish' },
-  { file: 'app.js', tier: 'critical', delivery: 'inline', role: 'Main app, passes, camera, audio, UI' },
+  { file: 'world-gen.js', tier: 'critical', delivery: 'inline', role: 'Plant meshes, forest mask, and instance scatter' },
+  { file: 'audio.js', tier: 'critical', delivery: 'inline', role: 'Procedural surf, wind, wildlife, and weather voices' },
+  { file: 'app.js', tier: 'critical', delivery: 'inline', role: 'Boot, passes, camera, and UI' },
 ];
 export const CRITICAL_MODULES = Object.freeze(parts);
 

@@ -13,6 +13,7 @@ const read = (rel) => readFileSync(join(root, rel), 'utf8');
 const mixSrc = read('source/audio-mix.js');
 const envSrc = read('source/env.js');
 const appSrc = read('source/app.js');
+const audioSrc = read('source/audio.js');
 
 const ctx = { Math, Number, Infinity };
 vm.createContext(ctx);
@@ -61,8 +62,8 @@ check('opening water amp is 1.05', /const WATER = \{ amp: 1\.05,/.test(appSrc));
 check('frame asks wwAudioMix', appSrc.includes('const mix = wwAudioMix({'));
 check('swell gain is the mix', appSrc.includes('audio.swell.gain.value = mix.swell'));
 check('retired swell expression is gone', !appSrc.includes('audio.swell.gain.value = sea * 0.2'));
-check('rain bed is the mix', appSrc.includes('rain.gain.value = s.mix.rainOpen'));
-check('patter bed is the mix', appSrc.includes('patter.gain.value = s.mix.patter'));
+check('rain bed is the mix', audioSrc.includes('rain.gain.value = s.mix.rainOpen'));
+check('patter bed is the mix', audioSrc.includes('patter.gain.value = s.mix.patter'));
 
 const rows = {};
 for (const m of envSrc.matchAll(/^\s{2}([a-z]+): \['[^']*', ([0-9.]+), ([0-9.]+), [0-9.]+, [0-9.]+, ([0-9.]+), ([0-9.]+)/gm)) {

@@ -1,0 +1,128 @@
+#!/usr/bin/env node
+// Plant meshes and the forest mask, after they left app.js.
+// Same seeds as the pre-split fingerprint. No GPU and no picture.
+import { readFileSync } from 'fs';
+import vm from 'vm';
+
+const root = new URL('./', import.meta.url);
+const app = readFileSync(new URL('./app.js', root), 'utf8');
+const build = readFileSync(new URL('./build.mjs', root), 'utf8');
+
+let failed = 0;
+function check(name, cond, detail) {
+  if (cond) console.log('ok  ' + name);
+  else {
+    failed++;
+    console.error('FAIL ' + name + (detail ? ' — ' + detail : ''));
+  }
+}
+
+const worldAt = build.indexOf("file: 'world-gen.js'");
+const audioAt = build.indexOf("file: 'audio.js'");
+const appAt = build.indexOf("file: 'app.js'");
+const underAt = build.indexOf("file: 'underwater.js'");
+check('world-gen and audio sit in the critical list, ahead of app.js', worldAt > 0 && audioAt > worldAt && appAt > audioAt);
+check('underwater.js stays in the critical list', underAt > 0 && underAt < worldAt);
+check('app.js no longer owns the mesh or audio constructors', !app.includes('function Mesh(') && !app.includes('function makePalm(') && !app.includes('function makeAudio(') && !app.includes('function smooth01('));
+check('placement and the sea height stay in app.js', app.includes('new Scatter(') && app.includes('function waveY(') && app.includes('makePalm('));
+check('vsShore and vsBreaker are still not compiled', app.includes('vsShore / vsBreaker stay in the shader') && !app.includes("entryPoint: 'vsShore'") && !app.includes("entryPoint: 'vsBreaker'"));
+
+function mix(h, n) {
+  const prime = 0x100000001b3n;
+  const mask = 0xffffffffffffffffn;
+  const x = BigInt(Math.round(Number(n) * 1e6)) & mask;
+  return ((h ^ x) * prime) & mask;
+}
+function meshKey(name, m) {
+  let h = 0xcbf29ce484222325n;
+  const parts = m.nrm ? [m.pos, m.nrm, m.col, m.sway, m.kind, m.uv, m.idx] : [m.pos, m.uv, m.idx];
+  for (const arr of parts) for (let i = 0; i < arr.length; i++) h = mix(h, arr[i]);
+  return name + '|' + m.pos.length + '|' + (m.idx ? m.idx.length : 0) + '|' + h.toString(16).padStart(16, '0');
+}
+
+const ctx = {
+  Math, Float32Array, Uint16Array, Uint32Array, Uint8Array, Int16Array, Int32Array, console,
+};
+vm.createContext(ctx);
+vm.runInContext(readFileSync(new URL('./island.js', root), 'utf8'), ctx, { filename: 'island.js' });
+vm.runInContext(readFileSync(new URL('./world-gen.js', root), 'utf8'), ctx, { filename: 'world-gen.js' });
+
+const expected = [
+  'palm3-0|77415|70158|cf8cd7d7f2415867',
+  'palm3-1|21915|16872|e06b33ff5466f61d',
+  'palm3-2|5265|3375|fe53992be7f4aa82',
+  'palm8-0|55110|51453|6313a6542aa615cb',
+  'tree31-0|11289|9396|6761f241a0479b79',
+  'tree31-1|8484|5688|ae365658b9372011',
+  'tree31-2|996|1260|b86eb8e2ba160d83',
+  'fern7|2403|1590|82d1d5925fd602dc',
+  'rock4-0|1926|3840|f577020842128bdc',
+  'rock4-1|486|960|8126821e5fa95c51',
+  'grass|243|168|208c2c842975dbfc',
+  'skiff|192|285|16c7f59a6dde2640',
+];
+const made = [
+  ['palm3-0', ctx.makePalm(3, 0)],
+  ['palm3-1', ctx.makePalm(3, 1)],
+  ['palm3-2', ctx.makePalm(3, 2)],
+  ['palm8-0', ctx.makePalm(8, 0)],
+  ['tree31-0', ctx.makeTree(31, 0)],
+  ['tree31-1', ctx.makeTree(31, 1)],
+  ['tree31-2', ctx.makeTree(31, 2)],
+  ['fern7', ctx.makeFern(7)],
+  ['rock4-0', ctx.makeRock(4, 0)],
+  ['rock4-1', ctx.makeRock(4, 1)],
+  ['grass', ctx.grassGeom()],
+  ['skiff', ctx.makeSkiff()],
+];
+made.forEach((pair, i) => {
+  check(pair[0] + ' matches the pre-split mesh', meshKey(pair[0], pair[1]) === expected[i], meshKey(pair[0], pair[1]));
+});
+
+const maskExpect = [
+  '0.410432000000',
+  '0.599578460794,0.410432000000,0.000000000000,0.042968750000,0.344499967712,0.381388979120',
+  '0.039744000000',
+  '0.282064673772,0.039744000000,0.150549515933,0.683593750000,0.252977324523,0.505954649045',
+  '0.000000000000',
+  '0.713727271342,0.000000000000,0.000000000000,0.000000000000,0.536186110562,0.536186110562',
+  '0.000000000000',
+  '0.000000000000,0.000000000000,0.722420080069,1.000000000000,0.001678624998,0.360776653113',
+];
+const points = [[0, 0, 3, 0.2], [40, -10, 2.2, 0.4], [-80, 20, 5, 0.1], [12, 12, 1.2, 0.8]];
+const masks = [];
+for (const p of points) {
+  masks.push(ctx.forestMask(p[0], p[1], p[2], p[3]).toFixed(12));
+  const e = ctx.ecoPrefs(p[0], p[1], p[2], p[3]);
+  masks.push([e.moist, e.shade, e.nearWater, e.beachEdge, e.jungle, e.cluster].map((v) => v.toFixed(12)).join(','));
+}
+check('forest mask and eco prefs match', masks.join(';') === maskExpect.join(';'));
+
+const sc = new ctx.Scatter();
+const id = sc.proto([ctx.makePalm(3, 0), ctx.makePalm(3, 1)], 10.5, [95, 240], [70, 210]);
+sc.add(id, 12, 1.5, -8, 0.4, 1.1, [1, 0.9, 0.8], 1, 0.7, 0.5);
+sc.add(id, 400, 2, 400, 0, 1, null, 1);
+sc.finish();
+const out = new Float32Array(64 * 12);
+const draws = sc.collect(out, 0, null, 12, 2, -8, 80, 0, []);
+check('one near palm draws, the far one does not', draws.end === 1 && draws.length === 5 && draws[0] === 0 && draws[1] === 70158 && draws[4] === 1);
+const want = [12, 1.5, -8, 0.4, 1.1, 1, 0, 0.7, 1, 0.9, 0.8, 0.5];
+let instOk = true;
+for (let i = 0; i < want.length; i++) if (Math.abs(out[i] - want[i]) > 1e-5) instOk = false;
+check('the drawn instance is the near palm', instOk);
+
+let ph = 0xcbf29ce484222325n;
+const prime = 0x100000001b3n;
+const mask64 = 0xffffffffffffffffn;
+const bytes = new Uint8Array(sc.packed.vert.buffer);
+for (let i = 0; i < bytes.length; i++) ph = ((ph ^ BigInt(bytes[i])) * prime) & mask64;
+for (let i = 0; i < sc.packed.idx.length; i++) {
+  ph = ((ph ^ BigInt(sc.packed.idx[i] & 255) ^ BigInt(sc.packed.idx[i] >>> 8)) * prime) & mask64;
+}
+check('packed palm bytes match', ph.toString(16).padStart(16, '0') === 'b7031763bef57f97', ph.toString(16));
+
+if (failed) {
+  console.error('world-gen-check FAIL (' + failed + ')');
+  process.exit(1);
+}
+console.log('world-gen-check passed (' + (expected.length + 7) + ' locks)');

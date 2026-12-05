@@ -2,6 +2,28 @@
 
 *Consolidates verified git commit history and the WINDWARD ∞∞ evolution record (superseding any separate `EVOLUTION_LOG`).*
 
+## Unreleased — `cursor/stage12-app-architecture-1dc5` (2026-12-04, WINDWARD ∞∞ Stage 12 architecture)
+
+One bounded batch, two measured extractions, from Origin `main` `d835b20923c76d1532936641418af3c05086b3c1`. Not an M1 Pro result and not a visual sign-off. The load gate is headless Chrome + SwiftShader, a software renderer.
+
+### What was wrong
+- `source/app.js` was 6,005 lines. Plant meshes and the voice graph sat in the same file as the render loop, so a vegetation edit and a graphics edit conflicted, and neither had a targeted test.
+
+### What changed
+- `source/world-gen.js` (1,369 lines) is the plant meshes, the forest mask, `smooth01`, and the scatter. Twelve archetype hashes, four forest samples, and one near-palm draw match the pre-split fingerprint. Packed 43.1 KiB, standalone gzip 15.1 KiB.
+- `source/audio.js` (409 lines) is the voice graph. A fake AudioContext sees 130 nodes and the same 30 stable filters. A clear noon sets the cicada bus to 0.032 and the bird amount to 0.5. Packed 15.5 KiB, standalone gzip 4.7 KiB.
+- `app.js` is 4,236 lines (packed 132.8 KiB, standalone gzip 44.3 KiB). It still places plants, builds the sea mesh, and encodes the passes. The deferred-chunk scan now reads every packed source file, because `ww-deferred-score` is referenced from `audio.js`.
+- No render graph. The pass list stays in `app.js`.
+
+### What did not change
+Open-sea η (travel correlation **0.861**), `vsShore` / `vsBreaker` (still uncompiled), the phone stick and look (`explore-check` unchanged), the caustic ridge hold, shoreline, reef, plant shadows, wreck viewpoints, `underwater.js` in the inline list, the security gate, and the 3-tier caps. The five air beds still ease the gain node, so those AudioParams stay at 0. Turning them onto the param would change the sound and was not done.
+
+### Size and gates
+- `criticalGzip` **231.532 → 231.377 KiB** (−159 bytes, build `289bbfdc4d949306`). Under the **250 KiB** target (**18.6 KiB** left) and the **1024 KiB** cap. Caps were not raised. `pageGzip` 260.0 KiB, `pageBrotli` 218.6 KiB. Warning tier remains (warn at 220 KiB).
+- `node source/health-gate.mjs`: 20/20, including `world-gen-check` and `audio-graph-check`.
+- `node source/wgsl-gate.mjs`: STATIC OK, LOAD OK `playing:true` on headless Chrome + SwiftShader (software renderer). Pipelines 5,226 ms, ready 5,252 ms. Heights 349 ms, planting 918 ms. Thermal `{n:10, cut:2, rise:2.3}`, device-loss recovery `attempts: 1`. Not an M1 Pro result. No still.
+- `node source/build.mjs` is the only rebuild of `index.html`.
+
 ## Unreleased — `cursor/stage12-ux-controls-63f7` (2026-12-04, WINDWARD ∞∞ Stage 12 UX)
 
 One bounded batch, two measured iterations, written from Origin `main` `7a0bd39` and rebased onto `e201702` so the caustic ridge hold stays. Not an M1 Pro result and not a visual sign-off. The load gate is headless Chrome + SwiftShader, a software renderer. The viewport numbers are a layout measurement, not a picture.
