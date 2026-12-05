@@ -335,6 +335,7 @@ export function buildPage({ dev = false, skipCompression = false } = {}) {
 <b>Hour</b><span>T opens the hours. Shift+T steps back.</span>
 <b>Weather</b><span>R opens the weather. Shift+R steps back.</span>
 <b>Sound</b><span>N music. X effects. M mutes.</span>
+<b>Position</b><span>The corner numbers are on. P hides them. Shift+P or Copy copies the line. Esc releases the mouse before a click.</span>
 <b>Bench</b><span>B times a fly-through. G flies the same path.</span>
 <b>Menu</b><span>Esc releases the mouse, then opens this card.</span>
 </div>
@@ -368,6 +369,11 @@ export function buildPage({ dev = false, skipCompression = false } = {}) {
 <button id="menubtn" type="button">Menu</button>
 <div id="hint">Click to look</div>
 <div id="stats" hidden></div>
+<aside id="poshud" aria-label="Position">
+<pre id="posread"></pre>
+<pre id="posline"></pre>
+<button type="button" id="poscopy">Copy</button>
+</aside>
 ${deferredHtml}
 <script>${js}</script>
 </body>
