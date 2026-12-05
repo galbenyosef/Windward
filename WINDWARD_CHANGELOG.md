@@ -2,6 +2,30 @@
 
 *Consolidates verified git commit history and the WINDWARD ∞∞ evolution record (superseding any separate `EVOLUTION_LOG`).*
 
+## Unreleased — `cursor/stage9-underwater-ecc9` (2026-12-04, WINDWARD ∞∞ Stage 9 underwater polish)
+
+One bounded batch from Origin `main` `94218fd`. CPU mirror in `source/underwater-check.mjs`. Not a discrete-GPU result and not a visual sign-off. SwiftShader is the software renderer on the gate load; it is not a picture.
+
+### What was wrong
+- `uwWaveFocus` finite-differenced capillary slope against the unrefracted tap while the offset samples sat at the refracted point. On a 0.22-slope 4.5 m wave the Laplacian RMSE was **0.0808** at 4 m and **0.1076** at 8 m. Centering the difference drops that to the forward-difference truncation, **0.0321** and **0.0469**.
+- God-ray curtains used their own sine mix. Pearson correlation with the caustic web was about **0** (max |r| **0.02**). The header already called the web shared.
+- The lateral shift used **0.26**. `sunUnder` uses **0.75**, so the matching factor is **1 − 3/4 = 0.25**. At 4 m on that capillary field the difference is **0.36 cm** mean, **0.47 cm** max.
+- Vegetation orbit decay used **0.24** and **0.055**. Airy k = 2π/λ is **0.2244** (28 m) and **0.03491** (180 m). At 20 m the swell orbit was **0.669×** the Airy amplitude.
+
+### What changed
+- The capillary derivative and the packed curvature both read the refracted tap (`gC0`).
+- `uwGodRays` calls `uwLensWeb`, the same filament field as the caustics. `pow(web, 1.75)` keeps the old shaft curve. **0.66** puts the unscaled shaft mean back on the retired mix (check-grid ratio **0.657**). Beam-mean ratio after the smoothstep is **1.055**. Correlation with the web is **0.757** minimum; the retired mix stays at max |r| **0.014**. The march adds the swell tap the web needs for that refraction offset; the derivative stays on the caustic path.
+- Orbit decay is `exp(-depth * 0.2244)` and `exp(-depth * 0.03491)`. The extra lagoon oscillation (`0.14`) is unchanged. Open-sea η, `vsShore` / `vsBreaker`, and the Snell window are unchanged.
+
+### Size and gates
+- `criticalGzip` **228.786 → 228.821 KiB** (+36 bytes, build `3ba02b01752ce808`). Under the **250 KiB** target and the **1024 KiB** cap. Caps were not raised. `pageGzip` 257.4 KiB, `pageBrotli` 216.4 KiB. Warning tier remains (warn at 220 KiB).
+- `node source/health-gate.mjs`: 15/15, including `underwater-check` and `ocean-check` (travel correlation **0.861**). `vsShore` and `vsBreaker` stay uncompiled. `underwater.js` stays inline.
+- `node source/wgsl-gate.mjs`: STATIC OK, LOAD OK `playing:true` on headless Chrome + SwiftShader (software renderer). Pipelines 5876 ms, ready 5905 ms. Thermal `{n:10, cut:2, rise:2.3}`, device-loss recovery `attempts: 1`. Not an M1 Pro result.
+- `node source/build.mjs` is the only rebuild of `index.html`.
+
+### Not claimed
+A before/after still of viewpoint 6 (reef, eye at y = −4.52 m) reached `playing` and started the readback copy on SwiftShader, at 691×326. `window.__png` never arrived within 150 seconds on either the baseline or this build. Stills failed. No Apple M1 Pro number. No visual sign-off. The numbers above are the implementer's CPU mirror, not an independent review.
+
 ## Unreleased — `cursor/stage8-wildlife-ecosystem-126c` (2026-12-04, WINDWARD ∞∞ Stage 8 living wildlife)
 
 One bounded batch from `origin/main` `a448855`. Counts are in `source/wildlife-check.mjs`. Not a discrete-GPU result and not a visual sign-off. SwiftShader is a software renderer here.

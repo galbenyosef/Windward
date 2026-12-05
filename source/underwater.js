@@ -5,48 +5,68 @@
 const UW_ROCK = 4, UW_CORAL = 8, UW_LEAF = 2;
 
 const UNDERWATER_WGSL = `
-// ---- Real spectral-FFT wave-lens focusing (shared by caustics and volumetric god rays).
-// Samples oceanArr (@group(0) @binding(13)) layers 1 (180m swell), 3 (28m chop), 5 (4.5m capillary).
-// Returns (focusIntensity, fineCrest, chopSlopeLen, swellCurv).
-fn uwWaveFocus(xz: vec2<f32>, depth: f32) -> vec4<f32> {
+// ---- Spectral wave-lens. uwLensWeb is the filament field shared by caustics and god rays.
+// Samples oceanArr layers 1 (180m swell slope), 3 (28m chop slope), 5 (4.5m capillary slope).
+struct UwWeb {
+  web: f32,
+  slopeLen: f32,
+  fftLens: f32,
+  ocnZ: f32,
+  ocnW: f32,
+  rx: f32,
+  rz: f32,
+}
+
+fn uwLensWeb(xz: vec2<f32>, depth: f32) -> UwWeb {
+  var o: UwWeb;
   let r = oceanRot(xz);
-  // Real 3-cascade spectral slopes & curvature from oceanArr
   let gCap = oceanTapArr(oceanArr, 5, r * (1.0 / 4.5));
   let gChp = oceanTapArr(oceanArr, 3, r * (1.0 / 28.0));
   let gOcn = oceanTapArr(oceanArr, 1, r * (1.0 / 180.0));
-  // 1-step Snell refraction warp (n_air/n_water ~ 0.75 => lateral shift ~ depth * 0.25 * slope)
+  // sunUnder refracts with 0.75 = 3/4, so the lateral shift is depth * slope * (1 - 3/4).
   let slope = gCap.xy * 0.62 + gChp.xy * 0.55 + gOcn.xy * 0.35;
-  let refractOff = slope * clamp(depth, 0.15, 7.5) * 0.26;
+  let refractOff = slope * clamp(depth, 0.15, 7.5) * 0.25;
   let rW = oceanRot(xz + refractOff);
-  // Finite-difference ray convergence Jacobian on the 4.5m capillary + 28m chop cascades
-  let eps = mix(0.11, 0.42, sat(depth / 12.0));
-  let gCx = oceanTapArr(oceanArr, 5, (rW + vec2<f32>(eps, 0.0)) * (1.0 / 4.5));
-  let gCz = oceanTapArr(oceanArr, 5, (rW + vec2<f32>(0.0, eps)) * (1.0 / 4.5));
-  let gCh = oceanTapArr(oceanArr, 3, rW * (1.0 / 28.0));
-  let dSx = (gCx.x - gCap.x) / eps;
-  let dSz = (gCz.y - gCap.y) / eps;
-  // Converging wave troughs (positive Laplacian / curvature) focus light into bright cusps
-  let convCap = sat(0.45 * (-(dSx + dSz) * clamp(depth, 0.25, 4.5) * 0.32 + gCap.w * 1.45 + gCap.z * 0.85));
-  let convChp = sat(gCh.w * 1.35 + gCh.z * 0.95);
-  let convOcn = sat(gOcn.w * 1.1 + gOcn.z * 0.7);
-  // Subtle high-frequency harmonic capillary filament driven by real FFT phase/slope (no whirlpool)
   let t = F.time;
   let dir = vec2<f32>(cos(F.ctrl.w), sin(F.ctrl.w));
   let uq = vec2<f32>(dot(xz + refractOff, dir), dot(xz + refractOff, vec2<f32>(-dir.y, dir.x)));
   let cell = mix(0.48, 1.05, sat(depth / 10.0));
   let pA = uq / (1.85 * cell) + gCap.xy * 0.45;
   let pB = vec2<f32>(uq.x * 0.82 - uq.y * 0.57, uq.x * 0.57 + uq.y * 0.82) / (1.42 * cell) + gChp.xy * 0.38;
-  // Two-octave wave-interference caustic web (Voronoi-like bright thin ridges, dark bowls)
   let w1 = abs(sin(pA.x * 3.1 + t * 1.15 + sin(pA.y * 2.6 - t * 0.85) * 0.95)
              + sin(pA.y * 3.3 - t * 0.95 + cos(pA.x * 2.4 + t * 0.72) * 0.92));
   let w2 = abs(sin(pB.x * 3.7 - t * 1.32 + cos(pB.y * 3.1 + t * 1.05) * 0.88)
              + sin(pB.y * 3.5 + t * 1.18 + sin(pB.x * 2.9 - t * 0.92) * 0.88));
   let ridge1 = pow(sat(1.0 - w1 * 0.52), mix(3.8, 1.9, sat(depth / 11.0)));
   let ridge2 = pow(sat(1.0 - w2 * 0.52), mix(3.4, 1.7, sat(depth / 11.0)));
-  let web = sat(ridge1 * 0.75 + ridge2 * 0.65 + ridge1 * ridge2 * 1.65);
+  o.web = sat(ridge1 * 0.75 + ridge2 * 0.65 + ridge1 * ridge2 * 1.65);
+  o.slopeLen = length(slope);
+  o.fftLens = sat(0.32 + gChp.w * 1.85 + gChp.z * 1.15 + gCap.w * 1.25 + length(gCap.xy) * 0.85);
+  o.ocnZ = gOcn.z;
+  o.ocnW = gOcn.w;
+  o.rx = rW.x;
+  o.rz = rW.y;
+  return o;
+}
+
+// Returns (focused, web, slopeLen, chop+swell convergence).
+fn uwWaveFocus(xz: vec2<f32>, depth: f32) -> vec4<f32> {
+  let w = uwLensWeb(xz, depth);
+  let rW = vec2<f32>(w.rx, w.rz);
+  // Capillary slope derivative at the refracted point. The old center tap was the unrefracted sample.
+  let eps = mix(0.11, 0.42, sat(depth / 12.0));
+  let gC0 = oceanTapArr(oceanArr, 5, rW * (1.0 / 4.5));
+  let gCx = oceanTapArr(oceanArr, 5, (rW + vec2<f32>(eps, 0.0)) * (1.0 / 4.5));
+  let gCz = oceanTapArr(oceanArr, 5, (rW + vec2<f32>(0.0, eps)) * (1.0 / 4.5));
+  let gCh = oceanTapArr(oceanArr, 3, rW * (1.0 / 28.0));
+  let dSx = (gCx.x - gC0.x) / eps;
+  let dSz = (gCz.y - gC0.y) / eps;
+  let convCap = sat(0.45 * (-(dSx + dSz) * clamp(depth, 0.25, 4.5) * 0.32 + gC0.w * 1.45 + gC0.z * 0.85));
+  let convChp = sat(gCh.w * 1.35 + gCh.z * 0.95);
+  let convOcn = sat(w.ocnW * 1.1 + w.ocnZ * 0.7);
   let fftMod = 0.62 + 0.95 * convCap + 0.68 * convChp + 0.35 * convOcn;
-  let focused = web * fftMod + pow(sat(convCap * 0.72 + convChp * 0.55), 1.8) * 0.65;
-  return vec4<f32>(focused, web, length(slope), convChp + convOcn * 0.5);
+  let focused = w.web * fftMod + pow(sat(convCap * 0.72 + convChp * 0.55), 1.8) * 0.65;
+  return vec4<f32>(focused, w.web, w.slopeLen, convChp + convOcn * 0.5);
 }
 
 // Chromatically-dispersed spectral-FFT caustics (fixed sun projection sign: surf = p.xz + L.xz * d / L.y).
@@ -115,18 +135,9 @@ fn uwGodRays(rd: vec3<f32>, farIn: f32, jit: f32) -> vec3<f32> {
     let p = F.camPos + rd * t;
     let deep = max(-p.y, 0.04);
     let sxz = p.xz + sr.xz * (deep / max(sr.y, 0.22));
-    // Real spectral FFT wave focusing at the surface point feeding this ray segment
-    let r = oceanRot(sxz);
-    let gChp = oceanTapArr(oceanArr, 3, r * (1.0 / 28.0));
-    let gCap = oceanTapArr(oceanArr, 5, r * (1.0 / 4.5));
-    // Coherent sunlit curtain bands from 28m chop + finer shimmering shafts from 4.5m capillary
-    let dir = vec2<f32>(cos(F.ctrl.w), sin(F.ctrl.w));
-    let uq = vec2<f32>(dot(sxz, dir), dot(sxz, vec2<f32>(-dir.y, dir.x)));
-    let waveBand = 0.5 + 0.5 * sin(uq.x * 0.72 + gChp.x * 2.8 + tNow * 0.65);
-    let waveCross = 0.5 + 0.5 * sin(uq.y * 0.58 - gChp.y * 2.4 - tNow * 0.48 + sin(uq.x * 0.34) * 1.4);
-    let fineShaft = 0.5 + 0.5 * sin((uq.x * 1.45 + uq.y * 0.95) + gCap.x * 3.6 + tNow * 1.05);
-    let fftLens = sat(0.32 + gChp.w * 1.85 + gChp.z * 1.15 + gCap.w * 1.25 + length(gCap.xy) * 0.85);
-    let shaft = pow(sat(waveBand * (0.45 + 0.55 * waveCross) * 0.65 + fineShaft * 0.45), 1.75) * fftLens;
+    // Same filament field as the caustic web. 0.66 restores the retired sine mix's shaft mean.
+    let lens = uwLensWeb(sxz, deep);
+    let shaft = pow(sat(lens.web), 1.75) * lens.fftLens * 0.66;
     let beam = smoothstep(0.14, 0.92, shaft);
     // Terrain/cliff/reef shadow occlusion + clouds (sampled every step — fast single depth compare)
     let sh = sunShadow(p) * cloudShade(sxz, 0.0);
@@ -291,9 +302,9 @@ fn uwWaveOrbit(baseXZ: vec2<f32>, depth: f32) -> vec3<f32> {
   let dChp = oceanTapArr(oceanArr, 2, r * (1.0 / 28.0));
   let dOcn = oceanTapArr(oceanArr, 0, r * (1.0 / 180.0));
   let gChp = oceanTapArr(oceanArr, 3, r * (1.0 / 28.0));
-  // Physical Airy-wave orbital decay with depth: short chop decays fast (e^-0.24d), long swell persists (e^-0.05d)
-  let decayChp = exp(-depth * 0.24);
-  let decayOcn = exp(-depth * 0.055);
+  // Airy orbital decay e^{-k d}, k = 2π/λ, for the 28 m chop and the 180 m swell.
+  let decayChp = exp(-depth * 0.2244);
+  let decayOcn = exp(-depth * 0.03491);
   // Rotate ocean-local displacement back to world XZ
   let ang = -F.ctrl.w;
   let ca = cos(ang); let sa = sin(ang);

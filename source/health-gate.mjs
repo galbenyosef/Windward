@@ -9,7 +9,7 @@
  *   4. Deterministic build reproducibility (2x in-memory SHA-256 + disk match)
  *   5. Size-budget gate (warning / target / hard ceiling)
  *   6. WGSL static scan (reserved identifiers & ?: operator across all modules)
- *   7. Fast Node unit checks (wildlife-check, astro-check, stream-check, ocean-check, sky-check, light-check, terrain-zone-check)
+ *   7. Fast Node unit checks (wildlife-check, astro-check, stream-check, ocean-check, sky-check, light-check, terrain-zone-check, underwater-check)
  *
  * Usage: node source/health-gate.mjs [--skip-repro] [--with-wgsl] [--json]
  */
@@ -198,7 +198,7 @@ if (existsSync(join(root, 'source', 'security-gate.mjs'))) {
 }
 
 // 7. Fast Node unit checks
-for (const checkFile of ['source/wildlife-check.mjs', 'source/astro-check.mjs', 'source/stream-check.mjs', 'source/ocean-check.mjs', 'source/sky-check.mjs', 'source/light-check.mjs', 'source/terrain-zone-check.mjs']) {
+for (const checkFile of ['source/wildlife-check.mjs', 'source/astro-check.mjs', 'source/stream-check.mjs', 'source/ocean-check.mjs', 'source/sky-check.mjs', 'source/light-check.mjs', 'source/terrain-zone-check.mjs', 'source/underwater-check.mjs']) {
   const name = checkFile.replace(/^source\/|\.mjs$/g, '');
   if (!existsSync(join(root, checkFile))) {
     record(name, false, `missing ${checkFile}`);
