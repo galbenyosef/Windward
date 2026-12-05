@@ -4,6 +4,31 @@
 
 The 16-hex `buildId` printed by `source/build.mjs` is an FNV-1a fingerprint of the page bytes. It is not SHA-256. The page digest is the 64-hex SHA-256 of `index.html`.
 
+## Unreleased — deep-floor squares (2026-12-05)
+
+Not a visual sign-off. The stills are headless Chrome on SwiftShader, a software renderer. Jordan's discrete GPU has not seen this page. This did not merge and did not push Pages.
+
+The live page (Origin `44a0834`, Pages bytes SHA-256 `5ef5be46f1f68f8256529aef357d4ab793d156ff3455f4282c9aef495fdc6a4e`) still draws a grid of rounded squares on a close view of a 13 m floor. Freezing the caustic cell, which the previous ridge hold had left growing from **0.48** to **1.05** by 10 m, did not remove that grid: mean absolute luminance against the live still was **0.011**, and **3.4%** of pixels moved by more than 8/255. The grid that survives is the gravel. At that pose the apron is mostly cobbles (`gravelW` about **0.79**), the sand ripples have already faded, and `q * 3.8` is a **26 cm** voronoi tile with a dark gap and a domed normal. The same web was still a second problem: a 12 m cell that grows to **1.05** widens the bright run from **0.70 m** to **1.40 m** (p90 of `web > 0.65`), on the floor through `uwCaustic` and on the surface view through `uwGodRays`.
+
+### What changed
+- `uwLensWeb` cell pitch stays **0.48**. The fade pitch in `uwCaustic` stays **0.38**. Filament power stays **1.42**. God-ray gain stays **0.66**. Ridge exponents stay **3.8** and **3.4**.
+- Cobble pitch is `mix(3.8, 9.5, smoothstep(4.0, 9.0, depth))`. Shallow aprons stay 26 cm. By 9 m the stone is a pebble.
+- Deep silt grain is two crossed octaves instead of one `n2` at **1.45/m**. Rock cracks and shelf normals are warped off the world axes. Below **4 m** the flat-floor detail sample is crossed and tightened (`1.7` → `3.6`, `5.5` → `8.0`). Above **−4 m** that sample is the old one.
+
+### This run (2026-12-05, afternoon, America/New_York)
+
+Page SHA-256 `04cb86add3e9b978e9992a557a2a53c2181eff6ad8cc5fb569e3a88fd00d494e`. Build id `498fc39ee626c4ab` (FNV-1a). `criticalGzip` **231.6 KiB**, **18.4 KiB** under the **250 KiB** target, under the **1024 KiB** cap. Caps were not raised. Status `warn`.
+
+| Gate | Result |
+| --- | --- |
+| `node source/build.mjs` | exit 0, id `498fc39ee626c4ab` |
+| `node source/underwater-check.mjs` | passed. p90 bright run **0.70 m** at 0.5 m and at 12 m. The retired growth is **1.40 m** at 12 m |
+| `node source/health-gate.mjs` | **20/20** |
+| `node source/wgsl-gate.mjs` | STATIC OK, LOAD OK `playing:true`. Ready **5,375 ms**. Pipelines **5,347 ms**. Device-loss `attempts: 1` |
+| `node source/budget-gate.mjs` | passed, `status=warn`. `pageGzip` **260.2 KiB**. `pageBrotli` **218.8 KiB** |
+
+SwiftShader stills, 360×131, pose `cam=224,-10.8,132` pitch **−1.4** over a bed of **−13.0 m**, and the shallow control `cam=144,-1.15,-28` over a bed of **−2.2 m**. The close floor moved: mean absolute luminance **0.029**, **36.5%** of pixels by more than 8/255, and the description of that frame went from a grid of large rounded squares to a fine pebble texture. The shallow frame is still a field of bright caustic filaments (mean absolute luminance **0.036** against the live shallow still, because the cell no longer grows at 2 m either). The caustic debug of the same close pose moved by **0.164**. These are software frames.
+
 ## Unreleased — `cursor/stage14-integration-validation-dbd0` (2026-12-04, WINDWARD ∞∞ Stage 14 integration)
 
 One bounded batch from Origin `main` `8ce2d4464bf5d8855a12acbb2b93fbb9e77f9313`. The page bytes are the Stage 13 page. No product change. Not an M1 Pro result and not a visual sign-off. Headless Chrome + SwiftShader is a software renderer. This run did not push Pages and did not merge.

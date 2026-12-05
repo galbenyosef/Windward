@@ -30,17 +30,21 @@ fn uwLensWeb(xz: vec2<f32>, depth: f32) -> UwWeb {
   let t = F.time;
   let dir = vec2<f32>(cos(F.ctrl.w), sin(F.ctrl.w));
   let uq = vec2<f32>(dot(xz + refractOff, dir), dot(xz + refractOff, vec2<f32>(-dir.y, dir.x)));
-  let cell = mix(0.48, 1.05, sat(depth / 10.0));
+  // Pitch stays at the shallow cell. It used to grow from 0.48 to 1.05 by 10 m.
+  // Ridge width is a fixed fraction of the cell, so that growth turned the net
+  // into metre-wide white bands: on the floor through uwCaustic, and on the
+  // surface view through uwGodRays, which samples this same web. The exponents
+  // below already stay 3.8 and 3.4; holding them did not hold the band width.
+  let cell = 0.48;
   let pA = uq / (1.85 * cell) + gCap.xy * 0.45;
   let pB = vec2<f32>(uq.x * 0.82 - uq.y * 0.57, uq.x * 0.57 + uq.y * 0.82) / (1.42 * cell) + gChp.xy * 0.38;
   let w1 = abs(sin(pA.x * 3.1 + t * 1.15 + sin(pA.y * 2.6 - t * 0.85) * 0.95)
              + sin(pA.y * 3.3 - t * 0.95 + cos(pA.x * 2.4 + t * 0.72) * 0.92));
   let w2 = abs(sin(pB.x * 3.7 - t * 1.32 + cos(pB.y * 3.1 + t * 1.05) * 0.88)
              + sin(pB.y * 3.5 + t * 1.18 + sin(pB.x * 2.9 - t * 0.92) * 0.88));
-  // cell above is what grows with depth, so the network enlarges. The exponent
-  // used to fall from 3.8/3.4 to 1.9/1.7 by 11 m. That widened each ridge until
-  // the lattice cells filled into white plates, on the floor through uwCaustic
-  // and on the surface view through uwGodRays, which samples this same web.
+  // Exponents stay 3.8 and 3.4. They used to fall to 1.9/1.7 by 11 m, which
+  // filled the cells. Cell pitch no longer grows either: that was the remaining
+  // way a ridge became a plate.
   let ridge1 = pow(sat(1.0 - w1 * 0.52), 3.8);
   let ridge2 = pow(sat(1.0 - w2 * 0.52), 3.4);
   o.web = sat(ridge1 * 0.75 + ridge2 * 0.65 + ridge1 * ridge2 * 1.65);
@@ -80,7 +84,9 @@ fn uwCaustic(p: vec3<f32>, foot: f32) -> vec3<f32> {
   let L = sunUnder();
   // Trace UP along refracted sun ray to the water surface directly above
   let surf = p.xz + L.xz * (depth / max(L.y, 0.22));
-  let cell = mix(0.38, 0.95, sat(depth / 9.0));
+  // Fade pitch matches the 0.48 m web. It used to grow to 0.95 by 9 m, which
+  // kept a coarse net sharp. The web no longer coarsens, so neither does this.
+  let cell = 0.38;
   let seen = sat(1.85 - foot / (0.34 * cell));
   var net = vec3<f32>(0.32, 0.36, 0.38);
   if (seen > 0.005) {
@@ -90,8 +96,9 @@ fn uwCaustic(p: vec3<f32>, foot: f32) -> vec3<f32> {
     let fG = uwWaveFocus(surf, depth);
     let fB = uwWaveFocus(surf - disp * 1.15, depth);
     var rgb = vec3<f32>(fR.x, fG.x, fB.x);
-    // Crisp sunlit filaments on shallow sand/coral, broadening softly with depth
-    let crisp = mix(1.42, 0.95, sat(depth / 10.0));
+    // Crispness stays at the shallow filament. It used to fall to 0.95 by 10 m,
+    // and pow() below 1 lifts the cell interiors into soft squares.
+    let crisp = 1.42;
     rgb = pow(max(rgb, vec3<f32>(0.0)), vec3<f32>(crisp)) * mix(2.35, 1.15, sat(depth / 12.0));
     // Subtle iridescent turquoise-gold prism tint on bright caustic cusps
     let cusp = sat((fG.x - 0.55) * 1.6);
@@ -181,7 +188,12 @@ fn uwSeabedShade(wp: vec3<f32>, nIn: vec3<f32>, slope: f32, foot: f32, albIn: ve
   let macroA = n2(bq * 0.045 + vec2<f32>(2.1, 4.7));
   let macroB = n2(bq * 0.095 + vec2<f32>(9.4, 3.2));
   let midN = n2(q * 0.28 + vec2<f32>(1.3, 7.6));
-  let fineN = n2(q * 1.45 + vec2<f32>(6.2, 2.8));
+  // Two crossed octaves, about 0.3 m. One n2 at 1.45/m was a 0.7 m square lattice
+  // aligned to the world axes, and it is the grain the deep silt and rock ride on
+  // after the sand ripples have faded. That lattice read as checked boxes.
+  let fineA = n2(q * 3.6 + vec2<f32>(6.2, 2.8));
+  let fineB = n2(vec2<f32>(q.y * 2.9 - q.x * 1.1, q.x * 2.4 + q.y * 1.6) + vec2<f32>(1.7, 8.4));
+  let fineN = fineA * 0.58 + fineB * 0.42;
   let microN = n2(q * 6.8 + vec2<f32>(3.1, 9.4));
   let nearK = sat(1.65 - foot * 16.0);
 
@@ -229,7 +241,10 @@ fn uwSeabedShade(wp: vec3<f32>, nIn: vec3<f32>, slope: f32, foot: f32, albIn: ve
   let siltCol = mix(vec3<f32>(0.36, 0.40, 0.34), vec3<f32>(0.48, 0.49, 0.40), midN) * (0.88 + 0.22 * fineN);
 
   // --- Coral rubble & pebble gravel (cellular multi-size cobbles + relief normals)
-  let pq1 = q * 3.8;
+  // 3.8/m is a 26 cm cobble. Past 4 m the sand ripples are gone and those cobbles
+  // read as rounded squares, so the pitch tightens to a pebble.
+  let gScale = mix(3.8, 9.5, smoothstep(4.0, 9.0, depth));
+  let pq1 = q * gScale;
   let pc1 = floor(pq1);
   let pf1 = pq1 - pc1;
   var minD = 9.0;
@@ -260,11 +275,18 @@ fn uwSeabedShade(wp: vec3<f32>, nIn: vec3<f32>, slope: f32, foot: f32, albIn: ve
   // --- Rocky submarine shelves, terraced limestone strata, and fracture cracks
   let strata = sin(wp.y * 6.5 + n2(q * 0.65) * 4.2 + midN * 2.0);
   let ledgeStep = smoothstep(-0.35, 0.45, strata);
-  let crack = smoothstep(0.06, 0.0, abs(n2(q * 1.65 + vec2<f32>(wp.y * 0.8, 0.0)) - 0.5));
+  // Warped. A single n2 at 1.65/m draws the 0.5 contour as a square cell network.
+  var cq = vec2<f32>(q.x * 1.2 + q.y * 1.15, -q.x * 0.85 + q.y * 1.35);
+  cq += vec2<f32>(n2(q * 0.5), n2(q * 0.5 + vec2<f32>(3.3, 6.1))) * 1.8;
+  let crack = smoothstep(0.06, 0.0, abs(n2(cq + vec2<f32>(wp.y * 0.8, 0.0)) - 0.5));
   let rockBase = mix(vec3<f32>(0.22, 0.25, 0.26), vec3<f32>(0.42, 0.41, 0.36), ledgeStep * 0.7 + fineN * 0.3);
   let rockCol = rockBase * (0.72 + 0.42 * fineN) * (1.0 - crack * 0.48);
   if (rockW > 0.02) {
-    let rq = q * 2.2 + vec2<f32>(wp.y * 1.1, 0.0);
+    // Rotated and warped. The old shelf sample was an axis-aligned lattice, so
+    // normals caught the light as a square grid once the floor was deep enough for rock.
+    var rq = vec2<f32>(q.x * 1.55 + q.y * 1.35, -q.x * 1.15 + q.y * 1.72);
+    rq += vec2<f32>(n2(q * 0.41 + vec2<f32>(2.2, 7.1)), n2(q * 0.41 + vec2<f32>(8.4, 1.3))) * 1.7;
+    rq += vec2<f32>(wp.y * 1.1, 0.0);
     let r0 = n2(rq);
     let rx = n2(rq + vec2<f32>(0.18, 0.0)) - r0;
     let rz = n2(rq + vec2<f32>(0.0, 0.18)) - r0;

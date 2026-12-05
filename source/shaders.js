@@ -769,11 +769,20 @@ struct GeoV {
     ));
   }
   let slope = sat(1.0 - n.y);
-  let b = n2(in.world.xz * 1.7) - n2(in.world.xz * 1.7 + vec2<f32>(0.4, 0.1));
-  n = normalize(n + vec3<f32>(b, 0.0, n2(in.world.xz * 1.7 + vec2<f32>(2.0, 0.0)) - 0.5) * (0.18 + slope * 0.55));
-  let g0 = n2(in.world.xz * 5.5);
-  let gx = n2(in.world.xz * 5.5 + vec2<f32>(0.18, 0.0)) - g0;
-  let gz = n2(in.world.xz * 5.5 + vec2<f32>(0.0, 0.18)) - g0;
+  // On a flat floor these two noises are axis-aligned. Each cell then tilts as one
+  // rounded square, and that is what is left once the sand ripples have faded.
+  // Above -4 m the sample is the original one. Deeper, it is crossed and tightened.
+  let deepK = smoothstep(-4.0, -8.0, in.world.y);
+  let axisQ = in.world.xz;
+  let crossedQ = vec2<f32>(axisQ.x * 0.80 + axisQ.y * 0.62, -axisQ.x * 0.55 + axisQ.y * 0.84);
+  let detailQ = mix(axisQ, crossedQ, deepK);
+  let detailF = mix(1.7, 3.6, deepK);
+  let grainF = mix(5.5, 8.0, deepK);
+  let b = n2(detailQ * detailF) - n2(detailQ * detailF + vec2<f32>(0.4, 0.1));
+  n = normalize(n + vec3<f32>(b, 0.0, n2(detailQ * detailF + vec2<f32>(2.0, 0.0)) - 0.5) * (0.18 + slope * 0.55));
+  let g0 = n2(detailQ * grainF);
+  let gx = n2(detailQ * grainF + vec2<f32>(0.18, 0.0)) - g0;
+  let gz = n2(detailQ * grainF + vec2<f32>(0.0, 0.18)) - g0;
   n = normalize(n + vec3<f32>(gx, 0.0, gz) * (1.0 - slope) * 0.55);
   if (slope > 0.32) {
     let rq = in.world.xz * 2.7 + vec2<f32>(in.world.y * 0.9, 0.0);

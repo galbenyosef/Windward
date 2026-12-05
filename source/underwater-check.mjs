@@ -6,6 +6,9 @@
  *   capillary slope derivative centered on the unrefracted tap
  *   god-ray curtains from a sine mix that does not follow the caustic web
  *   ridge exponent falling to 1.9 by 11 m, which filled the lattice into plates
+ *   cell pitch growing from 0.48 to 1.05 by 10 m, which stretched the ridges into plates
+ *   crispness falling to 0.95 by 10 m, which lifted the cell interiors
+ *   a fixed 26 cm cobble, and the axis-aligned floor lattices, which read as squares once the ripples fade
  *   vegetation orbit decay e^{-0.24 d} and e^{-0.055 d} instead of e^{-k d}
  *
  * SwiftShader is not involved. This does not sign off a look.
@@ -91,14 +94,15 @@ function fdRmse(depth, snell, centerAtLens) {
   return Math.sqrt(se / n);
 }
 
-function webAt(x, z, depth, time, ang, exp1, exp2) {
+function webAt(x, z, depth, time, ang, exp1, exp2, grow) {
   const g = slopeCap(x, z);
   const dirx = Math.cos(ang), diry = Math.sin(ang);
   const scale = 0.62 * clamp(depth, 0.15, 7.5) * 0.25;
   const qx = x + g.sx * scale, qz = z + g.sz * scale;
   const uqX = qx * dirx + qz * diry;
   const uqY = qx * -diry + qz * dirx;
-  const cell = mix(0.48, 1.05, sat(depth / 10));
+  // Shipped pitch is 0.48 at every depth. grow=true is the retired 0.48→1.05 ramp.
+  const cell = grow ? mix(0.48, 1.05, sat(depth / 10)) : 0.48;
   const pAx = uqX / (1.85 * cell) + g.sx * 0.45;
   const pAy = uqY / (1.85 * cell) + g.sz * 0.45;
   const pBx = (uqX * 0.82 - uqY * 0.57) / (1.42 * cell);
@@ -225,6 +229,44 @@ assert(retiredFill > deepFill * 1.45, `collapsed 1.9/1.7 exponents filled ${(ret
 assert(uw.includes('pow(sat(1.0 - w1 * 0.52), 3.8)'), 'first ridge exponent stays 3.8');
 assert(uw.includes('pow(sat(1.0 - w2 * 0.52), 3.4)'), 'second ridge exponent stays 3.4');
 assert(!uw.includes('mix(3.8, 1.9'), 'exponent no longer collapses toward 1.9');
+
+// Horizontal width of the bright ridges, in metres. Fill fraction is unchanged
+// when the cell grows, so it did not catch the plates. A run is web above 0.65.
+function runP90(depth, grow) {
+  const step = 0.1;
+  const runs = [];
+  for (let z = 0; z <= 24; z += step) {
+    let run = 0;
+    for (let x = 0; x <= 24; x += step) {
+      if (webAt(x, z, depth, 1.7, 0.45, null, null, grow) > 0.65) run++;
+      else if (run) { runs.push(run * step); run = 0; }
+    }
+    if (run) runs.push(run * step);
+  }
+  runs.sort((a, b) => a - b);
+  return runs.length ? runs[Math.min(runs.length - 1, Math.floor(0.9 * (runs.length - 1)))] : 0;
+}
+const runShallow = runP90(0.5, false);
+const runDeep = runP90(12, false);
+const runGrown = runP90(12, true);
+console.log(`ridge run p90  0.5 m ${runShallow.toFixed(2)} m  12 m ${runDeep.toFixed(2)} m  retired growth 12 m ${runGrown.toFixed(2)} m`);
+assert(runShallow > 0.4 && runShallow < 0.9, `shallow ridges stay a filament (${runShallow.toFixed(2)} m)`);
+assert(runDeep < runShallow * 1.25, `12 m ridge width ${runDeep.toFixed(2)} m stays with the shallow filament`);
+assert(runGrown > runDeep * 1.6, `retired 0.48→1.05 cell widened 12 m ridges to ${runGrown.toFixed(2)} m`);
+assert(uw.includes('let cell = 0.48;'), 'web cell stays at the shallow pitch');
+assert(!uw.includes('mix(0.48, 1.05'), 'cell no longer grows to 1.05');
+assert(uw.includes('let cell = 0.38;'), 'caustic fade pitch stays at the shallow cell');
+assert(!uw.includes('mix(0.38, 0.95'), 'fade cell no longer grows to 0.95');
+assert(uw.includes('let crisp = 1.42;'), 'filament crispness stays at the shallow power');
+assert(!uw.includes('mix(1.42, 0.95'), 'crispness no longer falls toward 0.95');
+assert(!uw.includes('n2(q * 1.45'), 'deep silt grain is not the 0.7 m square lattice');
+assert(uw.includes('fineA * 0.58 + fineB * 0.42'), 'deep silt grain is two crossed octaves');
+assert(!uw.includes('q * 2.2'), 'rock shelf noise is not an axis-aligned lattice');
+assert(!uw.includes('n2(q * 1.65'), 'rock cracks are not the 0.6 m square contour');
+assert(shaderSrc.includes('mix(1.7, 3.6, deepK)'), 'deep floor detail is tightened off the 0.6 m lattice');
+assert(shaderSrc.includes('smoothstep(-4.0, -8.0, in.world.y)'), 'the lattice fix starts below 4 m');
+assert(uw.includes('mix(3.8, 9.5, smoothstep(4.0, 9.0, depth))'), 'deep cobbles tighten off the 26 cm tiles');
+assert(!uw.includes('let pq1 = q * 3.8'), 'cobble pitch is no longer a fixed 26 cm tile');
 
 for (const d of [12, 20]) {
   const oldC = Math.exp(-d * 0.24) / Math.exp(-d * K28);
