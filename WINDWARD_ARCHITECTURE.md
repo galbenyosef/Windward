@@ -6,7 +6,7 @@
 
 Windward compiles 22 browser source modules (`source/*.js`) plus `source/ui.css` into a single standalone HTML file (`index.html`) via `source/build.mjs`. No bundler or runtime npm dependency is used.
 
-- **Critical inline script (`<script>`)**: 15 JS modules concatenated in strict load order (including `underwater.js` and `wildlife-core.js`), stripped of comments and redundant whitespace by `packCode()` (preserving identifier names for runtime stack traces and WGSL template semantics).
+- **Critical inline script (`<script>`)**: 16 JS modules concatenated in strict load order (including `underwater.js`, `wildlife-core.js`, and `audio-mix.js`), stripped of comments and redundant whitespace by `packCode()` (preserving identifier names for runtime stack traces and WGSL template semantics).
 - **Deferred inline chunks (`<script type="text/plain" id="ww-deferred-*">`)**: 6 modules embedded inside inert `<script type="text/plain">` tags and evaluated on demand via `loadDeferred(id)` (`new Function(...)`) in `source/app.js`.
 - **HTML shell & CSS**: 3.6 KiB HTML shell + 9.2 KiB packed CSS (`source/ui.css`, 2.5 KiB gzip).
 - **Determinism**: `buildPage()` produces byte-identical output across repeated runs (`sha256:c9f5338ef236` on current HEAD), verified by `node source/build.mjs --check-repro` and `node source/health-gate.mjs`.
@@ -27,6 +27,7 @@ Windward compiles 22 browser source modules (`source/*.js`) plus `source/ui.css`
 | `astro-data.js` | secondary | inline | 39.5 KiB | 0.0 KiB | 29.5 KiB | Base64 Hipparcos star catalog (incompressible; read pre-frame-1) |
 | `astro.js` | secondary | inline | 12.8 KiB | 0.0 KiB | 5.0 KiB | Real lunar ephemeris, sun/star placement, celestial GPU buffers |
 | `env.js` | critical | inline | 15.5 KiB | 0.0 KiB | 6.2 KiB | Unified weather, wind, day/night & atmosphere state |
+| `audio-mix.js` | critical | inline | 1.7 KiB | 0.0 KiB | 0.8 KiB | Place and weather levels for the procedural beds (`wwAudioMix`) |
 | `insects.js` | secondary | inline | 33.1 KiB | 5.0 KiB | 12.3 KiB | Butterflies, dragonflies, fireflies & terrestrial pollinators |
 | `birds.js` | secondary | inline | 20.9 KiB | 1.6 KiB | 7.6 KiB | Avian flocking, soaring, perching, instanced wing animation |
 | `app.js` | critical | inline | 187.0 KiB | 1.3 KiB | 62.3 KiB | Boot orchestration, scene/mesh gen, render loop, camera, UI, Web Audio |
@@ -99,7 +100,7 @@ The old boot created 31 render pipelines and 21 compute pipelines before the fir
 
 ### 4.1 Ocean Flagship (`source/ocean.js`)
 - 3-cascade Tessendorf spectral FFT (`128×128` per cascade: `180 m` swell, `28 m` wind waves, `4.5 m` capillary/chop).
-- JONSWAP wave spectrum + Donelan-Banner directional spreading + dedicated long-period swell component, driven live by wind speed/direction from `env.js`.
+- JONSWAP wave spectrum + Donelan-Banner directional spreading + dedicated long-period swell component. The three cascades are baked at wind `[7.5, 1.2]`. Live weather does not rebuild that spectrum (open-sea η stays on the baked field). It scales the evolve amplitude by `env.sea`, the same factor the Gerstner uses.
 - Packs displacement, normal slopes, and Jacobian folding (whitecap/foam mask) into a 6-layer `rgba16float` 2D array texture sampled by the water vertex and fragment shaders.
 
 ### 4.2 Shoreline Fluid Solver (`source/shore.js`)
@@ -127,9 +128,10 @@ The old boot created 31 render pipelines and 21 compute pipelines before the fir
 - `birds.js` and `insects.js` use the shared helpers. Flocking species carry `simNear` / `simMid` on the species row. Past `simNear` the neighbour scan is skipped. Frigates past `simMid` are carried with the flock. A shower lowers coastal flocks and perches dragonflies, butterflies, and bees. Moths stay up. The dry gust clamp is unchanged.
 - `fish.js` uses `wwSimBand`, `wwSimScale`, `wwInFrustum`, `wwBuildDraws`, and `wwWrapAngle`. The per-fish force integrator stays in `fish.js` (bed, predators, blocks). It is not the bird arrival steer. Verified by `source/wildlife-check.mjs`.
 
-### 4.5 Procedural Audio (`source/app.js:2154–2520`, `source/score.js`)
+### 4.5 Procedural Audio (`source/audio-mix.js`, `source/app.js`, `source/score.js`)
 - 100% Web Audio API procedural synthesis: master bus, depth-modulated underwater lowpass filter, ocean surf & swell noise generators, wind resonance, bird/insect voices, thunder bursts, splash transients, and LFO-modulated stereo panning.
-- `source/score.js` loads lazily after Enter to provide a sparse generative harmonic backdrop responsive to weather and time of day.
+- `wwAudioMix` is the bed-level reader of the shared state: `env.sea`, `env.v[1]`, and `envWindAt`, then place (shore, canopy, underwater). Clear-trade gains match the previous ocean, wind, and insect formulas. A storm raises the swell; rain on open water raises the hiss; a canopy moves that rain onto the leaf patter. Checked in `source/audio-mix-check.mjs`. Not a listen test.
+- `source/score.js` loads lazily after Enter. It plays the written phrases. It does not read weather or the hour.
 
 ### 4.6 GPU Resource Footprint (Measured Across Presets on `a22f6ae5` + PR #119)
 

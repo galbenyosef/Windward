@@ -2,6 +2,27 @@
 
 *Consolidates verified git commit history and the WINDWARD ∞∞ evolution record (superseding any separate `EVOLUTION_LOG`).*
 
+## Unreleased — `cursor/stage10-weather-audio-5536` (2026-12-04, WINDWARD ∞∞ Stage 10 weather and audio)
+
+One bounded batch, two measured iterations, from Origin `main` `38e1387`. Levels are in `source/audio-mix-check.mjs`. Not a listen test, not a discrete-GPU result, and not a visual sign-off. SwiftShader is the software renderer on the gate load.
+
+### What was wrong
+- The picture scales the Gerstner and the FFT amplitude by `env.sea`. The ocean beds did not. On the opening beach the retired swell is **0.2355** at the clear trade and **0.2355** in a thunderstorm.
+- Daytime `env.sea` settles at **1.037** in clear weather (cover 0.08, wind 4.5 m/s, gustiness 0.35, water amp 1.05) and **3.408** in the thunderstorm row. The cascades stay baked at wind `[7.5, 1.2]`, so the live response is that amplitude, not a new spectrum.
+- Rain beds ignored the canopy. Open rain was **0.085** and leaf patter **0.075** both on the beach and under the trees.
+
+### What changed
+- `wwAudioMix` reads `env.sea`, `env.v[1]`, and the local gust, then shore, canopy, and underwater. The frame loop and the rain beds use it.
+- Heard swell is `(sea / 1.037) ^ 0.42`, clamped to 0.65–2.6. Storm swell is **0.3518** (**1.494×** clear). Gusts (sea **1.621**) reach **0.2841**. After rain (sea **0.952**) falls to **0.2272**. Clear-trade ocean, wind, and insect gains match the retired formulas on a 27-point grid.
+- Rain on open water multiplies the hiss by **2.15** at the beach (**0.0322 → 0.0692**). The open rain bed stays **0.085** there. Under a full canopy the open rain is **0.0238** (**0.280×**) and the leaf patter is **0.0750** (**3.571×** the beach). Underwater keeps the retired 0.15 muffler. Wood above 1 clamps to the canopy so the gain cannot go negative.
+- Open-sea η, `vsShore` / `vsBreaker`, reef, plant shadows, wreck viewpoints, deferred pipelines, the security gate, `underwater.js` in the inline list, and the 3-tier caps are unchanged. The score still does not read weather.
+
+### Size and gates
+- `criticalGzip` **228.821 → 229.331 KiB** (+522 bytes, build `be44567a70fc4b52`). Under the **250 KiB** target (**20.7 KiB** left) and the **1024 KiB** cap. Caps were not raised. `pageGzip` 257.9 KiB, `pageBrotli` 216.8 KiB. Warning tier remains (warn at 220 KiB). `audio-mix.js` standalone gzip **0.8 KiB**.
+- `node source/health-gate.mjs`: 16/16, including `audio-mix-check` and `ocean-check` (travel correlation **0.861**, whitecap 1.60%, shore RMSE 0.127 → 0). `vsShore` and `vsBreaker` stay uncompiled. `underwater.js` stays inline.
+- `node source/wgsl-gate.mjs`: STATIC OK, LOAD OK `playing:true` on headless Chrome + SwiftShader (software renderer). Pipelines 5206 ms, ready 5237 ms. Thermal `{n:10, cut:2, rise:2.3}`, device-loss recovery `attempts: 1`. Not an M1 Pro result. No still: the change is gain levels, and a frame would not show them.
+- `node source/build.mjs` is the only rebuild of `index.html`.
+
 ## Unreleased — `cursor/stage9-underwater-ecc9` (2026-12-04, WINDWARD ∞∞ Stage 9 underwater polish)
 
 One bounded batch from Origin `main` `94218fd`. CPU mirror in `source/underwater-check.mjs`. Not a discrete-GPU result and not a visual sign-off. SwiftShader is the software renderer on the gate load; it is not a picture.

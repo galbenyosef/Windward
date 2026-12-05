@@ -49,6 +49,7 @@ const parts = [
   { file: 'astro-data.js', tier: 'secondary', delivery: 'inline', role: 'Hipparcos star catalog (base64)' },
   { file: 'astro.js', tier: 'secondary', delivery: 'inline', role: 'Astronomy ephemeris & star buffer' },
   { file: 'env.js', tier: 'critical', delivery: 'inline', role: 'Weather, wind, day/night & sun/moon' },
+  { file: 'audio-mix.js', tier: 'critical', delivery: 'inline', role: 'Place and weather levels for procedural ambience' },
   { file: 'insects.js', tier: 'secondary', delivery: 'inline', role: 'Insect & blossom procedural life' },
   { file: 'birds.js', tier: 'secondary', delivery: 'inline', role: 'Tropical bird flocks & behaviors' },
   { file: 'app.js', tier: 'critical', delivery: 'inline', role: 'Main app, passes, camera, audio, UI' },

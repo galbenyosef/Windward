@@ -1,6 +1,7 @@
 // The air over the island: one clock, one weather, one wind. The light, the clouds, the
 // haze, the rain, the plants, the sea, the animals and the sound all read this state, so
 // a gust that bends the palms is the same gust that moves the cloud shadow and the spray.
+// Bed levels for that sound are wwAudioMix: env.sea, env.v[1], and envWindAt, split by place.
 
 // The hour the place opens at. The sun then stands where the views were framed for.
 const ENV_H0 = 15.8;

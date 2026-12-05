@@ -2342,8 +2342,9 @@ function makeAudio() {
     cicadas.gain.value = m * 0.032 * s.heat * dry * (0.25 + 0.75 * s.wood) * up * api.hush * (1 - 0.4 * blow);
     crickets.gain.value = m * 0.024 * s.dark * dry * (0.4 + 0.6 * s.wood) * up * (1 - 0.5 * blow);
     chorus.gain.value = m * 0.016 * Math.max(s.dark, s.low * 0.5) * dry * up;
-    rain.gain.value = m * 0.085 * s.rain * (s.under ? 0.15 : 1);
-    patter.gain.value = m * 0.075 * s.rain * s.rain * (s.under ? 0.3 : 1);
+    // Open hiss vs leaf patter. Same rain amount, split by the canopy in wwAudioMix.
+    rain.gain.value = s.mix.rainOpen;
+    patter.gain.value = s.mix.patter;
     rustle.gain.value = m * 0.02 * g2 * (0.25 + 0.75 * s.wood) * up;
     // Subtle air under the ocean bed.
     ease(airFar.gain, m * 0.022 * (0.2 + 0.8 * breeze) * up);
@@ -5575,26 +5576,28 @@ async function main() {
         const nearBreak = Math.exp(-Math.max(land, 0) * 0.35) * (land < 3 ? 1 : 0.35);
         audio.shoreAmt = nearBreak;
         // Ocean-first continuous foundation (synth noise); beds carry, crashes are accents.
-        const sea = muted ? 0 : 1;
         const uw = audio.underAmt;
-        const wet = 1 - 0.78 * uw;
-        const oceanBed = 0.42 + 0.58 * shore;
-        audio.swell.gain.value = sea * 0.2 * oceanBed * (0.55 + 0.7 * nearBreak) * wet;
-        audio.surf.gain.value = sea * 0.17 * oceanBed * (0.65 + 0.7 * nearBreak) * wet;
-        audio.body.gain.value = sea * 0.11 * oceanBed * (0.4 + 0.9 * nearBreak) * (1 - 0.88 * uw);
-        audio.hiss.gain.value = sea * 0.028 * nearBreak * (0.7 + 0.5 * shore) * (1 - 0.92 * uw);
-        // Same travelling gust cells that bend plants and chop the bay.
+        // Same sea the waves use, same gust that bends the plants, split by place.
         const gust = envWindAt(camX, camZ);
         const sy = env.sun[1], dark = smooth01(0.1, -0.08, sy);
         const wood = land > 1.2 ? Math.max(0, Math.min(1, forestMask(camX, camZ, land, fieldSlope(world, camX, camZ)) * 1.5)) : 0;
         const palmZone = Math.max(0, Math.min(1, (1.2 - Math.abs(land - 1.4)) / 1.2)) * (1 - wood * 0.5);
-        audio.wind.gain.value = (muted ? 0 : 0.028) * (0.3 + Math.min(alt, 80) / 80) * (1 - 0.95 * uw) * (land > 8 ? 1.2 : 0.85) * (0.3 + 0.7 * gust * gust / 22);
-        audio.insects.gain.value = (muted ? 0 : 0.012) * Math.max(0, Math.min(1, (land - 0.8) / 5)) * (1 - uw) * (1 - 0.7 * dark) * (1 - Math.min(1, env.v[1] * 2)) * (1 - 0.35 * Math.min(1, gust / 10));
+        const mix = wwAudioMix({
+          muted: muted, shore: shore, near: nearBreak, wood: wood, under: under, uw: uw,
+          rain: env.v[1], sea: env.sea, gust: gust, alt: alt, land: land, dark: dark
+        });
+        audio.swell.gain.value = mix.swell;
+        audio.surf.gain.value = mix.surf;
+        audio.body.gain.value = mix.body;
+        audio.hiss.gain.value = mix.hiss;
+        audio.wind.gain.value = mix.wind;
+        audio.insects.gain.value = mix.insect;
         audio.air({
           heat: smooth01(0.15, 0.6, sy) * (1 - 0.7 * env.cover), dark: dark, low: smooth01(0.4, 0.1, sy) * (1 - dark),
           dawn: smooth01(5, 6, env.hour) * (1 - smooth01(7.5, 9, env.hour)), rain: env.v[1], gust: gust,
           wood: wood, shore: nearBreak, palm: palmZone,
-          alt: camY - Math.max(land, 0) - 1.7, under: under, heard: Object.assign({}, bugLife.heard, birdLife.heard)
+          alt: camY - Math.max(land, 0) - 1.7, under: under, heard: Object.assign({}, bugLife.heard, birdLife.heard),
+          mix: mix
         });
         if (audio.birdListen) audio.birdListen(camX, camZ, yaw);
         audio._singLiving = () => !!(audio.singFrom && birdLife.singers.length && audio.singFrom(birdLife.singers));
