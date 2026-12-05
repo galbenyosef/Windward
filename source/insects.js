@@ -467,7 +467,8 @@ BugLife.prototype.dragonfly = function (a, dt, B) {
     if (a.k > 0) { const s = Math.min(a.k, dt * 8); a.yaw += s * a.dir; a.k -= s; }
     else if (rnd() < dt * (slim ? 0.55 : 0.85)) { a.k = 0.4 + rnd() * (slim ? 0.9 : 1.6); a.dir = rnd() < 0.5 ? -1 : 1; }
     const gust = this.blow(a, slim ? 0.02 : 0.04, dt);
-    if (gust > 10) { a.st = 2; a.t = 4 + rnd() * 5; }
+    const rainIn = wwWeatherDrop(env.v[1] || 0, 0, 'air') > 0.55;
+    if (gust > 10 || rainIn) { a.st = 2; a.t = 4 + rnd() * 5; }
     else if (a.t < 0) {
       if (rnd() < (slim ? 0.55 : 0.18) || env.cover > 0.75) { a.st = 2; a.t = 5 + rnd() * 4; }
       else {
@@ -526,10 +527,11 @@ BugLife.prototype.butterfly = function (a, dt) {
     a.x += Math.cos(a.yaw) * sp * dt; a.z += Math.sin(a.yaw) * sp * dt;
     a.y = Math.max(this.ground(a.x, a.z) + 0.05, a.by + 0.022 * Math.sin(a.ph + 1.1) * Math.min(1, d * 2.5));
     const gust = this.blow(a, 0.14, dt);
+    const rainIn = wwWeatherDrop(env.v[1] || 0, 0, 'air') > 0.55;
     a.pitch = 0.25 + 0.28 * Math.sin(a.ph); a.roll = Math.max(-0.55, Math.min(0.55, -a.k * 0.18));
     a.wing = 0.32; a.amp = 0.92; a.sweep = 0;
-    if ((d < 0.035 && Math.abs(a.by - a.ty) < 0.035) || (gust > 10 && d < 0.55)) {
-      a.st = 1; a.t = (gust > 10 ? 4 : 2.5) + rnd() * (gust > 10 ? 8 : 9);
+    if ((d < 0.035 && Math.abs(a.by - a.ty) < 0.035) || (gust > 10 && d < 0.55) || (rainIn && d < 1.1)) {
+      a.st = 1; a.t = (gust > 10 || rainIn ? 4 : 2.5) + rnd() * (gust > 10 || rainIn ? 8 : 9);
       a.x = a.tx; a.z = a.tz; a.y = a.ty + 0.0075 * a.sc;
     } else if (a.t < -18) { this.bloom(a, 14); a.t = 0; }
   } else {
@@ -552,9 +554,10 @@ BugLife.prototype.bee = function (a, dt, B) {
     const d = this.fly(a, S[i] + ox + weave * S[i + 4], S[i + 1] + 0.04 + Math.abs(weave) * 0.3, S[i + 2] + oz - weave * S[i + 3],
       a.k > 0 ? 0.85 : (moth ? 3.2 : 4.0), moth ? 11 : 14, dt);
     const gust = this.blow(a, moth ? 0.06 : 0.035, dt);
-    if (d < 0.055 || a.t < -9 || (gust > 10 && d < 0.45 && !moth)) {
-      a.st = gust > 10 && !moth ? 2 : 1;
-      a.t = gust > 10 ? 2.5 + rnd() * 5 : 0.35 + rnd() * (moth ? 2.8 : 1.0);
+    const rainIn = !moth && d < 0.8 && wwWeatherDrop(env.v[1] || 0, 0, 'air') > 0.55;
+    if (d < 0.055 || a.t < -9 || (gust > 10 && d < 0.45 && !moth) || rainIn) {
+      a.st = (gust > 10 || rainIn) && !moth ? 2 : 1;
+      a.t = (gust > 10 || rainIn) ? 2.5 + rnd() * 5 : 0.35 + rnd() * (moth ? 2.8 : 1.0);
     }
   } else if (a.st === 1) {
     const w = Math.sin(this.time * 2.1 + a.seed * 9) * 0.016;

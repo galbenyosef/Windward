@@ -2,6 +2,28 @@
 
 *Consolidates verified git commit history and the WINDWARD ∞∞ evolution record (superseding any separate `EVOLUTION_LOG`).*
 
+## Unreleased — `cursor/stage8-wildlife-ecosystem-126c` (2026-12-04, WINDWARD ∞∞ Stage 8 living wildlife)
+
+One bounded batch from `origin/main` `a448855`. Counts are in `source/wildlife-check.mjs`. Not a discrete-GPU result and not a visual sign-off. SwiftShader is a software renderer here.
+
+### What changed
+- Shared distance bands in `source/wildlife-core.js`: `wwSimBand`, `wwSimScale` (the fish 3-frame stride), `wwFlockStep` (the bird neighbour loop, with a centre-only skip), and `wwWeatherDrop`.
+- Flocking birds keep a per-frame state machine so the shared random stream does not shift. Inside `simNear` they still scan neighbours. Between `simNear` and `simMid` they keep the flock-centre pull and skip the scan. Frigates past `simMid` are carried by the flock displacement. Species distances are on the rows: frigate 72/140, pelican 56/110, tern 36/84, swallow 26/58.
+- A shower (`env.v[1] = 1`) lowers coastal flock altitude by **6.87 m** and frigates by **1.39 m** on the same first frame. The dry gust clamp (band ≤ 0.28 above 8 m/s, sea habitat excluded) is unchanged. Drizzle (rain 0.3) does not perch insects. A shower sends dragonflies to a perch, butterflies to a flower inside 1.1 m, and bees inside 0.8 m. Moths stay up.
+- `source/fish.js` now classifies schools with `wwSimBand` / `wwSimScale`, culls with `wwInFrustum`, packs draws with `wwBuildDraws`, and wraps yaw with `wwWrapAngle`. The fish force integrator stays in `fish.js`. It is not arrival steering. Checked against the old ternary, stride, frustum, and draw loop: **0 mismatches** (200 band samples, 1,080 scale samples, 400 frustum points, 30 draw trials). Band-1 stride is **120 steps / 240 skips** over 30 frames × 12 ids.
+
+### Counts
+- Synthetic flock, 24 birds at 8 m spacing, near 72 m, mid 140 m: **9 full / 9 centre-only / 6 carry**. Neighbour-loop iterations **216 of 576**.
+- `BirdLife` for 180 frames with the camera among the flocks: **3,840** full scans, **5,714** centre-only steps, **0** carries (those frigates stayed inside 140 m). Pair iterations **60,636** of a potential **187,592** (**126,956** skipped, 67.6%). A separate probe places one frigate 160 m from the camera: it is carried, stays finite, and moves with the flock.
+- `wwFlockStep` matches the previous bird loop on a 6-bird step (velocity delta < 1e-9).
+
+### Size and gates
+- `criticalGzip` **228.8 KiB** (build `d2db148355263ca8`), up **1.0 KiB** from Stage 7's 227.8 KiB. Under the **250 KiB** target (**21.2 KiB** left) and the **1024 KiB** cap. Caps were not raised. `pageGzip` 257.3 KiB, `pageBrotli` 216.3 KiB. Warning tier remains (warn at 220 KiB). `wildlife-core.js` standalone gzip **0.9 → 1.5 KiB**. `fish.js` packed **60.0 → 59.8 KiB**.
+- `node source/health-gate.mjs`: 14/14. `ocean-check` travel correlation **0.861**. `vsShore` and `vsBreaker` stay uncompiled. `underwater.js` stays in the inline module list.
+- `node source/wgsl-gate.mjs`: STATIC OK, LOAD OK `playing:true` on headless Chrome + SwiftShader (software renderer). Page marks: heights 370 ms, planting 910 ms, pipelines 5335 ms, frame1 5340 ms, ready 5363 ms. Not an M1 Pro result.
+- `node source/build.mjs` is the only rebuild of `index.html`.
+- A headless SwiftShader screenshot reached `playing` and wrote a 32 KB frame. The picture is a flat blue field with the Palm Beach chrome. It does not show flocks, insects, or fish, and it is not a before/after. The counts above are the measurement.
+
 ## Unreleased — `cursor/terrain-veg-zones-519f` (2026-12-04, WINDWARD ∞∞ Stage 7 terrain and vegetation)
 
 One bounded batch, one measured iteration, from `origin/main` `0fe3aa4`. CPU check in `source/terrain-zone-check.mjs`. Not a discrete-GPU result and not a visual sign-off. SwiftShader is a software renderer here.

@@ -123,7 +123,9 @@ The old boot created 31 render pipelines and 21 compute pipelines before the fir
   - `wwInFrustum(...)` — shared bounding-sphere frustum culling.
   - `wwBuildDraws(...)` — species-sorted draw-bucket builder.
   - `wwRegisterSpecies(...)` — common species registry hook (`__wwABS`, `__wwAB`).
-- Currently adopted by `source/birds.js` and `source/insects.js` (verified by `source/wildlife-check.mjs`). Adoption in `source/fish.js` is deferred to the next cycle to avoid merge conflicts with an in-flight underwater reef/caustics PR.
+- Stage 8 adds `wwSimBand`, `wwSimScale` (fish-school 3-frame stride), `wwFlockStep` (bird separation / alignment / cohesion, with a centre-only skip), and `wwWeatherDrop`.
+- `birds.js` and `insects.js` use the shared helpers. Flocking species carry `simNear` / `simMid` on the species row. Past `simNear` the neighbour scan is skipped. Frigates past `simMid` are carried with the flock. A shower lowers coastal flocks and perches dragonflies, butterflies, and bees. Moths stay up. The dry gust clamp is unchanged.
+- `fish.js` uses `wwSimBand`, `wwSimScale`, `wwInFrustum`, `wwBuildDraws`, and `wwWrapAngle`. The per-fish force integrator stays in `fish.js` (bed, predators, blocks). It is not the bird arrival steer. Verified by `source/wildlife-check.mjs`.
 
 ### 4.5 Procedural Audio (`source/app.js:2154–2520`, `source/score.js`)
 - 100% Web Audio API procedural synthesis: master bus, depth-modulated underwater lowpass filter, ocean surf & swell noise generators, wind resonance, bird/insect voices, thunder bursts, splash transients, and LFO-modulated stereo panning.

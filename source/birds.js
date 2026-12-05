@@ -8,15 +8,15 @@ const BIRD_BODY = 0, BIRD_WING = 1, BIRD_BEAK = 2, BIRD_LEG = 3;
 //       5 insect hunter, 6 aerial insectivore flock
 const BIRD_SPECIES = [
   { id: 'frigate', role: 0, n: 18, len: 0.95, reach: 220, cruise: 9, burst: 14, flap: 2.8, glide: 0.72,
-    sep: 4.5, coh: 0.55, ali: 0.85, alt: [38, 95], habitat: 'sea',
+    sep: 4.5, coh: 0.55, ali: 0.85, alt: [38, 95], habitat: 'sea', simNear: 72, simMid: 140,
     body: [0.08, 0.08, 0.09], belly: [0.55, 0.52, 0.5], tip: [0.04, 0.04, 0.045], beak: [0.55, 0.22, 0.08],
     span: 1.35, fork: 0.55, neck: 0.12 },
   { id: 'pelican', role: 1, n: 6, len: 1.15, reach: 160, cruise: 7.5, burst: 11, flap: 3.4, glide: 0.55,
-    sep: 6, coh: 0.4, ali: 0.5, alt: [8, 28], habitat: 'coast',
+    sep: 6, coh: 0.4, ali: 0.5, alt: [8, 28], habitat: 'coast', simNear: 56, simMid: 110,
     body: [0.72, 0.7, 0.62], belly: [0.88, 0.86, 0.8], tip: [0.12, 0.12, 0.14], beak: [0.55, 0.42, 0.12],
     span: 1.45, fork: 0.08, neck: 0.35, pouch: 1 },
   { id: 'tern', role: 1, n: 22, len: 0.38, reach: 140, cruise: 10, burst: 16, flap: 7.5, glide: 0.35,
-    sep: 2.2, coh: 0.9, ali: 0.95, alt: [6, 32], habitat: 'coast',
+    sep: 2.2, coh: 0.9, ali: 0.95, alt: [6, 32], habitat: 'coast', simNear: 36, simMid: 84,
     body: [0.86, 0.87, 0.88], belly: [0.94, 0.94, 0.93], tip: [0.12, 0.12, 0.14], beak: [0.75, 0.35, 0.08],
     span: 0.85, fork: 0.4, neck: 0.08, cap: 1 },
   { id: 'sandpiper', role: 2, n: 16, len: 0.2, reach: 55, cruise: 7, burst: 12, flap: 9, glide: 0.15,
@@ -36,7 +36,7 @@ const BIRD_SPECIES = [
     body: [0.28, 0.42, 0.22], belly: [0.72, 0.7, 0.55], tip: [0.18, 0.28, 0.14], beak: [0.2, 0.18, 0.12],
     span: 0.42, fork: 0.12, neck: 0.04, hunt: 1 },
   { id: 'swallow', role: 6, n: 28, len: 0.15, reach: 90, cruise: 11, burst: 18, flap: 10, glide: 0.45,
-    sep: 1.6, coh: 1.05, ali: 1.0, alt: [10, 55], habitat: 'air',
+    sep: 1.6, coh: 1.05, ali: 1.0, alt: [10, 55], habitat: 'air', simNear: 26, simMid: 58,
     body: [0.18, 0.28, 0.42], belly: [0.72, 0.55, 0.35], tip: [0.08, 0.1, 0.14], beak: [0.12, 0.1, 0.08],
     span: 0.5, fork: 0.5, neck: 0.03, hunt: 1 }
 ];
@@ -47,6 +47,10 @@ const BIRD_STEER_OPT = {
   dragNearDist: 1, dragNear: 2.5, dragFar: 0.6,
   minHoriz: 0.4, yawRate: 5, rollKeep: 0.82, rollGain: 2.1, rollMax: 0.95,
   pitchBias: 0.5, pitchGain: 0.72
+};
+// Reused flock weights. sep/ali/coh are filled from the species row each call.
+const BIRD_FLOCK_OPT = {
+  sep: 1, ali: 1, coh: 1, sepGain: 8, sepUp: 5, centerH: 0.15, centerV: 0.2, skipNeighbors: false
 };
 
 function birdWing(m, side, span, chord, sweep, col, lod) {
@@ -154,6 +158,9 @@ function BirdLife(world, q, beach, trees, blooms) {
   this.first.push(A.length);
   this.n = A.length;
   this.lvl = new Float32Array(BIRD_SPECIES.length);
+  this.frame = 0;
+  // lod[0] full neighbour scans, lod[1] centre-only steps, lod[2] frigate carries.
+  this.lod = new Int32Array(3);
   this.slots = BIRD_SPECIES.length * 2;
   this.counts = new Int32Array(this.slots);
   this.starts = new Int32Array(this.slots);
@@ -248,38 +255,28 @@ BirdLife.prototype.steer = function (a, tx, ty, tz, vmax, acc, dt) {
 };
 
 BirdLife.prototype.flockForces = function (a, B, dt) {
-  if (!a.fk) return;
-  const f = a.fk, A = this.agents;
-  let sx = 0, sy = 0, sz = 0, ax = 0, az = 0, cx = 0, cy = 0, cz = 0, n = 0;
-  const lo = this.first[a.sp], hi = this.first[a.sp + 1];
-  for (let i = lo; i < hi; i++) {
-    const o = A[i];
-    if (!o.on || o.fk !== f || o === a) continue;
-    const dx = a.x - o.x, dy = a.y - o.y, dz = a.z - o.z, d2 = dx * dx + dy * dy + dz * dz;
-    const sep = B.sep;
-    if (d2 < sep * sep && d2 > 1e-6) {
-      const d = Math.sqrt(d2), k = (1 - d / sep) / d;
-      sx += dx * k; sy += dy * k; sz += dz * k;
-    }
-    ax += o.vx; az += o.vz; cx += o.x; cy += o.y; cz += o.z; n++;
-  }
-  if (n) {
-    ax /= n; az /= n; cx /= n; cy /= n; cz /= n;
-    a.vx += (ax - a.vx) * B.ali * dt * 2;
-    a.vz += (az - a.vz) * B.ali * dt * 2;
-    a.vx += (cx - a.x) * B.coh * dt * 0.35;
-    a.vy += (cy - a.y) * B.coh * dt * 0.25;
-    a.vz += (cz - a.z) * B.coh * dt * 0.35;
-  }
-  a.vx += sx * 8 * dt; a.vy += sy * 5 * dt; a.vz += sz * 8 * dt;
-  // Soft pull to flock centre wander.
-  a.vx += (f.cx - a.x) * 0.15 * dt; a.vz += (f.cz - a.z) * 0.15 * dt;
-  a.vy += (f.cy - a.y) * 0.2 * dt;
+  if (!a.fk) return 0;
+  const o = BIRD_FLOCK_OPT;
+  o.sep = B.sep; o.ali = B.ali; o.coh = B.coh; o.skipNeighbors = !!this._skipFlock;
+  return wwFlockStep(a, this.agents, this.first[a.sp], this.first[a.sp + 1], a.fk, dt, o);
+};
+
+// Distant frigates ride the flock displacement. Their state machine does not draw from the
+// shared random stream, so skipping it does not reshuffle the birds behind them.
+BirdLife.prototype.carryFlock = function (a, dt, B) {
+  const f = a.fk;
+  a.x += f._dx || 0; a.z += f._dz || 0;
+  a.y += (f.cy - a.y) * Math.min(1, dt * 0.35);
+  a.ph += dt * B.flap * 0.12;
+  a.mode = 1; a.amp = 0.1;
 };
 
 BirdLife.prototype.updateFlocks = function (dt) {
+  const rain = env.v ? env.v[1] : 0;
   for (const f of this.flocks) {
     const B = BIRD_SPECIES[f.sp];
+    f.hab = B.habitat;
+    const px = f.cx, pz = f.cz;
     f.face += Math.sin(this.time * 0.17 + f.cx * 0.01) * 0.85 * dt;
     // Wide orbit / cruise; wind drift.
     const sp = B.cruise * 0.55;
@@ -291,12 +288,16 @@ BirdLife.prototype.updateFlocks = function (dt) {
     let band = 0.38 + 0.42 * Math.sin(this.time * 0.13 + f.cx * 0.02);
     // Coastal flocks drop into the same blow that folds the palms. Frigates stay up and ride it.
     if (gust > 8 && B.habitat !== 'sea') band = Math.min(band, 0.28);
+    // Rain lowers the band further. Gust 0 here so the blow clamp above stays the dry-gust path.
+    const drop = wwWeatherDrop(rain, 0, B.habitat);
+    if (drop > 0) band *= (1 - 0.45 * drop);
     f.cy = B.alt[0] + (B.alt[1] - B.alt[0]) * band;
     const dist = Math.hypot(f.cx, f.cz);
     if (dist > 180) {
       const home = Math.atan2(-f.cz, -f.cx);
       f.face += wwWrapAngle(home - f.face) * 0.4 * dt;
     }
+    f._dx = f.cx - px; f._dz = f.cz - pz;
   }
 };
 
@@ -543,11 +544,16 @@ BirdLife.prototype.update = function (dt, time, cx, cy, cz) {
   if (dt <= 0) return;
   dt = Math.min(dt, 0.05);
   this.time = time; this.cx = cx; this.cy = cy; this.cz = cz;
+  this.frame = (this.frame + 1) | 0;
   this.levels();
   this.updateFlocks(dt);
   const rnd = this.rnd, heard = this.heard = {};
   this.singers.length = 0;
-  for (const a of this.agents) {
+  const tally = this.lod;
+  tally[0] = tally[1] = tally[2] = 0;
+  const A = this.agents;
+  for (let i = 0; i < A.length; i++) {
+    const a = A[i];
     const B = BIRD_SPECIES[a.sp], out = a.seed < this.lvl[a.sp] * 1.05;
     const far = Math.hypot(a.hx - cx, a.hz - cz) > B.reach * 1.35 && Math.hypot(a.x - cx, a.z - cz) > B.reach * 1.2;
     if (!out || far) {
@@ -564,6 +570,22 @@ BirdLife.prototype.update = function (dt, time, cx, cy, cz) {
     a.scare = !this.calm && d < 2.2 && a.mode >= 2;
     if (d < 35 && (heard[B.id] == null || d < heard[B.id])) heard[B.id] = d;
     if (a.mode >= 2 && d < 40 && B.role >= 4) this.singers.push(a);
+
+    // Flocking roles only. Ground birds stay on the full state machine: they are close,
+    // and skipping them would consume a different number of shared random draws.
+    const flockRole = B.role === 0 || B.role === 1 || B.role === 6;
+    const busy = a.st === 6 || a.st === 4;
+    const near = B.simNear != null ? B.simNear : 48;
+    const mid = B.simMid != null ? B.simMid : 110;
+    const band = (flockRole && !busy) ? wwSimBand(d, near, mid) : 0;
+    // Role 0 (frigate) soar does not draw from this.rnd. Carry those past simMid.
+    if (band === 2 && B.role === 0 && a.fk) {
+      this.carryFlock(a, dt, B);
+      tally[2]++;
+      continue;
+    }
+    this._skipFlock = band >= 1;
+    if (band >= 1) tally[1]++; else if (flockRole) tally[0]++;
 
     if (B.role === 0 || B.role === 1) {
       if (a.st !== 6 && B.habitat === 'coast') this.maybeFish(a, dt);

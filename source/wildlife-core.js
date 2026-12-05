@@ -78,3 +78,74 @@ function wwRegisterSpecies(catalog, entries) {
   }
   return added;
 }
+
+// Distance simulation band. 0 = full, 1 = cheap (no neighbour scan, or a 3-frame stride),
+// 2 = group carry. Non-finite distances match the fish ternary: they fall through to band 2.
+function wwSimBand(dist, near, mid) {
+  if (!(dist < mid)) return 2;
+  if (!(dist < near)) return 1;
+  return 0;
+}
+
+// dt multiplier. Band 0 steps every frame. Band 1 steps when (frame + id) % 3 === 0, at 3× dt,
+// which is the fish-school stride. Band 2 returns 0 so the caller carries the group instead.
+function wwSimScale(frame, id, band) {
+  if (!(band > 0)) return 1;
+  if (band >= 2) return 0;
+  return ((frame + (id | 0)) % 3) === 0 ? 3 : 0;
+}
+
+// Separation, alignment, cohesion, then a pull toward the group centre.
+// `opt` is a reused species-family object. `skipNeighbors` keeps the centre pull and drops the
+// O(n) scan, which is the mid-distance bird band. Returns how many neighbours were averaged.
+let wwFlockIters = 0, wwFlockCalls = 0, wwFlockSkips = 0, wwFlockPotential = 0;
+function wwFlockStats(reset) {
+  if (reset) { wwFlockIters = 0; wwFlockCalls = 0; wwFlockSkips = 0; wwFlockPotential = 0; }
+  return { iters: wwFlockIters, calls: wwFlockCalls, skips: wwFlockSkips, potential: wwFlockPotential };
+}
+function wwFlockStep(a, mates, lo, hi, group, dt, opt) {
+  wwFlockCalls++;
+  wwFlockPotential += (hi - lo);
+  let sx = 0, sy = 0, sz = 0, ax = 0, az = 0, cx = 0, cy = 0, cz = 0, n = 0;
+  if (!opt.skipNeighbors) {
+    const sep = opt.sep, sep2 = sep * sep;
+    for (let i = lo; i < hi; i++) {
+      wwFlockIters++;
+      const o = mates[i];
+      if (!o.on || o.fk !== group || o === a) continue;
+      const dx = a.x - o.x, dy = a.y - o.y, dz = a.z - o.z;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 < sep2 && d2 > 1e-6) {
+        const d = Math.sqrt(d2), k = (1 - d / sep) / d;
+        sx += dx * k; sy += dy * k; sz += dz * k;
+      }
+      ax += o.vx; az += o.vz; cx += o.x; cy += o.y; cz += o.z; n++;
+    }
+    if (n) {
+      const inv = 1 / n;
+      ax *= inv; az *= inv; cx *= inv; cy *= inv; cz *= inv;
+      a.vx += (ax - a.vx) * opt.ali * dt * 2;
+      a.vz += (az - a.vz) * opt.ali * dt * 2;
+      a.vx += (cx - a.x) * opt.coh * dt * 0.35;
+      a.vy += (cy - a.y) * opt.coh * dt * 0.25;
+      a.vz += (cz - a.z) * opt.coh * dt * 0.35;
+    }
+    a.vx += sx * opt.sepGain * dt; a.vy += sy * opt.sepUp * dt; a.vz += sz * opt.sepGain * dt;
+  } else wwFlockSkips++;
+  a.vx += (group.cx - a.x) * opt.centerH * dt;
+  a.vz += (group.cz - a.z) * opt.centerH * dt;
+  a.vy += (group.cy - a.y) * opt.centerV * dt;
+  return n;
+}
+
+// How hard weather should push a flyer down, 0..1. `rain` is env.v[1], `gust` is m/s.
+// Sea habitat ignores gust and only eases in heavy rain. Other habitats shelter from either.
+function wwWeatherDrop(rain, gust, habitat) {
+  const r = Number.isFinite(rain) && rain > 0 ? rain : 0;
+  const g = Number.isFinite(gust) && gust > 0 ? gust : 0;
+  if (habitat === 'sea') return r > 0.85 ? Math.min(0.35, (r - 0.85) * 0.9) : 0;
+  let drop = 0;
+  if (r > 0.3) drop = Math.min(1, (r - 0.3) / 0.7);
+  if (g > 8) drop = Math.max(drop, Math.min(1, (g - 8) / 7));
+  return drop;
+}

@@ -1196,7 +1196,7 @@ FishLife.prototype.update = function (dt, time, ex, ey, ez) {
     // A blow lays the surface schools down, the way it lays the seagrass. Anemones and gobies stay.
     if (env.speed > 9 && sp.role !== 1 && sp.role !== 3 && s.cy > -1.6) s.cy -= (env.speed - 9) * 0.018 * dt;
     const dc = Math.hypot(s.cx - ex, s.cz - ez);
-    const level = dc < 24 + s.r ? 0 : dc < 52 + s.r ? 1 : 2;
+    const level = wwSimBand(dc, 24 + s.r, 52 + s.r);
     if (level === 2) {
       s.lx += mx; s.ly += my; s.lz += mz;
       s.level = 2;
@@ -1209,8 +1209,9 @@ FishLife.prototype.update = function (dt, time, ex, ey, ez) {
     s.level = level;
     let step = dt;
     if (level === 1) {
-      if ((this.frame + s.id) % 3) continue;
-      step = dt * 3;
+      const scale = wwSimScale(this.frame, s.id, level);
+      if (!scale) continue;
+      step = dt * scale;
     }
     s.wind = envWindAt(s.cx, s.cz);
     // The heading the school shares, for its fish to line up with.
@@ -1348,7 +1349,7 @@ FishLife.prototype.stepFish = function (i, s, sp, dt, time, level, ex, ey, ez) {
   if (nh > sp.cruise * 0.3) yawT = Math.atan2(uz, ux);
   else if (sp.role === 0) yawT = s.face + (sd - 0.5) * 1.1;
   let turn = yawT - this.yaw[i];
-  turn -= Math.round(turn / 6.2832) * 6.2832;
+  turn = wwWrapAngle(turn);
   const lim = sp.turn * dt;
   const stepA = Math.max(-lim, Math.min(lim, turn * Math.min(1, dt * 7)));
   this.yaw[i] += stepA;
@@ -1394,7 +1395,7 @@ FishLife.prototype.stepBottom = function (i, s, sp, dt, time, ex, ey, ez) {
     // Crabs scuttle sideways (perpendicular to travel direction); gobies face forward.
     const moveYaw = Math.atan2(uz, ux) + (sp.benthic === 1 ? 1.5708 : 0);
     let turn = moveYaw - this.yaw[i];
-    turn -= Math.round(turn / 6.2832) * 6.2832;
+    turn = wwWrapAngle(turn);
     this.yaw[i] += turn * Math.min(1, dt * 14);
   }
   this.pitch[i] += ((sp.benthic || ns > 0.05 ? 0 : 0.14) - this.pitch[i]) * Math.min(1, dt * 5);
@@ -1415,24 +1416,14 @@ FishLife.prototype.collect = function (out, vp, ex, ey, ez, reach, ranges) {
       const x = this.px[i], y = this.py[i], z = this.pz[i], L = this.len[i];
       const dist = Math.hypot(x - ex, y - ey, z - ez);
       if (dist > reach || L < dist * 0.0012) continue;
-      const cw = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
-      const cx = vp[0] * x + vp[4] * y + vp[8] * z + vp[12];
-      const cv = vp[1] * x + vp[5] * y + vp[9] * z + vp[13];
-      if (cw < -L || Math.abs(cx) > cw + L * 2 || Math.abs(cv) > cw + L * 2) continue;
+      if (!wwInFrustum(vp, x, y, z, L * 2, L)) continue;
       const shape = FISH_SHAPE_SLOT[s.sp];
       const slot = shape * 3 + (L > dist * 0.045 ? 0 : L > dist * 0.011 ? 1 : 2);
       slotOf[i] = slot;
       counts[slot]++;
     }
   }
-  let run = 0;
-  const draws = this._draws || (this._draws = []);
-  draws.length = 0;
-  for (let k = 0; k < counts.length; k++) {
-    starts[k] = run;
-    if (counts[k]) { const g = ranges[k]; draws.push(g.first, g.count, g.base, run, counts[k]); }
-    run += counts[k];
-  }
+  const draws = wwBuildDraws(counts, starts, ranges, this._draws || (this._draws = []), counts.length);
   for (const s of this.schools) {
     if (s.level === 2) continue;
     for (let i = s.first; i < s.first + s.n; i++) {
@@ -1444,7 +1435,6 @@ FishLife.prototype.collect = function (out, vp, ex, ey, ez, reach, ranges) {
       out[t + 8] = this.bend[i]; out[t + 9] = FISH_SPECIES[s.sp].skinId != null ? FISH_SPECIES[s.sp].skinId : s.sp; out[t + 10] = this.seed[i]; out[t + 11] = this.fin[i];
     }
   }
-  draws.end = run;
   return draws;
 };
 

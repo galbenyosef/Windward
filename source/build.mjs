@@ -43,7 +43,7 @@ const parts = [
   { file: 'shaders.js', tier: 'critical', delivery: 'inline', role: 'Core render/water/terrain/post WGSL' },
   { file: 'ocean.js', tier: 'critical', delivery: 'inline', role: '3-cascade FFT spectral ocean' },
   { file: 'shore.js', tier: 'critical', delivery: 'inline', role: '3D FLIP/PIC shoreline fluid + SSFR' },
-  { file: 'wildlife-core.js', tier: 'secondary', delivery: 'inline', role: 'Shared wildlife steering/cull/draw core' },
+  { file: 'wildlife-core.js', tier: 'secondary', delivery: 'inline', role: 'Shared wildlife steering, sim LOD, weather, cull, draw' },
   { file: 'fish.js', tier: 'secondary', delivery: 'inline', role: 'Marine reef & fish simulation' },
   { file: 'underwater.js', tier: 'secondary', delivery: 'inline', role: 'Underwater reef lighting, seabed biomes & flora' },
   { file: 'astro-data.js', tier: 'secondary', delivery: 'inline', role: 'Hipparcos star catalog (base64)' },
