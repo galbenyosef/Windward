@@ -26,6 +26,38 @@ Ready time fell 2.3–2.7 s. The pipelines mark moved with it, so the saving is 
 
 Critical gzip is 226.7 KiB (was 226.5 KiB on this pair), under the 250 KiB target and the 1024 KiB cap.
 
+### Stage 11 — scaler and compile breakdown (2026-12-04, headless Chrome + SwiftShader `[SOFTWARE]`)
+
+Before is this session's baseline on `0c93deb` (build `be44567a70fc4b52`), after is build `6d1a71296fc48125`. Same command: `node source/perf-bench.mjs --presets low,med,high --frames 20 --mode headless-read`. This is not the older pair in the table above, not an M1 Pro measurement, and not a visual-quality result. `?dyn=0` is on, so the scaler does not run during these frames.
+
+| Metric | `low` before → after | `med` before → after | `high` before → after |
+| --- | ---: | ---: | ---: |
+| Env ready | 5,451 → 5,514 ms | 5,199 → 5,203 ms | 5,290 → 5,239 ms |
+| CPU frame avg / p95 | 0.86 / 3.2 → 0.92 / 2.1 ms | 1.23 / 2.1 → 1.58 / 3.8 ms | 0.87 / 1.2 → 1.08 / 2.0 ms |
+| CPU sim / encode (after only) | 0.34 / 0.27 ms | 0.68 / 0.57 ms | 0.46 / 0.21 ms |
+| Draws / frame (avg) | 304.4 → 299.6 | 381.5 → 380.8 | 398.6 → 398.1 |
+| Render passes | 11.5 | 11.5 | 11.5 |
+| GPU buffers | 47.3 MB | 50.7 MB | 57.2 MB |
+
+Ready moved by tens of milliseconds. That is the noise of this software compile, not a speedup. Draws, passes, and buffer bytes stayed on the previous row. Cull stayed 0 ms because the camera is still after Enter.
+
+The parallel completion list ends at `drops` / `ocean.pack` (~5.1–5.5 s). Those names include queue wait. Exclusive times, `high` only, `node source/perf-bench.mjs --presets high --frames 12 --pipes serial` (ready **7,817 ms**, not the shipped boot):
+
+| Pipeline | Exclusive ms | Pipeline | Exclusive ms |
+| --- | ---: | --- | ---: |
+| `terrain` | 1,464 | `drops` | 258 |
+| `water` | 1,432 | `air` | 156 |
+| `sky` | 1,342 | `cloudShadow` | 140 |
+| `fluidShade` | 721 | `weather` | 137 |
+| `mesh` | 518 | `shadowMesh` | 103 |
+| `grass` | 371 | `blit` / `skyDim` | 86 |
+| `cloud` | 311 | `skyIrr` | 78 |
+| `skyBake` | 260 | ocean compute (4) | 16–55 |
+
+Sum of the 22 boot pipelines: **7,695 ms**. Parallel ready on the same preset stayed **5,239 ms**, so the shipped path still overlaps the compiles. Do not boot serially. The next real cut is `terrain`, `water`, and `sky` (about 4.2 s of the 7.7 s), without dropping the opening picture. `ocean.pack` is 16 ms.
+
+`criticalGzip` on this build is **229.800 KiB** (was 229.331 KiB), under the 250 KiB target and the 1024 KiB cap.
+
 ### Earlier session (`sha256:c9f5338ef236`, rebased on `origin/main` `a22f6ae5`)
 
 These rows are from a previous session on this class of VM. The paired before/after above is the comparison for the pipeline change. They are not the same run.
@@ -76,7 +108,7 @@ Per `infinity-infinity-directive.md`, "200×" is an engineering ambition, never 
 | 3 | **Atmosphere** | 96³ Perlin-Worley 3D noise, 512² weather map, cloud shadow map, double-buffered sky panorama + mip irradiance (`sky.js`), lunar ephemeris + Hipparcos stars. | Measured volumetric cloud ms/frame; temporal stability without ghosting; coherent cloud-shadow attenuation on terrain/water/canopy. |
 | 4 | **Ecosystem** | Shared `wwSimBand` / `wwFlockStep` / `wwWeatherDrop`. Bird neighbour scans drop past per-species `simNear` (180-frame run: 60,636 of 187,592 pair iterations, 67.6% skipped). Fish schools use the same band, stride, frustum, and draw packer. Shower lowers coastal flocks 6.87 m and frigates 1.39 m on the check's first frame. Fish force integration stays in `fish.js`. SwiftShader load only. | Discrete-GPU eye-check of flocks and rain shelter. Do not fold the fish force loop into `wwSteer3D` without a measured schooling change. |
 | 5 | **Procedural Generation** | Deterministic island heightfield, forest planting, rocks, stream, wreck (`planting` 738–1,193 ms on `low`–`high`). | Planting/heightfield init < 400 ms on `high`; deterministic seed reproducibility tests; richer coastal & canopy variation. |
-| 6 | **Performance** | SwiftShader CPU encode 1.00–1.67 ms avg (p95 1.8–5.1 ms); 265–366 draws; 11.5 render passes; 38.6–48.3 MB GPU buffers; real-GPU ms **unmeasured**. | Real-GPU matrix (`low`/`med`/`high` on discrete + integrated GPUs): sustained 60 FPS target on mid-range, p95/p99 frame stability, dynamic resolution hysteresis. |
+| 6 | **Performance** | SwiftShader software: ready ~5.2–5.5 s, CPU ~1 ms (sim larger than encode, cull 0 while still). Exclusive compile on `high`: terrain 1,464 / water 1,432 / sky 1,342 ms. Scaler starts at full quality (`scale-check.mjs`). Real-GPU ms **unmeasured**. | Cut terrain/water/sky compile without dropping the opening picture. Real-GPU matrix still open. Do not treat a parallel completion timestamp as a shader's cost. |
 | 7 | **Architecture** | 21 shipped modules, 1 standalone HTML, shared `wildlife-core.js`, structured build manifest; `app.js` still 5,756 LOC monolith. | Decompose `app.js` into focused render-pass, audio, camera/UI, and world-init modules; honest deferred boot boundary. |
 | 8 | **Reliability** | `wgsl-gate.mjs` verifies WebGPU compile, `playing:true`, thermal hook, and `device.lost` recovery (`attempts: 1`). | Zero console/GPU errors across 5-minute soak tests, all 7 viewpoints, preset switches, and resize/device-loss cycles. |
 | 9 | **Testing** | 9-check `health-gate.mjs` (2.5 s), `budget-gate.mjs`, full `wgsl-gate.mjs`, 3-preset `perf-bench.mjs`, 3 unit checks (`wildlife`, `astro`, `stream`). | Add shader-compilation unit matrix, real-GPU benchmark runner, and deterministic visual golden diffing on GPU hardware. |

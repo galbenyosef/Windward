@@ -4,9 +4,9 @@
 
 ## 1. Distribution & Build Architecture
 
-Windward compiles 22 browser source modules (`source/*.js`) plus `source/ui.css` into a single standalone HTML file (`index.html`) via `source/build.mjs`. No bundler or runtime npm dependency is used.
+Windward compiles 23 browser source modules (`source/*.js`) plus `source/ui.css` into a single standalone HTML file (`index.html`) via `source/build.mjs`. No bundler or runtime npm dependency is used.
 
-- **Critical inline script (`<script>`)**: 16 JS modules concatenated in strict load order (including `underwater.js`, `wildlife-core.js`, and `audio-mix.js`), stripped of comments and redundant whitespace by `packCode()` (preserving identifier names for runtime stack traces and WGSL template semantics).
+- **Critical inline script (`<script>`)**: 17 JS modules concatenated in strict load order (including `underwater.js`, `wildlife-core.js`, `audio-mix.js`, and `scale.js`), stripped of comments and redundant whitespace by `packCode()` (preserving identifier names for runtime stack traces and WGSL template semantics).
 - **Deferred inline chunks (`<script type="text/plain" id="ww-deferred-*">`)**: 6 modules embedded inside inert `<script type="text/plain">` tags and evaluated on demand via `loadDeferred(id)` (`new Function(...)`) in `source/app.js`.
 - **HTML shell & CSS**: 3.6 KiB HTML shell + 9.2 KiB packed CSS (`source/ui.css`, 2.5 KiB gzip).
 - **Determinism**: `buildPage()` produces byte-identical output across repeated runs (`sha256:c9f5338ef236` on current HEAD), verified by `node source/build.mjs --check-repro` and `node source/health-gate.mjs`.
@@ -30,6 +30,7 @@ Windward compiles 22 browser source modules (`source/*.js`) plus `source/ui.css`
 | `audio-mix.js` | critical | inline | 1.7 KiB | 0.0 KiB | 0.8 KiB | Place and weather levels for the procedural beds (`wwAudioMix`) |
 | `insects.js` | secondary | inline | 33.1 KiB | 5.0 KiB | 12.3 KiB | Butterflies, dragonflies, fireflies & terrestrial pollinators |
 | `birds.js` | secondary | inline | 20.9 KiB | 1.6 KiB | 7.6 KiB | Avian flocking, soaring, perching, instanced wing animation |
+| `scale.js` | critical | inline | 1.1 KiB | 0.0 KiB | 0.5 KiB | Measured resolution and pass-pace scaler (`wwScaleStep`). Starts at the preset's full picture |
 | `app.js` | critical | inline | 187.0 KiB | 1.3 KiB | 62.3 KiB | Boot orchestration, scene/mesh gen, render loop, camera, UI, Web Audio |
 | `stream.js` | critical | deferred* | 16.2 KiB | 0.0 KiB | 5.5 KiB | Terrain/grass LOD streaming manager |
 | `places-data.js` | secondary | deferred* | 3.6 KiB | 0.0 KiB | 1.6 KiB | Eight fixed viewpoints (Keys 1–8, Key 8 = wreck) and place metadata |
@@ -67,6 +68,8 @@ The old boot created 31 render pipelines and 21 compute pipelines before the fir
 - **First frame (`app.js`, awaited):** `water`, `sky`, `weather`, `cloudShadow`, `skyBake`, `skyDim`, `skyIrr`, `cloud`, `terrain`, `mesh`, `shadowTerrain`, `shadowMesh`, `shadowGrass`, `blit`, `fluidShade`, `grass`, `air`, `drops`, and ocean `evolve` / `ifft_rows` / `ifft_cols` / `pack_fields`.
 - **First use (`app.js`, same shaders, created when a draw needs them):** `bolt`, `bird`, `fish` (deep-sea animals use this pipeline), `uwVeg`, `shadowFish`, `bug`, `shadowBug`, `sim`.
 - **Not compiled:** `vsShore` and `vsBreaker`. The entry points remain in the shader. Nothing binds those meshes; the surf is the FFT sheet plus the shore solver.
+- **Compile cost (SwiftShader, software, high, one pipeline at a time):** `terrain` 1464 ms, `water` 1432 ms, `sky` 1342 ms. The ocean pack shader is 16 ms. A parallel completion timestamp is queue wait plus compile, so the last name in that list is not the expensive shader. The shipped boot still starts them together. `?pipes=serial` is a measurement only.
+- **Picture scaler (`scale.js`):** `wwScaleCreate` starts at full resolution and pace 0. One measured second may shed a pass or pixels, never both. Captures, `?dyn=0`, and the benchmark do not step it. The thresholds are the previous frame-loop values, not a discrete-GPU budget.
 - **Shoreline SSFR & Spray Render Pipelines (`shore.js` — 3 total):** Particle depth pass, particle thickness/smooth pass, ballistic spray pass.
 - **Compute Pipelines (19 total):**
   - *Ocean FFT (`ocean.js` — 4):* `evolve` (spectral dispersion), `ifft_rows`, `ifft_cols`, `pack_fields` (height, choppy displacement, slopes, Jacobian foam into 6-layer `rgba16float` 2D texture array).

@@ -71,7 +71,7 @@ Compact working notes. Update, do not grow.
 
 ## Frame rate
 
-- Dynamic resolution (`dynScale` in `main`, applied at the end of `resize()`): one-second windows; under 40 fps the scale drops x0.85 (x0.7 under 24) to a floor of 0.5; over 55 fps for 8 windows it rises x1/0.85. A drop that gains under 5% is undone and locks further drops (not fill-bound). A rise taken back within 6 s sets a ceiling. Under 22 fps at the floor (or locked) for 4 windows: on the menu with a guessed preset (`autoQ`) it stores `ww-auto` in sessionStorage and reloads one preset down; in play it shows a hint once. Off for `?shot`, `?read`, `?dyn=0` and while `WW_BENCH.active()`. Thresholds are guesses: no real GPU was available. Reason: a Reddit visitor reported a slide show; desktop defaults to High.
+- Dynamic resolution lives in `source/scale.js` (`wwScaleStep`) and is applied at the end of `resize()`. It starts at the preset's full picture (scale 1, pace 0). One-second windows. Under 28 fps a pass is shed (clouds, then the mirror, then the air march), up to 3. Under 33 fps, once pace is full, scale drops ×0.86 (×0.75 under 26, ×0.62 under 18) to a floor of 0.5. A pass and the pixels never move in the same second. A drop that gains under 4% while the rate is already at 30 is undone and locked. Four seconds above 40 fps, and only with pace back at 0, climb ×1/0.86, never above a ceiling set when a cut follows a rise within 6 s. Above 55 fps the pace floor clears. Off for `?shot`, `?read`, `?dyn=0` and while `WW_BENCH.active()`. Thresholds are the previous frame-loop values, not a measured GPU budget. `node source/scale-check.mjs` locks them.
 - Known cost not addressed: grass is ~0.9 M vertices at High with no culling (8x what it was before the grass rework).
 
 ## Camera

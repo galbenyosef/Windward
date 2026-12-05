@@ -76,8 +76,13 @@ CPU mirror (`source/ocean-check.mjs`), same formulas as the GPU evolve:
 
 `vsShore` / `vsBreaker` remain uncompiled. SwiftShader did not yield a still: present drops the device, and the offscreen readback does not resolve here. No M1 Pro number.
 
-## 6. Next-Cycle Opportunities
+## 6. Stage 11 compile breakdown (measured, not a visual sign-off)
 
-1. Run `node source/perf-bench.mjs --mode perf --presets low,med,high --frames 60 --save` on physical discrete + integrated GPU hardware and populate `WINDWARD_BENCHMARKS.md` §5.
-2. Add per-pass WebGPU timestamp queries behind `?perf` so Cycle 3 graphics optimization targets verified GPU hotspots.
-3. Remaining structural paydowns: split the `app.js` monolith, fix the `?perf` headless queue-drain timeout, and honestly defer `astro-data.js` plus the boot-time eval of `deep-sea.js` / `ancient-wreck.js`. The first-picture pipeline split is measured on SwiftShader (ready 7.6–8.1 s → 5.3–5.4 s). Do not start a render graph until a measurement says the pass list needs one.
+SwiftShader software renderer, 2026-12-04, build `6d1a71296fc48125`. The parallel bench's last pipeline name (`ocean.pack` at ~5.1 s) is the end of the queue. One-at-a-time compile on `high` puts `terrain` / `water` / `sky` at 1,464 / 1,432 / 1,342 ms and `ocean.pack` at 16 ms. Sum 7,695 ms, serial ready 7,817 ms. The shipped parallel boot stays ~5.2 s and was not reordered. The scaler no longer sheds the cloud pass before a measured second (`source/scale-check.mjs`). Frame draws on `?dyn=0` stayed on the previous row. No discrete-GPU number.
+
+## 7. Next-Cycle Opportunities
+
+1. Shorten `terrain`, `water`, and `sky` pipeline compile (1,464 / 1,432 / 1,342 ms exclusive on SwiftShader `high`) without taking them out of the opening picture. Do not boot with `?pipes=serial`.
+2. Run `node source/perf-bench.mjs --mode perf --presets low,med,high --frames 60 --save` on physical discrete + integrated GPU hardware and populate `WINDWARD_BENCHMARKS.md` §5.
+3. Add per-pass WebGPU timestamp queries behind `?perf` so Cycle 3 graphics optimization targets verified GPU hotspots. A parallel completion timestamp is not that measurement.
+4. Remaining structural paydowns: split the `app.js` monolith, fix the `?perf` headless queue-drain timeout, and honestly defer `astro-data.js` plus the boot-time eval of `deep-sea.js` / `ancient-wreck.js`. The first-picture pipeline split is measured on SwiftShader (ready 7.6–8.1 s → 5.3–5.4 s). Do not start a render graph until a measurement says the pass list needs one.

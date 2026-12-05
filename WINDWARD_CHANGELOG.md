@@ -2,6 +2,27 @@
 
 *Consolidates verified git commit history and the WINDWARD ∞∞ evolution record (superseding any separate `EVOLUTION_LOG`).*
 
+## Unreleased — `cursor/stage-11-perf-scale-84c8` (2026-12-04, WINDWARD ∞∞ Stage 11 performance scalability)
+
+One bounded batch from Origin `main` `0c93deb`. Headless Chrome + SwiftShader (software WebGPU). Not an M1 Pro result and not a visual sign-off. `?dyn=0` stays on for the bench, so these frame counts are the full preset.
+
+### What the bench showed
+- Parallel boot on `high` is still the wait: ready **5,290 → 5,239 ms** (same command, software renderer). World build is finished at shore **1,620 ms**. The rest is pipeline compile.
+- Completion times from a shared start bunch at the end (`ocean.pack` 5,117 ms). That number is queue wait. It is not the cost of the pack shader.
+- One-at-a-time compile on `high` (`?pipes=serial`, not the shipped boot): `terrain` **1,464 ms**, `water` **1,432 ms**, `sky` **1,342 ms**, `fluidShade` **721 ms**, `mesh` **518 ms**. `ocean.pack` is **16 ms**. The 22 boot pipelines sum to **7,695 ms** and ready was **7,817 ms**. Parallel ready stays ~5.2 s, so the shipped path still overlaps them. Serial is slower and is not how the page boots.
+- Steady frame, software, full preset: CPU about **0.9–1.6 ms**. Of that, sim **0.34 / 0.68 / 0.46 ms** and encode **0.27 / 0.57 / 0.21 ms** (`low` / `med` / `high`). Cull **0 ms** while the camera is still. Draws **299.6 / 380.8 / 398.1** (was 304.4 / 381.5 / 398.6). Passes **11.5**, dispatches **29 / 31 / 33**. GPU timestamp still unresolved.
+
+### What changed
+- `wwScaleStep` (`source/scale.js`) is the resolution and pass-pace decision. It starts at scale 1 and pace 0. A slow second sheds a pass, then pixels, and never both in the same second. A pixel cut that does not lift a rate already at 30 is undone and locked. The old loop started at pace 1, so clouds updated every other frame before any second was measured. Thresholds are unchanged and were not measured on a discrete GPU. `source/scale-check.mjs` locks the policy.
+- Each boot pipeline records its own milliseconds on `window.__perf`. `node source/perf-bench.mjs --pipes serial` compiles them one at a time. The default bench stays parallel.
+- Open-sea η, `vsShore` / `vsBreaker`, shoreline, reef, plant shadows, wreck viewpoints, deferred pipelines, the security gate, `underwater.js` in the inline list, and the 3-tier caps are unchanged.
+
+### Size and gates
+- `criticalGzip` **229.331 → 229.800 KiB** (+480 bytes, build `6d1a71296fc48125`). Under the **250 KiB** target (**20.2 KiB** left) and the **1024 KiB** cap. Caps were not raised. `pageGzip` 258.3 KiB, `pageBrotli` 217.3 KiB. Warning tier remains (warn at 220 KiB). `scale.js` standalone gzip **0.5 KiB**.
+- `node source/health-gate.mjs`: 17/17, including `scale-check` and `ocean-check` (travel correlation **0.861**, whitecap 1.60%, shore RMSE 0.127 → 0).
+- `node source/wgsl-gate.mjs`: STATIC OK, LOAD OK `playing:true` on headless Chrome + SwiftShader (software renderer). Pipelines 5,248 ms, ready 5,295 ms. Thermal `{n:10, cut:2, rise:2.3}`, device-loss recovery `attempts: 1`. Not an M1 Pro result. No still: the change is the scaler and the timers, and a frame would not show them.
+- `node source/build.mjs` is the only rebuild of `index.html`.
+
 ## Unreleased — `cursor/stage10-weather-audio-5536` (2026-12-04, WINDWARD ∞∞ Stage 10 weather and audio)
 
 One bounded batch, two measured iterations, from Origin `main` `38e1387`. Levels are in `source/audio-mix-check.mjs`. Not a listen test, not a discrete-GPU result, and not a visual sign-off. SwiftShader is the software renderer on the gate load.

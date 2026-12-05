@@ -39,6 +39,7 @@ const presetsArg = args.find((a, i, arr) => arr[i - 1] === '--presets') || 'low,
 const PRESETS = presetsArg.split(',').map((s) => s.trim()).filter(Boolean);
 const SAMPLE_FRAMES = Math.max(8, parseInt(args.find((a, i, arr) => arr[i - 1] === '--frames') || '20', 10) || 20);
 const MODE = args.find((a, i, arr) => arr[i - 1] === '--mode') || 'headless-read';
+const PIPES = args.find((a, i, arr) => arr[i - 1] === '--pipes') || 'parallel';
 const WARMUP_FRAMES = 6;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -149,6 +150,8 @@ const INSTRUMENTATION_SCRIPT = `(() => {
     submitDeltas: [],
     cpuLast: [],
     cullLast: [],
+    simLast: [],
+    encodeLast: [],
     adapterInfo: null,
     hasTimestampQuery: false
   };
@@ -259,6 +262,8 @@ const INSTRUMENTATION_SCRIPT = `(() => {
           lastSubmitT = now;
           if (window.__perf && window.__perf.cpuFrameLastMs != null) stats.cpuLast.push(window.__perf.cpuFrameLastMs);
           if (window.__perf && window.__perf.cpuCullLastMs != null) stats.cullLast.push(window.__perf.cpuCullLastMs);
+          if (window.__perf && window.__perf.cpuSimLastMs != null) stats.simLast.push(window.__perf.cpuSimLastMs);
+          if (window.__perf && window.__perf.cpuEncodeLastMs != null) stats.encodeLast.push(window.__perf.cpuEncodeLastMs);
         } else {
           lastSubmitT = now;
         }
@@ -317,7 +322,8 @@ async function runPresetIsolated(port, debugPort, preset) {
     const networkRequests = [];
     const externalRequests = [];
     const consoleErrors = [];
-    const query = MODE === 'perf' ? `perf&q=${preset}&dyn=0` : `read&rf=9999&q=${preset}&dyn=0`;
+    const pipeQ = PIPES === 'serial' ? '&pipes=serial' : '';
+    const query = (MODE === 'perf' ? `perf&q=${preset}&dyn=0` : `read&rf=9999&q=${preset}&dyn=0`) + pipeQ;
     const url = `http://127.0.0.1:${port}/index.html?${query}`;
 
     const drainEvents = () => {
@@ -348,7 +354,7 @@ async function runPresetIsolated(port, debugPort, preset) {
 
     await send('Page.navigate', { url }, session);
 
-    const deadline = Date.now() + 45000;
+    const deadline = Date.now() + (PIPES === 'serial' ? 90000 : 45000);
     let clicked = false;
     let readySeen = false;
 
@@ -389,6 +395,8 @@ async function runPresetIsolated(port, debugPort, preset) {
             submitDeltas: window.__wwBenchStats.submitDeltas.slice(-64),
             cpuLast: window.__wwBenchStats.cpuLast.slice(-64),
             cullLast: window.__wwBenchStats.cullLast.slice(-64),
+            simLast: window.__wwBenchStats.simLast.slice(-64),
+            encodeLast: window.__wwBenchStats.encodeLast.slice(-64),
             adapterInfo: window.__wwBenchStats.adapterInfo,
             hasTimestampQuery: window.__wwBenchStats.hasTimestampQuery
           } : null
@@ -418,6 +426,8 @@ async function runPresetIsolated(port, debugPort, preset) {
         const frameDeltaStats = summarize((bs.submitDeltas || []).slice(-SAMPLE_FRAMES));
         const cpuStats = summarize((bs.cpuLast || []).slice(-SAMPLE_FRAMES));
         const cullStats = summarize((bs.cullLast || []).slice(-SAMPLE_FRAMES));
+        const simStats = summarize((bs.simLast || []).slice(-SAMPLE_FRAMES));
+        const encodeStats = summarize((bs.encodeLast || []).slice(-SAMPLE_FRAMES));
         const fSamples = (bs.frameSamples || []).slice(-SAMPLE_FRAMES);
         const avgCount = (key) => {
           if (!fSamples.length) return bs.lastFrame ? bs.lastFrame[key] : null;
@@ -480,6 +490,12 @@ async function runPresetIsolated(port, debugPort, preset) {
           cpuAvgFromPerfMs:
             snap.perf && snap.perf.cpuN > 0 ? +(snap.perf.cpuMs / snap.perf.cpuN).toFixed(2) : null,
           cpuCullMs: cullStats,
+          cpuSimMs: simStats,
+          cpuEncodeMs: encodeStats,
+          pipeCompileMs: snap.perf && (snap.perf.pipeBoot || snap.perf.pipeMs) ? (snap.perf.pipeBoot || snap.perf.pipeMs) : null,
+          pipeCompileMax: snap.perf && (snap.perf.pipeBootMax || snap.perf.pipeMax) ? (snap.perf.pipeBootMax || snap.perf.pipeMax) : null,
+          pipeCompileN: snap.perf ? snap.perf.pipeN ?? null : null,
+          pipeMode: snap.perf && snap.perf.pipeMode ? snap.perf.pipeMode : PIPES,
           gpuTimestampMs,
           gpuQueueDrainMs: snap.gpuWaitMs > 0 ? +snap.gpuWaitMs.toFixed(2) : null,
           perFrameCounts,
@@ -582,8 +598,16 @@ async function main() {
         `    startup: device=${s.deviceReady}ms heights=${s.heightsBuilt}ms planting=${s.plantingDone}ms ocean=${s.oceanInit}ms shore=${s.shoreInit}ms pipes=${s.pipelinesCompiled}ms frame1=${s.firstFrame}ms ready=${s.envReady}ms`,
       );
       console.log(
-        `    frame (${r.framesSampled}f): submit-interval avg=${f.avg}ms p50=${f.p50}ms p95=${f.p95}ms p99=${f.p99}ms max=${f.max}ms | CPU=${c.avg ?? r.cpuAvgFromPerfMs}ms (p95=${c.p95 ?? 'n/a'}ms, cull=${r.cpuCullMs?.avg ?? 'n/a'}ms) | GPU-ts=${r.gpuTimestampMs}`,
+        `    frame (${r.framesSampled}f): submit-interval avg=${f.avg}ms p50=${f.p50}ms p95=${f.p95}ms p99=${f.p99}ms max=${f.max}ms | CPU=${c.avg ?? r.cpuAvgFromPerfMs}ms (p95=${c.p95 ?? 'n/a'}ms, sim=${r.cpuSimMs?.avg ?? 'n/a'}ms, encode=${r.cpuEncodeMs?.avg ?? 'n/a'}ms, cull=${r.cpuCullMs?.avg ?? 'n/a'}ms) | GPU-ts=${r.gpuTimestampMs}`,
       );
+      if (r.pipeCompileMs) {
+        const ranked = Object.entries(r.pipeCompileMs).sort((a, b) => a[1] - b[1]);
+        const line = ranked.map(([n, ms]) => `${n}=${ms}`).join(' ');
+        const kind = r.pipeMode === 'serial'
+          ? 'exclusive (one at a time)'
+          : 'completion from a shared start (queue wait included; the last name is not the cost)';
+        console.log(`    pipes ${kind} n=${r.pipeCompileN ?? ranked.length}: ${line}`);
+      }
       const fmtC = (v) =>
         v && typeof v === 'object' ? (v.min === v.max ? `${v.avg}` : `${v.avg} (${v.min}..${v.max})`) : String(v);
       console.log(

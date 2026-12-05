@@ -5,12 +5,13 @@
 `source/perf-bench.mjs` is a zero-dependency Node 22 benchmark harness (native `http` + native `WebSocket` speaking Chrome DevTools Protocol directly) that launches an isolated headless Chrome instance per quality preset (`low`, `med`, `high`) serving the built standalone `index.html`.
 
 ### What It Measures (Zero Shipped App Overhead)
-Before page scripts execute, `perf-bench.mjs` injects a CDP `Page.addScriptToEvaluateOnNewDocument` hook wrapping `GPUAdapter`, `GPUDevice`, `GPUCommandEncoder`, `GPURenderPassEncoder`, `GPUComputePassEncoder`, and `GPUQueue`. Because instrumentation lives exclusively in the harness, `index.html` carries zero benchmark overhead.
+Before page scripts execute, `perf-bench.mjs` injects a CDP `Page.addScriptToEvaluateOnNewDocument` hook wrapping `GPUAdapter`, `GPUDevice`, `GPUCommandEncoder`, `GPURenderPassEncoder`, `GPUComputePassEncoder`, and `GPUQueue`. Draw, pass, and resource counters live in the harness, not in the page. The page itself records boot-pipeline milliseconds and per-frame sim/encode splits on `window.__perf` (a few `performance.now()` calls).
 
 Collected metrics per preset:
 - **Build & payload:** SHA-256 hash, raw/gzip/brotli `index.html`, `criticalGzip`, deferred chunk count & bytes.
 - **Startup milestones (`window.__perf`):** `t0`, `device`, `kick`, `heights`, `planting`, `buffers`, `ocean`, `shore`, `pipelines`, `frame1`, `ready`.
-- **CPU & submit timing:** Post-warmup `GPUQueue.submit` intervals (`avg`, `min`, `p50`, `p95`, `p99`, `max`), per-frame CPU encode time (`cpuFrameLastMs`), and CPU cull time (`cpuCullLastMs`).
+- **CPU & submit timing:** Post-warmup `GPUQueue.submit` intervals (`avg`, `min`, `p50`, `p95`, `p99`, `max`), per-frame CPU time (`cpuFrameLastMs`), sim (`cpuSimLastMs`), command encode (`cpuEncodeLastMs`), and cull (`cpuCullLastMs`).
+- **Boot pipelines:** `window.__perf.pipeBoot` is each first-frame pipeline's milliseconds from its own start. In parallel mode that includes queue wait. `--pipes serial` (`?pipes=serial`) compiles one at a time so the number is that pipeline's wait. Serial boot is slower and is not the shipped path.
 - **Per-frame GPU work (averaged + min..max across sampled window):** `draws`, `drawIndexed`, `drawNonIndexed`, `renderPasses`, `computePasses`, `dispatches`.
 - **GPU resource inventory:** Created `buffers` (count + total bytes), `textures`, `renderPipelines`, `computePipelines`, `shaderModules`, `bindGroups`, and `window.__fluidStats`.
 - **Memory & hygiene:** `performance.memory` JS heap (`usedMB` / `totalMB`), external network request audit (fails if `> 0`), console/GPU error audit (fails if `> 0`), and subsystem init flags (`fishLife`, `stream`, `astro`, `bench`, `deviceLostHook`).
@@ -26,6 +27,9 @@ node source/perf-bench.mjs --presets med --frames 20 --json
 
 # Real-GPU hardware mode (uses ?perf which awaits GPU queue drain + WebGPU timestamp queries)
 node source/perf-bench.mjs --mode perf --presets low,med,high --frames 60 --save
+
+# Exclusive shader-compile times on one preset (slower boot; measurement only)
+node source/perf-bench.mjs --presets high --frames 12 --pipes serial --save
 ```
 
 ---

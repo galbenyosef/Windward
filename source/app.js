@@ -3252,6 +3252,26 @@ async function main() {
     const airPL = device.createPipelineLayout({ bindGroupLayouts: [geoLayout, airLayout] });
     const simPL = device.createPipelineLayout({ bindGroupLayouts: [simLayout] });
     const pipes = {};
+    // Milliseconds from each pipeline's own start. Parallel numbers include queue
+    // wait, so the last name is not the expensive shader. SwiftShader times are software.
+    const notePipe = (name, t0) => {
+      const ms = Math.round(performance.now() - t0);
+      if (!PERF.pipeMs) PERF.pipeMs = {};
+      PERF.pipeMs[name] = ms;
+      if (!PERF.pipeMax || ms > PERF.pipeMax.ms) PERF.pipeMax = { name: name, ms: ms };
+    };
+    // Default compiles together. ?pipes=serial is a measurement only: each pipeline
+    // starts when the previous one resolves, so the recorded ms is that pipeline's
+    // own wait. It is slower to boot and is not the picture the page ships.
+    const SERIAL_PIPES = qstr.get('pipes') === 'serial';
+    PERF.pipeMode = SERIAL_PIPES ? 'serial' : 'parallel';
+    let pipeChain = Promise.resolve();
+    const enqueuePipe = (start) => {
+      if (!SERIAL_PIPES) return start();
+      const pending = pipeChain.then(start, start);
+      pipeChain = pending;
+      return pending;
+    };
     // The first picture waits only for what it draws: sky, clouds, land, plants, grass,
     // their shadows, the sea, the shore shade, the air, and the spray sheet. Lightning,
     // birds, fish (including deep-sea, which shares the fish pipeline), underwater plants,
@@ -3263,8 +3283,9 @@ async function main() {
     // format, is drawn with their samples.
     const pipeJobs = [];
     const lazySpecs = {};
-    const launchPipe = (name, layout, vs, fs, o) => {
+    const launchPipe = (name, layout, vs, fs, o) => enqueuePipe(() => {
       const m = o.module || mod;
+      const t0 = performance.now();
       return device.createRenderPipelineAsync({
         layout: layout,
         vertex: { module: m, entryPoint: vs, buffers: o.buffers },
@@ -3273,8 +3294,8 @@ async function main() {
         primitive: { topology: 'triangle-list', cullMode: o.cull || 'none' },
         depthStencil: o.depth,
         multisample: { count: fs && o.depth && o.depth.format === 'depth32float' ? MS : 1 }
-      }).then((p) => { pipes[name] = p; return p; });
-    };
+      }).then((p) => { pipes[name] = p; notePipe(name, t0); return p; });
+    });
     // A reload after device loss rejects pipelines that were still compiling. That is not a shader bug.
     const logPipe = (err) => {
       const msg = String((err && err.message) || err || '');
@@ -3334,7 +3355,10 @@ async function main() {
     const oceanPL = device.createPipelineLayout({ bindGroupLayouts: [oceanLayout] });
     const oceanPipes = {};
     for (const [key, entry] of [['evolve', 'evolve'], ['ifftRows', 'ifft_rows'], ['ifftCols', 'ifft_cols'], ['pack', 'pack_fields']]) {
-      const pending = device.createComputePipelineAsync({ layout: oceanPL, compute: { module: oceanMod, entryPoint: entry } }).then((p) => { oceanPipes[key] = p; return p; });
+      const pending = enqueuePipe(() => {
+        const t0 = performance.now();
+        return device.createComputePipelineAsync({ layout: oceanPL, compute: { module: oceanMod, entryPoint: entry } }).then((p) => { oceanPipes[key] = p; notePipe('ocean.' + key, t0); return p; });
+      });
       pending.catch(logPipe);
       pipeJobs.push(pending);
     }
@@ -4207,7 +4231,7 @@ async function main() {
     const cullKey = [1e9, 1e9, 1e9, 0, 0, 0, -1, -1, 0];
     let lastInstEnd = 0, cullReady = false;
     let frameDraws = 0, frameInst = 0, framePasses = 0;
-    let cpuCullMs = 0, cpuFrameMs = 0;
+    let cpuCullMs = 0, cpuFrameMs = 0, cpuSimMs = 0, cpuEncodeMs = 0;
     const submitList = [null];
     // Persistent encoder facade — avoid rebinding beginRenderPass every frame (GC).
     let encRaw = null;
@@ -4334,6 +4358,10 @@ async function main() {
     mark('shore');
     await pipesReady;
     mark('pipelines');
+    // Boot set only. A pipeline compiled on first use is not part of this wait.
+    PERF.pipeN = PERF.pipeMs ? Object.keys(PERF.pipeMs).length : 0;
+    PERF.pipeBoot = PERF.pipeMs ? { ...PERF.pipeMs } : null;
+    PERF.pipeBootMax = PERF.pipeMax || null;
     const shadowPass = passOf(undefined, null, shadowView);
     let sceneTex = null, sceneDepth = null, swapDepth = null, reflTex = null, reflDepth = null, airTex = null, cloudTex = null, bgAir = null, bgBolt = null, bgCloud = null;
     let sceneMS = null, reflMS = null;
@@ -4535,18 +4563,19 @@ async function main() {
       if (SPACES[si]) applySpace(si, { snap: qstr.has('shot') || qstr.has('read'), quiet: true });
     }
     let last = performance.now();
-    // Resolution follows the frame rate toward about 30. Under that, clouds, the water
-    // mirror, and then the air march take turns instead of redrawing every frame. The
-    // plants stay. Captures and the benchmark are left alone, and ?dyn=0 turns it off.
+    // The picture stays at the preset until a measured second says otherwise.
+    // wwScaleStep sheds a pass before it sheds pixels, and never both in one second.
+    // Captures and the benchmark are left alone, and ?dyn=0 turns it off.
     const DYN = !READ && !qstr.has('shot') && qstr.get('dyn') !== '0';
-    let dynHold = 2, dynT = 0, dynN = 0, dynPrev = 0, dynUndo = 1, dynLock = false, dynCeil = 1, dynUpAt = -1e9, dynGood = 0;
+    const scaleCtl = wwScaleCreate();
+    let dynHold = 2, dynT = 0, dynN = 0;
     document.addEventListener('visibilitychange', () => { dynHold = 1; dynT = 0; dynN = 0; });
     const ft = new Float32Array(40);
     let ftI = 0, ftN = 0, frames = 0, ready = false;
     let showHint = 0;
     // 0 draws every pass. Above that, each shed pass keeps its own frames so they are not
     // stacked into one stall: clouds on even frames, the mirror on odd, the air march on even.
-    let costPace = DYN ? 1 : 0, paceFloor = 0, undoPace = -1;
+    let costPace = 0;
     function passLive(kind) {
       if (paceFresh > 0 || frames < 2 || READ || qstr.has('shot')) return true;
       if (typeof WW_BENCH !== 'undefined' && WW_BENCH.active()) return true;
@@ -4847,33 +4876,12 @@ async function main() {
         else if ((dynT += rawDt, ++dynN, dynT >= 1)) {
           const fps = dynN / dynT;
           dynT = 0; dynN = 0;
-          // Shed one whole-frame pass while under 30, and give it back once the picture is ahead.
-          // A second that changes pass pace does not also change pixels, so the two are not stacked blind.
-          let changedPace = false;
-          if (fps > 55) paceFloor = 0;
-          if (undoPace >= 0) {
-            // The pass that was just put back dropped the second under 32. Leave it off.
-            if (fps < 32) { costPace = undoPace; paceFloor = costPace; }
-            undoPace = -1;
-            changedPace = true;
-          } else if (fps < 28 && costPace < 3) { costPace++; changedPace = true; }
-          else if (fps > 46 && costPace > paceFloor) { undoPace = costPace; costPace--; changedPace = true; }
-          if (changedPace) { dynPrev = 0; dynGood = 0; }
-          else if (dynPrev && fps < dynPrev * 1.04 && fps >= 30) {
-            // Already at the target, and fewer pixels bought nothing. Put them back.
-            dynScale = dynUndo; dynLock = true; dynPrev = 0; dynGood = 0; resize(); dynHold = 1;
-          } else {
-            dynPrev = 0;
-            if (fps < 33 && dynScale > 0.5 && !dynLock) {
-              dynPrev = fps; dynUndo = dynScale;
-              const cut = fps < 18 ? 0.62 : fps < 26 ? 0.75 : 0.86;
-              dynScale = Math.max(0.5, dynScale * cut);
-              if (now - dynUpAt < 6000) dynCeil = dynScale;
-              dynGood = 0; resize(); dynHold = 1;
-            } else if (fps > 40 && dynScale < dynCeil && costPace === 0) {
-              if (++dynGood >= 4) { dynScale = Math.min(dynCeil, dynScale / 0.86); dynUpAt = now; dynGood = 0; resize(); dynHold = 1; }
-            } else dynGood = 0;
-          }
+          wwScaleStep(scaleCtl, fps, now);
+          costPace = scaleCtl.pace;
+          if (scaleCtl.resize) { dynScale = scaleCtl.scale; resize(); dynHold = 1; }
+          PERF.scale = scaleCtl.reason;
+          PERF.dyn = scaleCtl.scale;
+          PERF.pace = scaleCtl.pace;
         }
       } else { dynT = 0; dynN = 0; }
       if (mode === 2) { if (!wp.paused) time += dt * wp.sim; }
@@ -4897,6 +4905,7 @@ async function main() {
       // Wall-clock for FPS (READ freezes sim dt at 1/30 — that must not fake the meter).
       ft[ftI] = Math.min(0.25, Math.max(rawDt, 1e-4)); ftI = (ftI + 1) % ft.length; if (ftN < ft.length) ftN++;
       frameDraws = 0; frameInst = 0; framePasses = 0;
+      cpuSimMs = 0; cpuEncodeMs = 0;
       const tFrame0 = performance.now();
       // Scripted fly / benchmark overrides the free camera (quality stays at the chosen preset).
       if (typeof WW_BENCH !== 'undefined' && WW_BENCH.active()) {
@@ -5039,7 +5048,9 @@ async function main() {
 
       // Fish only matter near/under the surface — skip sim when flying high over land.
       let waveHere = waveY(world, camX, camZ, time);
+      let tSim = performance.now();
       if (camY < waveHere + 55) fishLife.update(dt, time, camX, camY, camZ);
+      cpuSimMs += performance.now() - tSim;
       if (fishCam) {
         // A capture framing: stay beside one fish, or back from its school, and look at it.
         const s = fishCam.s, i = s.first + Math.min(fishCam.i, s.n - 1), wide = fishCam.d > 1.6;
@@ -5062,10 +5073,12 @@ async function main() {
       }
 
       // Insects are above-water only; skip when submerged (draws already empty underwater).
+      tSim = performance.now();
       if (camY >= waveHere - 0.05) {
         bugLife.update(dt, time, camX, camY, camZ);
         birdLife.update(dt, time, camX, camY, camZ);
       }
+      cpuSimMs += performance.now() - tSim;
       if (bugCam && bugCam.a) {
         // A capture framing: close to one insect, from the side the sun is on, looking at it.
         const a = bugCam.a, S = bugLife.sites.bloom, on = BUGS[a.sp].site === 'bloom' && a.site >= 0;
@@ -5280,6 +5293,7 @@ async function main() {
       simU[8] = simOx; simU[9] = simOz;
       device.queue.writeBuffer(simBuf, 0, simU);
 
+      const tEnc0 = performance.now();
       encRaw = device.createCommandEncoder();
       const enc = encCounted;
       if (!NO.ocean) {
@@ -5482,6 +5496,7 @@ async function main() {
       }
       submitList[0] = enc.finish();
       device.queue.submit(submitList);
+      cpuEncodeMs = performance.now() - tEnc0;
       if (tsSlot) {
         const slot = tsSlot;
         slot.b.mapAsync(GPUMapMode.READ).then(slot.done).catch(() => { slot.busy = false; });
@@ -5501,6 +5516,8 @@ async function main() {
         PERF.frameMs = window.__frameMs;
         PERF.cpuFrameLastMs = cpuFrameMs;
         PERF.cpuCullLastMs = cpuCullMs;
+        PERF.cpuSimLastMs = cpuSimMs;
+        PERF.cpuEncodeLastMs = cpuEncodeMs;
       }
       if (typeof WW_BENCH !== 'undefined' && WW_BENCH.isBench && WW_BENCH.isBench()) {
         WW_BENCH.recordCpu(cpuFrameMs, cpuCullMs);

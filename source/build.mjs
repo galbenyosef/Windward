@@ -52,6 +52,7 @@ const parts = [
   { file: 'audio-mix.js', tier: 'critical', delivery: 'inline', role: 'Place and weather levels for procedural ambience' },
   { file: 'insects.js', tier: 'secondary', delivery: 'inline', role: 'Insect & blossom procedural life' },
   { file: 'birds.js', tier: 'secondary', delivery: 'inline', role: 'Tropical bird flocks & behaviors' },
+  { file: 'scale.js', tier: 'critical', delivery: 'inline', role: 'Measured resolution and pass-pace scaler' },
   { file: 'app.js', tier: 'critical', delivery: 'inline', role: 'Main app, passes, camera, audio, UI' },
 ];
 export const CRITICAL_MODULES = Object.freeze(parts);
