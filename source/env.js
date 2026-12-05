@@ -68,14 +68,23 @@ function envAirMass(sy) {
 }
 // What is left of sunlight at the sea, red, green and blue. The same sum as sunT in the
 // sky's shaders, so the light on the sand is the colour of the light on the clouds.
+// envChapScale is chapScale: the Rayleigh column only, same polynomial, same fade.
 function envChap(X, c) {
   const q = Math.sqrt(X);
   if (c >= 0) return q / (q * c + 1);
   const x0 = Math.sqrt(1 - c * c) * X;
   return 2 * Math.sqrt(x0) * Math.exp(Math.min(X - x0, 60)) - q / (1 - q * c);
 }
+function envChapScale(c) {
+  const u = c >= 1 ? 0 : 1 - Math.max(c, 0);
+  const s = 1 + u * u * (0.16 + 0.13 * u);
+  const t = c <= -0.015 ? 0 : c >= 0.02 ? 1 : (c + 0.015) / 0.035;
+  const w = t * t * (3 - 2 * t);
+  return 1 + (s - 1) * w;
+}
 function envSunT(sy, haze) {
-  const r = 8 * envChap(795, sy), m = 0.0231 * (0.7 + 1.7 * Math.max(0, Math.min(1, haze))) * 1.2 * envChap(5300, sy);
+  const r = 8 * envChap(795, sy) * envChapScale(sy);
+  const m = 0.0231 * (0.7 + 1.7 * Math.max(0, Math.min(1, haze))) * 1.2 * envChap(5300, sy);
   return [0.0071, 0.0173, 0.0333].map((b) => Math.exp(-Math.min(b * r + m, 60)));
 }
 function envLight(cover) {

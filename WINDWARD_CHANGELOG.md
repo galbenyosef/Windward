@@ -2,6 +2,29 @@
 
 *Consolidates verified git commit history and the WINDWARD ∞∞ evolution record (superseding any separate `EVOLUTION_LOG`).*
 
+## Unreleased — `cursor/stage5-atmosphere-6b53` (2026-12-04, WINDWARD ∞∞ Stage 5 atmosphere)
+
+One bounded batch from `origin/main` `f164566`. Two shader changes, both checked against a fine integral in `source/sky-check.mjs`. A third measurement (wider empty-space steps in the volume march) raised the integral error and was not shipped. Not a discrete-GPU result and not a visual sign-off.
+
+### Rayleigh
+- The 16-step view march was already within 2.3% luminance of a 128-step march, so it was left alone.
+- The day-side Chapman approximation is short on a long path. Blue transmittance against an 8000-step integral of `exp(-h/8 km)` was **79% high** at sun cosine 0.08 and **3.3% high** at the framed afternoon cosine 0.507. Overhead was already 0.9%.
+- `chapScale` multiplies the Rayleigh column only, in `sunDepth` and in `envSunT`. Mie stays bare. The fit is `1 + (1-c)² · (0.16 + 0.13·(1-c))`, faded out from cosine 0.02 to −0.015 so the twilight branch is unchanged. The same angles are now **3.7%** and **0.5%**. The framed ground colour stays `[1.98, 1.82, 1.51]`.
+
+### Cloud self-shadow
+- The light march took a fixed growing chain (about 0.69 km at four taps) and left a low sun's slant path. On a smooth slab at cosine 0.22, a base sample kept **25%** of a 200-step column.
+- `lightColumn` spreads that same tap count from the sample to the layer top, shared by the panorama bake and the volume pass, and stops at 3.2 km. Four taps stay within **1.72%** of the 200-step integral. The low-sun base is **102%** of it. The framed mid-cloud column moves **1.53%**.
+- Wider empty strides in the view march (1.65× → 3.2×) cut evaluations and raised the integral error from 4.7% to 8.8%. Not shipped.
+
+### What did not change
+- Open-sea η, the shore waveform lock, `vsShore` / `vsBreaker` (still uncompiled), reef, plant shadows, wreck viewpoints, deferred pipelines, the security gate, `underwater.js` in `CRITICAL_MODULES`, and the 3-tier budget. No render graph rewrite.
+
+### Size and gates
+- `node source/build.mjs` is the only rebuild of `index.html`. Critical gzip **226.8 → 227.0 KiB** (build `4ce33908a0e3dd22`), under the 250 KiB target and the 1024 KiB cap. Page gzip 255.6 KiB, page brotli 215.0 KiB. Caps were not raised.
+- `node source/health-gate.mjs`: 12/12, including `sky-check` and `ocean-check`.
+- `node source/wgsl-gate.mjs`: STATIC OK, LOAD OK `playing: true`, thermal hook, device-loss recovery (`attempts: 1`). Headless Chrome + SwiftShader. No pixel readback.
+- SwiftShader stills were not taken. On this VM the headless present drops the device, and the offscreen read does not resolve. No Apple M1 Pro number.
+
 ## Unreleased — `cursor/ocean-sim-stage4-9ca8` (2026-12-04, WINDWARD ∞∞ Stage 4 ocean simulation)
 
 One bounded batch, three measured iterations, from `origin/main` `0b8879a`. CPU mirror in `source/ocean-check.mjs`. Not a discrete-GPU result and not a visual sign-off.

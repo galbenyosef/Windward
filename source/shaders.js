@@ -2722,16 +2722,7 @@ fn volStep(rd: vec3<f32>, t: f32, dt: f32, nLight: i32, ld: vec3<f32>, mu: f32, 
   if (d <= 0.003) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
   var tau = d * mix(2.4, 4.8, stormK);
   if (d >= 0.14) {
-    var marched = 0.0;
-    var sl = 0.055;
-    var ll = 0.0;
-    let taps = max(nLight, 2);
-    for (var k = 0; k < 6; k++) {
-      if (k >= taps) { break; }
-      marched += cloudDen(pm + ld * (ll + sl * 0.5)) * sl;
-      ll += sl;
-      sl *= 1.85;
-    }
+    let marched = lightColumn(pm, ld, max(nLight, 2));
     tau = mix(tau, marched * sigK * 0.07, smoothstep(0.14, 0.55, d));
   }
   let E = cloudEnergy(mu, tau, d, stormK);

@@ -180,17 +180,28 @@ fn skyBlend(t: texture_2d_array<f32>, s: sampler, uv: vec2<f32>) -> vec4<f32> {
   return mix(textureSampleLevel(t, s, uv, 1, 0.0), textureSampleLevel(t, s, uv, 0, 0.0), w);
 }
 
-// The air a ray of sunlight has crossed to reach height h, in scale heights of that air:
-// Chapman's function, which stays right when the sun is on the horizon or under it. X is the
-// earth's radius and h the height, both in scale heights; c is the cosine of the sun's zenith angle.
+// The air a ray of sunlight has crossed to reach height h, in scale heights of that air.
+// X is the earth's radius and h the height, both in scale heights; c is the cosine of the
+// sun's zenith angle. The day branch is the usual approximation. It is a few percent short
+// overhead and much shorter on a long path: at 8 degrees of sun the blue transmittance was
+// 79% high against an 8000-step integral of exp(-h/8 km). chapScale is that ratio, fitted
+// for c in [0.04, 1] and faded out just under the horizon so the twilight branch is the
+// one this function already had. It scales the Rayleigh column only. Mie was already
+// within a few percent, and this Rayleigh fit over-corrects it.
 fn chap(X: f32, h: f32, c: f32) -> f32 {
   let q = sqrt(X + h);
   if (c >= 0.0) { return q / (q * c + 1.0) * exp(-h); }
   let x0 = sqrt(1.0 - c * c) * (X + h);
   return 2.0 * sqrt(x0) * exp(min(X - x0, 60.0)) - q / (1.0 - q * c) * exp(-h);
 }
+fn chapScale(c: f32) -> f32 {
+  let u = clamp(1.0 - c, 0.0, 1.0);
+  let s = 1.0 + u * u * (0.16 + 0.13 * u);
+  let w = smoothstep(-0.015, 0.02, c);
+  return mix(1.0, s, w);
+}
 fn sunDepth(h: f32, c: f32) -> vec3<f32> {
-  return (BR + BO) * (8.0 * chap(795.0, h / 8.0, c)) + vec3<f32>(mieB() * 1.2 * chap(5300.0, h / 1.2, c));
+  return (BR + BO) * (8.0 * chap(795.0, h / 8.0, c) * chapScale(c)) + vec3<f32>(mieB() * 1.2 * chap(5300.0, h / 1.2, c));
 }
 // What is left of sunlight at height h. It reddens and fails as the sun goes down, and the
 // ground loses it before the cloud tops do.
@@ -476,6 +487,26 @@ fn cloudDen(p: vec3<f32>) -> f32 {
   if (!cloudMay(w, p.y)) { return 0.0; }
   return cloudDenW(p, w, 0.0);
 }
+// How much cloud a short chain finds between this sample and the sun.
+// The old chain took growing steps of a fixed length, about 0.69 km at four taps,
+// and walked out of a low sun's slant. A base then kept a fraction of the column
+// the shadow map integrates; the top, where the cloud ends at once, was already right.
+// The same tap count is spread from the sample to the layer top along the light.
+// A smooth slab's 200-step integral matches this within a few percent, and the
+// framed afternoon's mid-cloud column stays within 3% of the old one. The march
+// stops at 3.2 km so a sun on the horizon does not run off the weather map.
+fn lightColumn(p: vec3<f32>, ld: vec3<f32>, taps: i32) -> f32 {
+  let rise = max(ld.y, 0.1);
+  let room = clamp((max(F.cldA.w, p.y + 0.05) - p.y) / rise, 0.08, 3.2);
+  let n = clamp(taps, 2, 6);
+  let sl = room / f32(n);
+  var sum = 0.0;
+  for (var k = 0; k < 6; k++) {
+    if (k >= n) { break; }
+    sum += cloudDen(p + ld * ((f32(k) + 0.5) * sl));
+  }
+  return sum * sl;
+}
 // Ice fibres at the cirrus sheet. The panorama draws that sheet on its own;
 // this is the same band once a ray is up there, so it stays out of the bake march.
 fn cirrusDen(p: vec3<f32>) -> f32 {
@@ -652,19 +683,11 @@ struct SkyBake { @location(0) c: vec4<f32> }
       ds = 0.72;
     }
     if (d > 0.012) {
-      // Optical depth toward the light: soft height grade + short sample chain.
+      // Optical depth toward the light. The cheap grade covers thin cloud.
+      // Dense cloud uses the same slant column as the volume pass.
       var tau = d * mix(2.6, 4.8, stormK);
       if (d > 0.16) {
-        var marched = 0.0;
-        var sl = 0.08;
-        var ll = 0.0;
-        let nL = i32(2.0 + cq);
-        for (var k = 0; k < 5; k++) {
-          if (k >= nL) { break; }
-          marched += cloudDen(p + ld * (ll + sl * 0.5)) * sl;
-          ll += sl;
-          sl *= 1.8;
-        }
+        let marched = lightColumn(p, ld, i32(2.0 + cq));
         tau = mix(tau, marched * C_SIG * 0.07, smoothstep(0.16, 0.5, d));
       }
       let E = cloudEnergy(mu, tau, d, stormK);
