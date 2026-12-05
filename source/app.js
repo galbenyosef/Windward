@@ -57,15 +57,6 @@ const barEl = $('bar');
 const goEl = $('go');
 const hintEl = $('hint');
 const statsEl = $('stats');
-const posHudEl = $('poshud');
-const posReadEl = $('posread');
-const posLineEl = $('posline');
-const posCopyEl = $('poscopy');
-let posHudOn = qstr.get('pos') !== '0';
-let posHold = false;
-let posStamp = '';
-let posAt = 0;
-if (posHudEl && !posHudOn) posHudEl.hidden = true;
 const failEl = $('fail');
 const menuBtn = $('menubtn');
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -77,44 +68,6 @@ function coarseOnly() {
 function setStatus(text, t) {
   if (statusEl) statusEl.textContent = text;
   if (barEl) barEl.style.transform = 'scaleX(' + Math.max(0.02, t) + ')';
-}
-function posFixed(v, d) {
-  return Number.isFinite(v) ? v.toFixed(d) : (d === 4 ? '0.0000' : '0.000');
-}
-function posDepthWord(depth) {
-  if (depth > 0.0005) return 'below';
-  if (depth < -0.0005) return 'above';
-  return 'level';
-}
-function posMarkCopied() {
-  if (!posCopyEl) return;
-  posCopyEl.textContent = 'Copied';
-  setTimeout(() => { if (posCopyEl) posCopyEl.textContent = 'Copy'; }, 900);
-}
-function posCopyFallback(text) {
-  if (!posLineEl) return;
-  const range = document.createRange();
-  range.selectNodeContents(posLineEl);
-  const sel = getSelection();
-  if (sel) { sel.removeAllRanges(); sel.addRange(range); }
-  try { document.execCommand('copy'); } catch (err) { window.__posErr = String(err); }
-  posMarkCopied();
-}
-function copyPosLine() {
-  const text = (posLineEl && posLineEl.textContent) || (window.__pos && window.__pos.line) || '';
-  if (!text) return;
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).then(posMarkCopied, () => posCopyFallback(text));
-  } else posCopyFallback(text);
-}
-if (posCopyEl) posCopyEl.addEventListener('click', (e) => {
-  e.preventDefault();
-  e.stopPropagation();
-  copyPosLine();
-});
-if (posHudEl) {
-  posHudEl.addEventListener('pointerenter', () => { posHold = true; });
-  posHudEl.addEventListener('pointerleave', () => { posHold = false; });
 }
 function fail(msg) {
   if (failEl) { failEl.hidden = false; failEl.textContent = msg; }
@@ -1265,15 +1218,6 @@ function bootKeys() {
     }
     if (e.code === 'KeyX') setSfx(!sfxOn);
     if (e.code === 'KeyH') statsEl.hidden = !statsEl.hidden;
-    if (e.code === 'KeyP' && !e.repeat) {
-      const t = e.target;
-      if (t && t.closest && t.closest('input, textarea')) return;
-      if (e.shiftKey) { copyPosLine(); e.preventDefault(); return; }
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      posHudOn = !posHudOn;
-      if (posHudEl) posHudEl.hidden = !posHudOn;
-      e.preventDefault();
-    }
     if (e.code === 'KeyF' && mode === 2 && !orbit) {
       setFlyMode(!fly);
       showModeHint(fly);
@@ -3220,53 +3164,6 @@ async function main() {
       nearGrassCount = n;
       if (n) device.queue.writeBuffer(nearGrassB, 0, nearGrassArr.subarray(0, n * 4));
     }
-    // Corner readout. Logical pos is the eye the walk and the latch use.
-    // cam Y adds the step bob the picture actually draws. depth is |local wave − that eye|.
-    function paintPosHud(surf, underFlag, imm) {
-      if (!posHudEl || posHudEl.hidden || !document.body.classList.contains('playing')) return;
-      const eyeY = camY + (present.y || 0);
-      const showCam = Math.abs(eyeY - camY) >= 0.005;
-      const cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw);
-      const lx = sy * cp, ly = sp, lz = -cy * cp;
-      const depth = (Number.isFinite(surf) ? surf : 0) - eyeY;
-      const word = posDepthWord(depth);
-      const metres = Math.abs(depth);
-      let modeName = 'menu';
-      if (mode === 2) modeName = orbit ? 'orbit' : (fly ? 'fly' : 'walk');
-      const qn = (q && q.name) || '?';
-      const surfY = Number.isFinite(surf) ? surf : 0;
-      const copy = 'pos ' + posFixed(camX, 3) + ' ' + posFixed(camY, 3) + ' ' + posFixed(camZ, 3)
-        + ' cam ' + posFixed(camX, 3) + ' ' + posFixed(eyeY, 3) + ' ' + posFixed(camZ, 3)
-        + ' yaw ' + posFixed(yaw, 4) + ' pitch ' + posFixed(pitch, 4)
-        + ' look ' + posFixed(lx, 4) + ' ' + posFixed(ly, 4) + ' ' + posFixed(lz, 4)
-        + ' depth ' + posFixed(metres, 3) + ' m ' + word
-        + ' surf ' + posFixed(surfY, 3)
-        + ' under ' + (underFlag ? 1 : 0)
-        + ' imm ' + (Number.isFinite(imm) ? imm.toFixed(2) : '0.00')
-        + ' q ' + qn + ' mode ' + modeName;
-      window.__pos = {
-        x: camX, y: camY, z: camZ, camX: camX, camY: eyeY, camZ: camZ,
-        yaw: yaw, pitch: pitch, lookX: lx, lookY: ly, lookZ: lz,
-        depth: metres, depthSigned: depth, depthWord: word, surf: surfY,
-        under: underFlag ? 1 : 0, imm: imm, q: qn, mode: modeName, line: copy
-      };
-      if (posHold) return;
-      const sel = getSelection();
-      if (sel && !sel.isCollapsed && sel.anchorNode && posHudEl.contains(sel.anchorNode)) return;
-      const nowMs = performance.now();
-      if (copy === posStamp) return;
-      if (posAt && nowMs - posAt < 180) return;
-      posStamp = copy;
-      posAt = nowMs;
-      let read = 'pos ' + posFixed(camX, 3) + '  ' + posFixed(camY, 3) + '  ' + posFixed(camZ, 3) + '\n';
-      if (showCam) read += 'cam ' + posFixed(camX, 3) + '  ' + posFixed(eyeY, 3) + '  ' + posFixed(camZ, 3) + '\n';
-      read += 'yaw ' + posFixed(yaw, 4) + '  pitch ' + posFixed(pitch, 4) + '\n';
-      read += 'look ' + posFixed(lx, 4) + ' ' + posFixed(ly, 4) + ' ' + posFixed(lz, 4) + '\n';
-      read += 'depth ' + posFixed(metres, 3) + ' m ' + word + '\n';
-      read += 'under ' + (underFlag ? 1 : 0) + '  imm ' + (Number.isFinite(imm) ? imm.toFixed(2) : '0.00') + '  ' + qn + ' ' + modeName;
-      if (posReadEl && posReadEl.textContent !== read) posReadEl.textContent = read;
-      if (posLineEl && posLineEl.textContent !== copy) posLineEl.textContent = copy;
-    }
     function frame(now) {
       if (frameStop) return;
       const c0 = performance.now();
@@ -4006,9 +3903,6 @@ async function main() {
         return;
       }
 
-      try { paintPosHud(waveHere, under, immersion); } catch (err) {
-        if (!window.__posErr) { window.__posErr = String(err && err.stack || err); console.error('pos', err); }
-      }
       if (!statsEl.hidden && ftN && !(typeof WW_BENCH !== 'undefined' && WW_BENCH.active())) {
         let sum = 0; for (let i = 0; i < ftN; i++) sum += ft[i];
         const fps = (ftN / sum).toFixed(0);
