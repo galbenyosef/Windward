@@ -1670,6 +1670,17 @@ fn waterFresnel(ndv: f32, rough: f32) -> f32 {
   return mix(schlick * 0.82, schlick, smoothstep(0.12, 0.78, 1.0 - ndv));
 }
 
+// Unpolarized dielectric. eta = n_incident / n_transmitted. Returns 1 inside total internal reflection.
+fn fresnelDielectric(cosI: f32, eta: f32) -> f32 {
+  let c = clamp(cosI, 0.0, 1.0);
+  let sin2T = eta * eta * (1.0 - c * c);
+  if (sin2T >= 1.0) { return 1.0; }
+  let cosT = sqrt(1.0 - sin2T);
+  let rs = (eta * c - cosT) / (eta * c + cosT);
+  let rp = (c - eta * cosT) / (c + eta * cosT);
+  return 0.5 * (rs * rs + rp * rp);
+}
+
 // and the glitter on it.
 fn ggxGlint(N: vec3<f32>, V: vec3<f32>, rough: f32, fres: f32) -> vec3<f32> {
   let a = max(rough, 0.002);
@@ -2965,22 +2976,40 @@ fn hidden(clip: vec4<f32>) -> bool {
   if (ukSurf > 0.015) {
     let lit0 = cloudShade(in.xz0, 0.0);
     let I = normalize(in.world - F.camPos);
-    let ci = sat(dot(I, -N));
-    let kWin = 1.0 - 1.769 * (1.0 - ci * ci);
-    let win = smoothstep(-0.04, 0.34, kWin);
-    let rr = refract(I, -N, 1.333);
-    let sd = max(dot(normalize(rr + vec3<f32>(1e-5)), F.sunDir), 0.0);
-    let fr = pow5(1.0 - sqrt(max(kWin, 0.0))) * 0.7;
-    let sky = skyColor(normalize(rr)) * vec3<f32>(0.94, 0.97, 0.98)
-      * (0.76 + 0.26 * lit0)
-      + F.sunCol * (pow(sd, 72.0) * 0.48 + pow(sd, 340.0) * 2.4) * (1.0 - fr) * lit0;
+    // cosUp > 0 means the ray is leaving the water. The old test dotted I with the
+    // downward normal, which is negative on every upward view, so that window transmitted nothing.
+    let cosUp = dot(I, N);
+    var win = 0.0;
+    var fr = 1.0;
+    var sky = vec3<f32>(0.0);
+    if (cosUp > 0.0) {
+      fr = fresnelDielectric(cosUp, 1.333);
+      win = 1.0 - fr;
+      let rr = refract(I, -N, 1.333);
+      let r2 = dot(rr, rr);
+      if (r2 > 1e-6 && win > 0.001) {
+        // skyColor already draws the solar disc. A second analytic sun is not added here.
+        sky = skyColor(rr * inverseSqrt(r2)) * vec3<f32>(0.94, 0.97, 0.98) * (0.76 + 0.26 * lit0);
+      }
+    } else {
+      let ci = sat(-cosUp);
+      let kWin = 1.0 - 1.769 * (1.0 - ci * ci);
+      win = smoothstep(-0.04, 0.34, kWin);
+      let rr = refract(I, -N, 1.333);
+      let sd = max(dot(normalize(rr + vec3<f32>(1e-5)), F.sunDir), 0.0);
+      fr = pow5(1.0 - sqrt(max(kWin, 0.0))) * 0.7;
+      sky = skyColor(normalize(rr)) * vec3<f32>(0.94, 0.97, 0.98) * (0.76 + 0.26 * lit0)
+        + F.sunCol * (pow(sd, 72.0) * 0.48 + pow(sd, 340.0) * 2.4) * (1.0 - fr) * lit0;
+    }
     let down = reflect(I, -N);
     let deep = max(-bed, 0.2);
     let reachB = deep / max(-down.y, 0.05);
     let sandC = vec3<f32>(0.44, 0.52, 0.47) * F.day.rgb * mix(0.5, 1.0, lit0) * exp(W_KD * (-deep) * 0.7);
     let refl = waterFogIn(in.world, down, min(reachB, 60.0)) * 0.78;
     colU = mix(mix(refl, sandC, exp(-reachB * 0.09) * 0.55), sky, win);
-    colU = mix(colU, sky * vec3<f32>(0.58, 0.72, 0.78), (1.0 - win) * fr * 0.2);
+    if (cosUp <= 0.0) {
+      colU = mix(colU, sky * vec3<f32>(0.58, 0.72, 0.78), (1.0 - win) * fr * 0.2);
+    }
     colU = applyFog(colU, in.world);
     colU = mix(colU, vec3<f32>(0.75, 0.78, 0.76) * F.day.rgb, foam * 0.28);
     haveU = true;

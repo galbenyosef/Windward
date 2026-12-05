@@ -2,6 +2,27 @@
 
 *Consolidates verified git commit history and the WINDWARD ∞∞ evolution record (superseding any separate `EVOLUTION_LOG`).*
 
+## Unreleased — `cursor/stage6-lighting-e260` (2026-12-04, WINDWARD ∞∞ Stage 6 lighting)
+
+One bounded batch from `origin/main` `5777e9c`. The underwater ceiling is checked in `source/light-check.mjs`. Two other measurements were not shipped. Not a discrete-GPU result and not a visual sign-off. SwiftShader is a software renderer here; no stills were read.
+
+### Underwater window
+- From below the surface, `dot(I, -N)` is ≤ 0, and `sat` of that is 0. The window weight was **0** at every upward angle, including straight up, where transmission should be **98.0%**. Past 48.6° from vertical the water should mirror.
+- The exit path now uses `dot(I, N)` and the unpolarized dielectric Fresnel for n = 1.333. Transmission at cosines 1.00, 0.95, 0.85, and 0.75 is above **0.90** (zenith **98.0%**). At 0.70, still inside the 48.6° window, it is **0.837**. At the critical cosine and beyond, reflectance is **1**. A 30° internal ray leaves at `asin(n sin i)`. `skyColor` already draws the solar disc, so this path does not add a second one.
+- The downward branch (the waterline cross, still `1.769` and the `0.7` Fresnel hack) is unchanged.
+
+### Measured and left
+- Open-sea `waterFresnel` at ndv 0.20 is **0.334**. The exact air-to-water value is **0.298**. Shipping that would retune the horizon mirror. The `0.82` darkening is already faded on that band; at nadir it only moves reflectance from **0.0164** to **0.0204**.
+- `sunUnder`'s `0.75` is within **0.016°** of `1/1.333` down to sun cosine 0.08.
+
+### What did not change
+- Open-sea η, the shore waveform lock, `vsShore` / `vsBreaker` (still uncompiled), reef, plant shadows, wreck viewpoints, deferred pipelines, the security gate, `underwater.js` in `CRITICAL_MODULES`, and the 3-tier budget. No render graph rewrite.
+
+### Size and gates
+- `node source/build.mjs` is the only rebuild of `index.html`. Critical gzip **227.0 → 227.1 KiB** (build `95dcca387cdb0e61`), under the 250 KiB target and the 1024 KiB cap. Page gzip 255.8 KiB, page brotli 215.0 KiB. The warn at 220 KiB was already in effect. Caps were not raised.
+- `node source/health-gate.mjs`: 13/13, including `light-check` and `ocean-check` (travel correlation 0.861, whitecap 1.60%, shore RMSE 0).
+- `node source/wgsl-gate.mjs`: STATIC OK, LOAD OK `playing: true`, thermal `{n:10, cut:2, rise:2.3}`, recovered `attempts: 1`. Headless Chrome + SwiftShader (software renderer). Pipelines 5130 ms, ready 5157 ms. No pixel readback. Not an M1 Pro number.
+
 ## Unreleased — `cursor/stage5-atmosphere-6b53` (2026-12-04, WINDWARD ∞∞ Stage 5 atmosphere)
 
 One bounded batch from `origin/main` `f164566`. Two shader changes, both checked against a fine integral in `source/sky-check.mjs`. A third measurement (wider empty-space steps in the volume march) raised the integral error and was not shipped. Not a discrete-GPU result and not a visual sign-off.
