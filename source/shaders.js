@@ -353,12 +353,9 @@ fn applyFog(col: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
   // Deep-only biolum veil in the fog integral (abyss band).
   let bio = smoothstep(8.0, 16.0, camDeep) * uk * (0.025 + 0.04 * n2(rd.xz * 3.0 + F.time * 0.05));
   haze += vec3<f32>(0.04, 0.2, 0.32) * bio;
-  let mote = smoothstep(11.0, 18.0, camDeep) * uk;
-  if (mote > 0.01) {
-    let cell = floor(F.camPos.xz * 0.08 + rd.xz * dist * 0.04 + F.time * 0.08);
-    let spark = n2(cell + 19.0);
-    haze += vec3<f32>(0.08, 0.35, 0.48) * mote * smoothstep(0.82, 0.96, spark) * (0.4 + 0.6 * n2(cell.yx + F.time * 0.2));
-  }
+  // No 25 m floor() tiles. They turned on at eye y = -11 (cam.xz * 0.08 +
+  // horizontal offset * 0.04) and drew flat rectangles on the surface when
+  // looking up. The veil above has no cell edge. Shallow of -11 m is unchanged.
   let wet = col * keep + haze;
   return mix(air, wet, uk);
 }

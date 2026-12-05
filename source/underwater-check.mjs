@@ -11,6 +11,7 @@
  *   a fixed 26 cm cobble, and the axis-aligned floor lattices, which read as squares once the ripples fade
  *   the 3.6 m midN value-noise grid, which is the mid-ground rectangle once the pebbles alias away
  *   a rectangular caustic net that stayed rectangular after the pitch was held at 0.48
+ *   a 25 m floor() fog cell that turns on at eye y = -11 and paints rectangles when looking up
  *   vegetation orbit decay e^{-0.24 d} and e^{-0.055 d} instead of e^{-k d}
  *
  * SwiftShader is not involved. This does not sign off a look.
@@ -285,6 +286,17 @@ assert(!shaderSrc.includes('n2(xz * 0.55)'), 'far-bed normal is not the 1.8 m sq
 assert(!shaderSrc.includes('n2(wp.xz * 0.35)'), 'raymarched bed grain is not the 2.9 m square lattice');
 assert(shaderSrc.includes('xz.x * 0.46 + xz.y * 0.33'), 'far-bed normal is rotated');
 assert(shaderSrc.includes('wp.x * 0.28 + wp.z * 0.21'), 'raymarched bed grain is rotated');
+
+// Look-up rectangles. The fog binned the view into 25 m constant cells once the
+// eye passed y = -11. That is between the clean dive (cam y -9.06, off) and the
+// onset dive (cam y -12.38, on). The smooth veil stays; the tiles do not.
+const moteGate = (y) => smoothstep(11, 18, Math.max(-y, 0));
+assert(moteGate(-9.064) === 0, 'clean 8.2 m dive is above the old tile gate');
+assert(moteGate(-12.382) > 0.05, '11.8 m dive is past the old tile gate');
+assert(moteGate(-16) > 0.7, '15 m dive had the tiles fully on');
+assert(!shaderSrc.includes('floor(F.camPos.xz * 0.08'), 'look-up fog is not binned into 25 m cells');
+assert(!shaderSrc.includes('smoothstep(11.0, 18.0, camDeep)'), 'the 11 m rectangular mote is gone');
+assert(shaderSrc.includes('No 25 m floor() tiles'), 'the tile removal stays commented at the fog');
 
 for (const d of [12, 20]) {
   const oldC = Math.exp(-d * 0.24) / Math.exp(-d * K28);
