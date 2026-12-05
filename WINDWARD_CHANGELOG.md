@@ -4,6 +4,43 @@
 
 The 16-hex `buildId` printed by `source/build.mjs` is an FNV-1a fingerprint of the page bytes. It is not SHA-256. The page digest is the 64-hex SHA-256 of `index.html`.
 
+## Unreleased — `cursor/stage14-integration-validation-dbd0` (2026-12-04, WINDWARD ∞∞ Stage 14 integration)
+
+One bounded batch from Origin `main` `8ce2d4464bf5d8855a12acbb2b93fbb9e77f9313`. The page bytes are the Stage 13 page. No product change. Not an M1 Pro result and not a visual sign-off. Headless Chrome + SwiftShader is a software renderer. This run did not push Pages and did not merge.
+
+### What this batch checked
+The landed page. `index.html` SHA-256 `5ef5be46f1f68f8256529aef357d4ab793d156ff3455f4282c9aef495fdc6a4e` matches the live Pages hash this batch was started from. **750,447** bytes. Build id `289bbfdc4d949306` (FNV-1a). `node source/build.mjs` reproduced that file with no diff.
+
+Locks that still hold, because the checks that watch them passed:
+- `underwater.js` is in `CRITICAL_MODULES` with `delivery: 'inline'`. Health reports **20** critical modules and **6** deferred chunks.
+- Caustic ridge exponents stay **3.8** and **3.4**. `underwater-check` passed (lens derivative, shared web, filament depth, Airy orbit).
+- Phone look and move stay split. The left **38%** is the stick. A look sample returns no wish. `explore-check`: the stick adds **0 ms**; **160 px** turns **90.0°** (the previous touch scale turned **27.6°**). Time to 63% of a step at 60 Hz stays land **90.9 ms**, swim **166.7 ms**, fly **111.1 ms**.
+- `security-gate` passed: no product crypto, no new runtime dependencies, no secret-shaped strings, one allowlisted external URL.
+- The 3-tier budget is unchanged: warn **220** / target **250** / cap **1024** KiB. Status `warn`. Caps were not raised.
+- `vsShore` / `vsBreaker` stay in the shader and stay uncompiled. Ocean travel correlation **0.861**, whitecap **1.60%**, shore RMSE **0.127 → 0**.
+
+### This run (2026-12-04, night, America/New_York)
+
+| Gate | Result |
+| --- | --- |
+| `node source/build.mjs` | exit 0, **3.5 s**, id unchanged, no diff |
+| `node source/budget-gate.mjs` | passed, `status=warn`. `criticalGzip` **236,930** bytes (**231.4 KiB**). **19,070** bytes (**18.6 KiB**) under the **250 KiB** target and under the **1024 KiB** cap. `pageGzip` **266,287** bytes (**260.0 KiB**). `pageBrotli` **223,824** bytes (**218.6 KiB**). |
+| `node source/health-gate.mjs` | **20/20** in **4.2 s**, including the thirteen Node `*-check.mjs` checks |
+| `node source/wgsl-gate.mjs` | STATIC OK, LOAD OK `playing:true`. **17.3 s**. Pipelines **4,762 ms**, ready **4,788 ms**, heights **329 ms**, planting **843 ms**. Thermal `{n:10, cut:2, rise:2.3}`, device-loss `attempts: 1` |
+| `node source/perf-bench.mjs --presets low,med,high --frames 20 --mode headless-read` | **3/3** in **21.6 s**. Renderer `google / swiftshader [SOFTWARE]`. Ready **5,209 / 5,154 / 5,349 ms**. CPU avg **1.52 / 1.16 / 1.16 ms** (p95 **4.2 / 2.9 / 2.4**). Draws **305.1 (303..308) / 370.4 (283..386) / 399.4 (396..405)**. Passes **11.5 (11..13)**. Dispatches **29 / 31 / 33**. Render pipelines **23 / 23 / 24**. Compute pipelines **21**. `extNet=0`, `errors=0`, systems **5/5**. GPU timestamp unresolved |
+| `node source/view-check.mjs` | **8/8** in **1.2 s**. Geometry and waterline only. Reef eye **−4.52 m**, wreck eye **−12.3 m**. It does not draw a picture |
+
+Heightfield and planting marks, milliseconds from script start (`low` / `med` / `high`): heights **252 / 393 / 593**, planting **802 / 971 / 1,301**. The planting mark is later on the same clock.
+
+The med draw average includes one sample of **283** draws. The rest of that window reaches **386**. The page digest is the same as Stage 13, so this is the 20-frame window, and it was not chased.
+
+Stage 11's one-at-a-time compile times were not re-run. On `high` the parallel list ends at `drops` **5,281 ms** (`ocean.pack` **5,229 ms**). Those times are completion from a shared start and include queue wait.
+
+No still was captured. No frame was inspected.
+
+### Not claimed
+Visual quality, a listen test, a weather or hour picture soak, real-GPU frame time, and an Apple M1 Pro or discrete-GPU cold start. `?perf` was not run. The headless stall at `source/app.js:3994` is unchanged. The bench used `headless-read`.
+
 ## Unreleased — `cursor/stage13-integration-docs-5d0e` (2026-12-04, WINDWARD ∞∞ Stage 13 integration)
 
 One bounded batch from Origin `main` `1cee349d52a54811fffb9c5b4f077e8b8863e50d`. Documentation and a fresh gate run. No product behavior change. Not an M1 Pro result and not a visual sign-off. Headless Chrome + SwiftShader is a software renderer.

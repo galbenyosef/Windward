@@ -84,7 +84,7 @@ SwiftShader software renderer, 2026-12-04, build `6d1a71296fc48125`. The paralle
 
 ## 7. Next-Cycle Opportunities
 
-1. Shorten `terrain`, `water`, and `sky` pipeline compile (1,464 / 1,432 / 1,342 ms exclusive on SwiftShader `high`, Stage 11, not re-run in Stage 13) without taking them out of the opening picture. Do not boot with `?pipes=serial`.
+1. Shorten `terrain`, `water`, and `sky` pipeline compile (1,464 / 1,432 / 1,342 ms exclusive on SwiftShader `high`, Stage 11, not re-run in Stage 13 or Stage 14) without taking them out of the opening picture. Do not boot with `?pipes=serial`.
 2. Run `node source/perf-bench.mjs --mode perf --presets low,med,high --frames 60 --save` on physical discrete and integrated GPUs and fill `WINDWARD_BENCHMARKS.md` §5. This software run does not fill that table.
 3. Add per-pass WebGPU timestamp queries behind `?perf` so a graphics change targets a measured GPU pass. A parallel completion timestamp is not that measurement.
 4. What is still structural: the pass list in the 4,236-line `app.js` (meshes and the voice graph already left), the `?perf` queue-drain stall at line 3994, and an honest deferral of `astro-data.js` together with the boot-time eval of `deep-sea.js` / `ancient-wreck.js`. Do not start a render graph until a measurement says the pass list needs one.
@@ -98,3 +98,15 @@ This batch rewrote the current sections from one gate run and did not change pro
 No new check. The existing locks already fail if `underwater.js` leaves the critical list, the ridge exponents move, phone look starts walking, `vsShore` / `vsBreaker` get compiled, or the budget literals drift. `view-check` stays out of `health-gate` so that gate stays zero-browser.
 
 No M1 Pro number. No discrete-GPU sign-off. No listen test. The Stage 11 exclusive compile list was not repeated.
+
+## 9. Stage 14 integration (gates again, not a visual sign-off)
+
+Stage 14 started from Origin `main` `8ce2d44`, whose page is the Stage 13 page. SHA-256 `5ef5be46f1f68f8256529aef357d4ab793d156ff3455f4282c9aef495fdc6a4e`, **750,447** bytes, build id `289bbfdc4d949306`. The rebuild matched the file on disk. No product edit.
+
+Health **20/20** in 4.2 s. WGSL STATIC OK and LOAD OK `playing:true` in 17.3 s (ready **4,788 ms**, pipelines **4,762 ms**, thermal `{n:10, cut:2, rise:2.3}`, device-loss `attempts: 1`). Three-preset software bench in 21.6 s (ready **5,209 / 5,154 / 5,349 ms**, `extNet=0`, `errors=0`, systems **5/5**, GPU timestamp unresolved). `view-check` **8/8** in 1.2 s, geometry and waterline only. `criticalGzip` **236,930** bytes (**231.4 KiB**), **19,070** bytes under 250 KiB, under 1024 KiB. Caps not raised.
+
+The same locks still fail the build if they move: `underwater.js` inline in `CRITICAL_MODULES`, ridge exponents **3.8** and **3.4**, a phone look sample that returns a wish, `vsShore` / `vsBreaker` compiled as pipelines, the security gate, and the 3-tier literals. All of those passed. `explore-check` still reports stick **0 ms** and **160 px → 90.0°**.
+
+The med draw window was **283..386** (average **370.4**). The page digest did not change, and that frame was not chased. Parallel `high` completion still ends in queue wait (`drops` **5,281 ms**). The Stage 11 exclusive compile list was not repeated.
+
+No still. No inspected frame. No M1 Pro number. No listen test. `?perf` was not run.
