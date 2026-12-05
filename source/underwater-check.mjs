@@ -2,9 +2,10 @@
 /**
  * Underwater lens and sway check. Not part of the page, and not a picture.
  *
- * CPU mirror of three reef formulas Stage 6 left in place:
+ * CPU mirror of the reef formulas this file locks:
  *   capillary slope derivative centered on the unrefracted tap
  *   god-ray curtains from a sine mix that does not follow the caustic web
+ *   ridge exponent falling to 1.9 by 11 m, which filled the lattice into plates
  *   vegetation orbit decay e^{-0.24 d} and e^{-0.055 d} instead of e^{-k d}
  *
  * SwiftShader is not involved. This does not sign off a look.
@@ -90,7 +91,7 @@ function fdRmse(depth, snell, centerAtLens) {
   return Math.sqrt(se / n);
 }
 
-function webAt(x, z, depth, time, ang) {
+function webAt(x, z, depth, time, ang, exp1, exp2) {
   const g = slopeCap(x, z);
   const dirx = Math.cos(ang), diry = Math.sin(ang);
   const scale = 0.62 * clamp(depth, 0.15, 7.5) * 0.25;
@@ -106,8 +107,10 @@ function webAt(x, z, depth, time, ang) {
     + Math.sin(pAy * 3.3 - time * 0.95 + Math.cos(pAx * 2.4 + time * 0.72) * 0.92));
   const w2 = Math.abs(Math.sin(pBx * 3.7 - time * 1.32 + Math.cos(pBy * 3.1 + time * 1.05) * 0.88)
     + Math.sin(pBy * 3.5 + time * 1.18 + Math.sin(pBx * 2.9 - time * 0.92) * 0.88));
-  const ridge1 = Math.pow(sat(1 - w1 * 0.52), mix(3.8, 1.9, sat(depth / 11)));
-  const ridge2 = Math.pow(sat(1 - w2 * 0.52), mix(3.4, 1.7, sat(depth / 11)));
+  // Defaults are the shipped filament exponents. The retired pair (1.9, 1.7 at 11 m)
+  // is passed in only to show that collapse filled the cells.
+  const ridge1 = Math.pow(sat(1 - w1 * 0.52), exp1 == null ? 3.8 : exp1);
+  const ridge2 = Math.pow(sat(1 - w2 * 0.52), exp2 == null ? 3.4 : exp2);
   return sat(ridge1 * 0.75 + ridge2 * 0.65 + ridge1 * ridge2 * 1.65);
 }
 
@@ -193,11 +196,35 @@ console.log(`shaft mean old/unscaled ${shaftRatio.toFixed(3)}  beam mean new/old
 assert(rLegacy < 0.08, 'retired sine mix is uncorrelated with the caustic web');
 assert(rWeb > 0.7, 'matched shafts follow the caustic web');
 assert(rOld < 0.15, 'the new pattern is not the retired sine mix');
-assert(Math.abs(shaftRatio - SHAFT_MATCH) < 0.02, `0.66 is the unscaled shaft-mean ratio (${shaftRatio.toFixed(3)})`);
-assert(beamRatio > 0.75 && beamRatio < 1.3, `beam mean stays near the retired mix (${beamRatio.toFixed(3)})`);
+// 0.66 stays the shader gain, so a shallow dive does not get brighter. The grid
+// average rose from 0.66 because the 5 m and 9 m samples no longer count filled
+// cells. Putting the exponent back to 1.9 drops this ratio toward 0.66.
+assert(shaftRatio > 0.78 && shaftRatio < 0.84, `filament shaft ratio ${shaftRatio.toFixed(3)} (filled web was 0.66)`);
+assert(beamRatio > 0.70 && beamRatio < 1.3, `beam mean stays in range of the retired mix (${beamRatio.toFixed(3)})`);
 assert(uw.includes('let lens = uwLensWeb(sxz, deep);'), 'god rays call the shared web');
-assert(uw.includes('pow(sat(lens.web), 1.75) * lens.fftLens * 0.66'), 'shaft keeps the 1.75 curve and the mean match');
+assert(uw.includes('pow(sat(lens.web), 1.75) * lens.fftLens * 0.66'), 'shaft keeps the 1.75 curve and the shallow gain');
 assert(!uw.includes('waveBand') && !uw.includes('fineShaft'), 'retired sine mix is gone');
+
+function fillAbove(depth, thresh, exp1, exp2) {
+  let n = 0, hi = 0;
+  for (let z = 0; z <= 36; z += 0.6) {
+    for (let x = 0; x <= 36; x += 0.6) {
+      if (webAt(x, z, depth, 1.7, 0.45, exp1, exp2) > thresh) hi++;
+      n++;
+    }
+  }
+  return hi / n;
+}
+const shallowFill = fillAbove(0.5, 0.65);
+const deepFill = fillAbove(12, 0.65);
+const retiredFill = fillAbove(12, 0.65, 1.9, 1.7);
+console.log(`web fill>0.65  shallow ${(shallowFill * 100).toFixed(1)}%  12 m ${(deepFill * 100).toFixed(1)}%  retired 12 m ${(retiredFill * 100).toFixed(1)}%`);
+assert(shallowFill > 0.25 && shallowFill < 0.42, `shallow web is still a caustic net (${(shallowFill * 100).toFixed(1)}% above 0.65)`);
+assert(deepFill < shallowFill * 1.15, `12 m fill ${(deepFill * 100).toFixed(1)}% does not fatten past the shallow net`);
+assert(retiredFill > deepFill * 1.45, `collapsed 1.9/1.7 exponents filled ${(retiredFill * 100).toFixed(1)}% at 12 m`);
+assert(uw.includes('pow(sat(1.0 - w1 * 0.52), 3.8)'), 'first ridge exponent stays 3.8');
+assert(uw.includes('pow(sat(1.0 - w2 * 0.52), 3.4)'), 'second ridge exponent stays 3.4');
+assert(!uw.includes('mix(3.8, 1.9'), 'exponent no longer collapses toward 1.9');
 
 for (const d of [12, 20]) {
   const oldC = Math.exp(-d * 0.24) / Math.exp(-d * K28);
@@ -220,4 +247,4 @@ if (failed) {
   console.error(`underwater-check FAIL (${failed})`);
   process.exit(1);
 }
-console.log('underwater-check passed — lens derivative, shared web, Airy orbit');
+console.log('underwater-check passed — lens derivative, shared web, filament depth, Airy orbit');

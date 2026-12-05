@@ -2,6 +2,27 @@
 
 *Consolidates verified git commit history and the WINDWARD ∞∞ evolution record (superseding any separate `EVOLUTION_LOG`).*
 
+## Unreleased — `cursor/fix-underwater-checked-boxes-f963` (2026-12-04)
+
+White checked boxes on a deep dive. From Origin `main` `7a0bd39`. Headless Chrome + SwiftShader is a software renderer. Not an M1 Pro result and not a visual sign-off.
+
+### What was wrong
+- `uwLensWeb` is the filament field shared by the floor caustic (`uwCaustic`) and the underwater view of the surface (`uwGodRays`).
+- The ridge exponent fell from 3.8 / 3.4 to 1.9 / 1.7 by 11 m. That widened each sine ridge until the lattice cells filled into plates. `cell` was already enlarging the network with depth; the exponent collapse is what filled it.
+- CPU mirror on a 0.6 m grid, share of samples with web above 0.65: shallow **32.9%**, 12 m with the retired exponent **59.1%**, 12 m with the exponent held **33.3%**.
+
+### What changed
+- The ridge exponents stay **3.8** and **3.4**. Depth still enlarges the cells through `cell`. The god-ray gain stays **0.66**, so a shallow dive does not get brighter to buy back the light the plates were adding.
+- On the check's shaft grid the unscaled mean ratio is **0.808** (the filled web sat at **0.657**). Beam-mean ratio after the smoothstep is **0.753**. Correlation of the shafts with the web stays at least **0.749**.
+- Open-sea height, the shoreline solver, the Snell window, `underwater.js` in the inline list, the security gate, and the 3-tier caps are unchanged.
+
+### Size and gates
+- `criticalGzip` **229.800 → 229.781 KiB** (−18 bytes, build `0cb482ddb9355e35`). Under the **250 KiB** target (**20.2 KiB** left) and the **1024 KiB** cap. Caps were not raised. `pageGzip` 258.3 KiB, `pageBrotli` 217.2 KiB. Warning tier remains (warn at 220 KiB). `underwater.js` standalone gzip **−16 B**.
+- `node source/health-gate.mjs`: 17/17, including `underwater-check`.
+- `node source/wgsl-gate.mjs`: STATIC OK, LOAD OK `playing:true` on headless Chrome + SwiftShader (software renderer). Pipelines 5,042 ms, ready 5,074 ms. Thermal `{n:10, cut:2, rise:2.3}`, device-loss recovery `attempts: 1`.
+- `node source/build.mjs` is the only rebuild of `index.html`.
+- SwiftShader stills, same pose, `?shot=1&q=low&at=220,40,15,40,-12&read&rf=8`, 460×196. Mean absolute difference **5.41** levels; **17.6%** of pixels differ by more than 8. Floor luminance above 210: **4.97% → 4.55%**. Readback took about three minutes and stalled once at the copy. This is a grazing look up through the surface on a software renderer, not a sign-off.
+
 ## Unreleased — `cursor/stage-11-perf-scale-84c8` (2026-12-04, WINDWARD ∞∞ Stage 11 performance scalability)
 
 One bounded batch from Origin `main` `0c93deb`. Headless Chrome + SwiftShader (software WebGPU). Not an M1 Pro result and not a visual sign-off. `?dyn=0` stays on for the bench, so these frame counts are the full preset.

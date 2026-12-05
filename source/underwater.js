@@ -37,8 +37,12 @@ fn uwLensWeb(xz: vec2<f32>, depth: f32) -> UwWeb {
              + sin(pA.y * 3.3 - t * 0.95 + cos(pA.x * 2.4 + t * 0.72) * 0.92));
   let w2 = abs(sin(pB.x * 3.7 - t * 1.32 + cos(pB.y * 3.1 + t * 1.05) * 0.88)
              + sin(pB.y * 3.5 + t * 1.18 + sin(pB.x * 2.9 - t * 0.92) * 0.88));
-  let ridge1 = pow(sat(1.0 - w1 * 0.52), mix(3.8, 1.9, sat(depth / 11.0)));
-  let ridge2 = pow(sat(1.0 - w2 * 0.52), mix(3.4, 1.7, sat(depth / 11.0)));
+  // cell above is what grows with depth, so the network enlarges. The exponent
+  // used to fall from 3.8/3.4 to 1.9/1.7 by 11 m. That widened each ridge until
+  // the lattice cells filled into white plates, on the floor through uwCaustic
+  // and on the surface view through uwGodRays, which samples this same web.
+  let ridge1 = pow(sat(1.0 - w1 * 0.52), 3.8);
+  let ridge2 = pow(sat(1.0 - w2 * 0.52), 3.4);
   o.web = sat(ridge1 * 0.75 + ridge2 * 0.65 + ridge1 * ridge2 * 1.65);
   o.slopeLen = length(slope);
   o.fftLens = sat(0.32 + gChp.w * 1.85 + gChp.z * 1.15 + gCap.w * 1.25 + length(gCap.xy) * 0.85);
@@ -135,7 +139,8 @@ fn uwGodRays(rd: vec3<f32>, farIn: f32, jit: f32) -> vec3<f32> {
     let p = F.camPos + rd * t;
     let deep = max(-p.y, 0.04);
     let sxz = p.xz + sr.xz * (deep / max(sr.y, 0.22));
-    // Same filament field as the caustic web. 0.66 restores the retired sine mix's shaft mean.
+    // Same filament field as the caustic web. 0.66 is the shallow shaft scale.
+    // It is not raised to buy back the light the filled cells used to add at depth.
     let lens = uwLensWeb(sxz, deep);
     let shaft = pow(sat(lens.web), 1.75) * lens.fftLens * 0.66;
     let beam = smoothstep(0.14, 0.92, shaft);
