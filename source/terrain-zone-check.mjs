@@ -1,0 +1,278 @@
+#!/usr/bin/env node
+/**
+ * Stage 7 terrain morphology and forest zoning.
+ *
+ * CPU only. Locks open-sea and waterline heights, checks that dry-beach detail
+ * is not the old east-west sine, and checks that pandanus and frangipani stay
+ * on the coast. SwiftShader is not involved. Not a picture and not a GPU timing.
+ *
+ * Usage: node source/terrain-zone-check.mjs
+ */
+import { readFileSync } from 'fs';
+import { dirname, join } from 'path';
+import { fileURLToPath } from 'url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const read = (rel) => readFileSync(join(root, rel), 'utf8');
+const islandSrc = read('source/island.js');
+const appSrc = read('source/app.js');
+const buildSrc = read('source/build.mjs');
+
+let failed = 0;
+function fail(msg) {
+  failed++;
+  console.error('FAIL', msg);
+}
+function ok(msg) {
+  console.log('OK  ', msg);
+}
+function assert(cond, msg) {
+  if (cond) ok(msg);
+  else fail(msg);
+}
+
+function extractFn(src, name) {
+  const start = src.indexOf('function ' + name);
+  if (start < 0) throw new Error('missing function ' + name);
+  const brace = src.indexOf('{', start);
+  let depth = 0;
+  for (let k = brace; k < src.length; k++) {
+    if (src[k] === '{') depth++;
+    else if (src[k] === '}') {
+      depth--;
+      if (depth === 0) return src.slice(start, k + 1);
+    }
+  }
+  throw new Error('unclosed function ' + name);
+}
+
+const island = new Function(`${islandSrc}\nreturn { coastHeight, beachDetail, islandSdf, vnoise, fbm };`)();
+const zoneStart = appSrc.indexOf('// ZONE-TREE-BEGIN');
+const zoneEnd = appSrc.indexOf('// ZONE-TREE-END');
+if (zoneStart < 0 || zoneEnd < zoneStart) throw new Error('zone tree block missing');
+const zone = new Function(`${appSrc.slice(zoneStart, zoneEnd)}\nreturn { zoneTreeForms, pickZonedTree, nearestTreeForm, hash01 };`)();
+const forest = new Function(`${extractFn(appSrc, 'forestNoise')}\n${extractFn(appSrc, 'forestMask')}\n${extractFn(appSrc, 'smooth01')}\nreturn { forestMask, smooth01 };`)();
+
+const H = island.coastHeight;
+
+// Frozen coastHeight from origin/main 0fe3aa4, before this batch. Open sea, wreck
+// hollows, high ground, and the wet strand (H < 0.25).
+const LOCKS = [
+  [400, 0, -2.6656074606e+1],
+  [450, -100, -3.2004024156e+1],
+  [500, 200, -3.3332475478e+1],
+  [-400, 300, -2.9852460438e+1],
+  [0, -450, -2.6493274987e+1],
+  [336, -150, -1.7166453431e+1],
+  [232, -45, -6.2192023823e+0],
+  [310, -190, -1.2150629994e+1],
+  [240, 10, -5.7940310654e+0],
+  [196, 2, -8.5533191995e-1],
+  [-200, 0, -8.1472551294e-1],
+  [120, 0, -2.2519455136e+0],
+  [80, 40, -2.9090631047e-1],
+  [220, -80, -3.9787293759e+0],
+  [0, 0, 3.8310582858e+1],
+  [-40, 10, 4.0097020483e+1],
+  [-20, 80, 2.6766127485e+1],
+  [10, -20, 3.1871509350e+1],
+  [-150, 6, 1.0463152673e+1],
+  [-90, 8, 2.5263414418e+1],
+  [-150, -60, 1.2553493147e-1],
+  [-162, -48, 7.2434170026e-2],
+  [-184, -28, 2.6973889087e-2],
+  [-188, -20, 3.1792758650e-2],
+];
+
+// East beach run, z = -68, the old sine's 29 m lag. Heights from 0fe3aa4.
+const BEACH = [
+  [76, -68, 1.641891929170e+0],
+  [80, -68, 1.363171305978e+0],
+  [84, -68, 1.159106621352e+0],
+  [88, -68, 9.965909887568e-1],
+  [92, -68, 9.007090331945e-1],
+  [96, -68, 9.094851395722e-1],
+  [100, -68, 1.023297856517e+0],
+  [104, -68, 1.189227998818e+0],
+  [108, -68, 1.329006907788e+0],
+  [112, -68, 1.383591186472e+0],
+  [116, -68, 1.381212222646e+0],
+  [120, -68, 1.347300553832e+0],
+  [124, -68, 1.308464412919e+0],
+  [128, -68, 1.298042618161e+0],
+  [132, -68, 1.303272538394e+0],
+  [136, -68, 1.298038835938e+0],
+  [140, -68, 1.277342197824e+0],
+  [144, -68, 1.202213840439e+0],
+  [148, -68, 1.042843298795e+0],
+  [152, -68, 7.906151495153e-1],
+  [156, -68, 4.344602097289e-1],
+];
+
+function acf(arr, lag) {
+  const n = arr.length;
+  let mean = 0;
+  for (let i = 0; i < n; i++) mean += arr[i];
+  mean /= n;
+  let v0 = 0;
+  let vl = 0;
+  let c = 0;
+  for (let i = 0; i < n; i++) {
+    const d = arr[i] - mean;
+    v0 += d * d;
+    if (i + lag < n) {
+      vl += d * (arr[i + lag] - mean);
+      c++;
+    }
+  }
+  return c && v0 ? (vl / c) / (v0 / n) : 0;
+}
+
+function legacyDune(x, z) {
+  return Math.sin(x * 0.22 + island.fbm(z * 0.05, x * 0.02) * 4) * 0.06;
+}
+
+{
+  let maxDiff = 0;
+  for (const [x, z, h0] of LOCKS) {
+    maxDiff = Math.max(maxDiff, Math.abs(H(x, z) - h0));
+  }
+  assert(maxDiff < 1e-4, `open sea, wreck hollows, high ground, and wet strand unchanged (max abs ${maxDiff.toExponential(2)})`);
+}
+
+{
+  const xs = [];
+  for (let x = 76; x <= 156; x++) xs.push(x);
+  const detail = xs.map((x) => island.beachDetail(x, -68, 1, island.islandSdf(x, -68)));
+  const legacy = xs.map((x) => legacyDune(x, -68));
+  const newAcf = acf(detail, 29);
+  const oldAcf = acf(legacy, 29);
+  let maxAbs = 0;
+  for (const d of detail) maxAbs = Math.max(maxAbs, Math.abs(d));
+  assert(oldAcf > 0.75, `legacy beach sine repeats at 29 m (acf ${oldAcf.toFixed(3)})`);
+  assert(newAcf < oldAcf - 0.25, `shore-following beach detail is less periodic at 29 m (acf ${newAcf.toFixed(3)} vs ${oldAcf.toFixed(3)})`);
+  assert(maxAbs <= 0.0601, `beach detail stays within ±6 cm (max ${maxAbs.toFixed(4)})`);
+  assert(island.beachDetail(0, 0, 0.1, island.islandSdf(0, 0)) === 0, 'detail is zero on the wet strand');
+  assert(island.beachDetail(0, 0, 4, island.islandSdf(0, 0)) === 0, 'detail is zero above the backshore');
+  let rms = 0;
+  let peak = 0;
+  for (const [x, z, h0] of BEACH) {
+    const d = H(x, z) - h0;
+    rms += d * d;
+    peak = Math.max(peak, Math.abs(d));
+  }
+  rms = Math.sqrt(rms / BEACH.length);
+  assert(rms > 0.012 && peak < 0.13, `east beach height changed without a step (rms ${rms.toFixed(4)} m, peak ${peak.toFixed(4)} m)`);
+}
+
+const SEEDS = [31, 48, 65, 82, 99, 116, 133, 150, 167, 184, 201, 218];
+
+function legacyForms(h, slope, inland, moist, fm) {
+  const coast = h < 4.5 && inland < 0.35;
+  const ridge = !coast && slope > 0.22 && h > 3.2;
+  const wet = !coast && !ridge && moist > 0.62 && slope < 0.16;
+  if (coast) return [5, 4];
+  if (ridge) return [4, 1, 5];
+  if (wet) return [2, 3];
+  if (fm > 0.65 && inland > 0.45) return [1, 2, 3];
+  return [0, 1, 2, 3, 4, 5];
+}
+
+function beachFrac(forms) {
+  let n = 0;
+  for (let i = 0; i < forms.length; i++) if (forms[i] === 4 || forms[i] === 5) n++;
+  return n / forms.length;
+}
+
+{
+  const cells = [];
+  for (let z = -180; z <= 180; z += 8) {
+    for (let x = -200; x <= 200; x += 8) {
+      const h = H(x, z);
+      if (h < 1.9) continue;
+      const e = 2;
+      const sl = Math.hypot(H(x + e, z) - H(x - e, z), H(x, z + e) - H(x, z - e)) / (2 * e);
+      const inland = forest.smooth01(3, 14, h);
+      const fm = forest.forestMask(x, z, h, sl);
+      if (fm < 0.28) continue;
+      const moist = forest.smooth01(0.2, 2.2, h) * (1 - forest.smooth01(0.2, 0.7, sl)) * (0.45 + 0.55 * island.vnoise(x * 0.02 + 3, z * 0.02));
+      cells.push({ x, z, h, sl, inland, moist, fm });
+    }
+  }
+  assert(cells.length > 200, `forest sample is large enough (${cells.length} cells)`);
+
+  let legacyBeach = 0;
+  let newBeach = 0;
+  let coastN = 0;
+  let coastOk = 0;
+  let inlandBeach = 0;
+  let inlandN = 0;
+  cells.sort((a, b) => zone.hash01(a.x | 0, a.z | 0) - zone.hash01(b.x | 0, b.z | 0));
+  const sites = [];
+  const placed = [];
+  const ids = SEEDS.map((_, i) => i);
+  for (const c of cells) {
+    const legacy = legacyForms(c.h, c.sl, c.inland, c.moist, c.fm);
+    const forms = zone.zoneTreeForms(c.h, c.sl, c.inland, c.moist, c.fm);
+    legacyBeach += beachFrac(legacy);
+    const coast = c.h < 4.5 && c.inland < 0.35;
+    if (coast) {
+      coastN++;
+      if (forms.length === 2 && forms.indexOf(5) >= 0 && forms.indexOf(4) >= 0) coastOk++;
+    } else {
+      inlandN++;
+      if (forms.indexOf(4) >= 0 || forms.indexOf(5) >= 0) inlandBeach++;
+    }
+    const near = zone.nearestTreeForm(sites, placed, c.x, c.z);
+    const picked = zone.pickZonedTree(ids, SEEDS, c.x, c.z, forms, near);
+    const again = zone.pickZonedTree(ids, SEEDS, c.x, c.z, forms, near);
+    if (picked.id !== again.id || picked.form !== again.form) newBeach = -1;
+    if (picked.form === 4 || picked.form === 5) newBeach++;
+    sites.push(c.x, c.z, c.h, 1);
+    placed.push(picked.form);
+    c.form = picked.form;
+    c.legacyForm = legacy[(zone.hash01((c.x * 1.3) | 0, (c.z * 1.7) | 0) * legacy.length) | 0];
+  }
+  legacyBeach /= cells.length;
+  const newBeachShare = newBeach / cells.length;
+
+  let nnNew = 0;
+  let nnOld = 0;
+  let nnN = 0;
+  for (let i = 0; i < cells.length; i++) {
+    let best = -1;
+    let bd = 1e12;
+    for (let j = 0; j < cells.length; j++) {
+      if (i === j) continue;
+      const dx = cells[i].x - cells[j].x;
+      const dz = cells[i].z - cells[j].z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bd) { bd = d2; best = j; }
+    }
+    if (best < 0) continue;
+    nnN++;
+    if (cells[i].form === cells[best].form) nnNew++;
+    if (cells[i].legacyForm === cells[best].legacyForm) nnOld++;
+  }
+  nnNew /= nnN;
+  nnOld /= nnN;
+
+  assert(coastOk === coastN && coastN > 0, `coastal forest stays pandanus and frangipani (${coastOk}/${coastN})`);
+  assert(inlandBeach === 0, `inland forest has no beach species (${inlandBeach} of ${inlandN})`);
+  assert(legacyBeach > 0.4, `legacy zoning put beach species on ${legacyBeach.toFixed(3)} of the forest`);
+  assert(newBeachShare < 0.2, `zoned forest beach-species share is ${newBeachShare.toFixed(3)}`);
+  assert(newBeach >= 0, 'zone pick is deterministic');
+  assert(nnNew < nnOld - 0.05, `neighbours repeat a form less often (${nnNew.toFixed(3)} vs ${nnOld.toFixed(3)})`);
+  console.log(`forest cells ${cells.length} coast ${coastN} legacyBeach ${legacyBeach.toFixed(3)} newBeach ${newBeachShare.toFixed(3)} nnSame ${nnNew.toFixed(3)} vs ${nnOld.toFixed(3)}`);
+}
+
+assert(buildSrc.includes("file: 'underwater.js'"), 'underwater.js stays in the inline module list');
+assert(!appSrc.includes("'vsShore'") && !appSrc.includes("'vsBreaker'"), 'vsShore and vsBreaker stay uncompiled');
+assert(appSrc.includes('The discarded draw keeps the scatter RNG aligned'), 'forest pick still consumes one scatter draw');
+assert(islandSrc.includes('H += beachDetail('), 'beach detail is applied in the heightfield');
+
+if (failed) {
+  console.error(`terrain-zone-check FAIL (${failed})`);
+  process.exit(1);
+}
+console.log('terrain-zone-check passed');

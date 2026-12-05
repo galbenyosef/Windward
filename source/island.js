@@ -200,11 +200,29 @@ function coastHeight(x, z) {
   const land = sat(mask + isletM);
   let H = ler(bed, h, land);
 
-  // Dune ripple on the dry beach only (does not move the waterline much).
-  if (H > 0.25 && H < 2.2 && windward < 0.4) {
-    H += Math.sin(x * 0.22 + fbm(z * 0.05, x * 0.02) * 4) * 0.06;
-  }
+  // Dry-beach berm, cusps, and rills. The waterline and the open sea (H <= 0.25)
+  // are not moved; ground above the backshore (H >= 2.2) is not moved either.
+  H += beachDetail(x, z, H, s);
   return H;
+}
+
+// Shore-following detail. Three incommensurate alongshore scales, not one sine in x.
+// Amplitude stays inside ±6 cm so the beach hunt and the swash bed do not jump.
+function beachDetail(x, z, H, s) {
+  if (!(H > 0.25 && H < 2.2)) return 0;
+  const fade = ss(0.25, 0.62, H) * ss(2.2, 1.45, H);
+  const along = Math.atan2(s.wz, s.wx);
+  const phase = fbm(s.wx * 0.017 + 4.2, s.wz * 0.017 + 1.4, 3);
+  const cusp = Math.sin(along * 28.0 + phase * 5.1) * 0.46
+    + Math.sin(along * 47.0 + 1.7 + phase * 3.2) * 0.33
+    + Math.sin(along * 17.5 + 0.6 + phase * 2.2) * 0.21;
+  const berm = Math.exp(-((s.d + 0.11) * (s.d + 0.11)) / 0.0042);
+  const rill = (ridged(along * 36.0 + 2.4, s.d * 70.0) - 0.58) * ss(0.85, 1.35, H);
+  let dH = (cusp * 0.05 + (berm - 0.35) * 0.03 + rill * 0.028) * fade;
+  if (dH > 0.06) dH = 0.06;
+  else if (dH < -0.06) dH = -0.06;
+  if (dH < 0) dH = Math.max(dH, 0.22 - H);
+  return dH;
 }
 
 // rgba field: r = meters, g = wave amplitude 0..1, b = signed shoreline distance (m, +sea/-land), a = coastal surf exposure.

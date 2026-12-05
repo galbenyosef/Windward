@@ -3569,9 +3569,56 @@ async function main() {
     // Interior forest: pick form by habitat — slender near coast, emergent inland, rounded in dense cover.
     // Bounding radius must match canopy size or distant trees fail the pixel/frustum tests and pop.
     const treeIds = [31, 48, 65, 82, 99, 116, 133, 150, 167, 184, 201, 218].map((sd) => scatter.proto([makeTree(sd, 0), makeTree(sd, 1), makeTree(sd, 2)], 7.5, [48, 130], [28, 95]));
+    const treeSeeds = [31, 48, 65, 82, 99, 116, 133, 150, 167, 184, 201, 218];
     let trees = 0;
     const treeSites = [];
     const treeWindIx = [];
+    const placedForms = [];
+    // ZONE-TREE-BEGIN
+    // Forms: 0 rain, 1 kapok, 2 breadfruit, 3 fig, 4 frangipani, 5 pandanus.
+    function zoneTreeForms(h, slope, inland, moist, fm) {
+      if (h < 4.5 && inland < 0.35) return [5, 4];
+      if (slope > 0.5 && h > 8) return [1, 0, 3];
+      if (moist > 0.62 && slope < 0.16) return [2, 3, 0];
+      if (fm > 0.65 && inland > 0.45) return [1, 2, 3, 0];
+      return [0, 1, 2, 3];
+    }
+    function hash01(ix, iz) {
+      let n = Math.imul(ix | 0, 374761393) + Math.imul(iz | 0, 668265263);
+      n = Math.imul(n ^ (n >>> 13), 1274126177);
+      return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+    }
+    function nearestTreeForm(sites, forms, x, z) {
+      let best = -1, bd = 144;
+      for (let t = 0; t < forms.length; t++) {
+        const dx = sites[t * 4] - x, dz = sites[t * 4 + 1] - z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bd) { bd = d2; best = forms[t]; }
+      }
+      return best;
+    }
+    function pickZonedTree(ids, seeds, x, z, forms, nearForm) {
+      const idx = [];
+      for (let k = 0; k < seeds.length; k++) {
+        if (forms.indexOf(seeds[k] % 6) >= 0) idx.push(k);
+      }
+      if (!idx.length) for (let k = 0; k < seeds.length; k++) idx.push(k);
+      let pool = idx;
+      if (nearForm >= 0) {
+        const alt = [];
+        for (let i = 0; i < idx.length; i++) if ((seeds[idx[i]] % 6) !== nearForm) alt.push(idx[i]);
+        if (alt.length) pool = alt;
+      }
+      const hx = hash01((x * 2.7 + 40) | 0, (z * 2.7 - 15) | 0);
+      const formPick = pool[Math.min(pool.length - 1, (hx * pool.length) | 0)];
+      const form = seeds[formPick] % 6;
+      const twins = [];
+      for (let i = 0; i < pool.length; i++) if ((seeds[pool[i]] % 6) === form) twins.push(pool[i]);
+      const hy = hash01((x * 5.1 - 8) | 0, (z * 4.3 + 21) | 0);
+      const chosen = twins[Math.min(twins.length - 1, (hy * twins.length) | 0)];
+      return { id: ids[chosen], form: form };
+    }
+    // ZONE-TREE-END
     for (let i = 0; i < q.forest * 32 && trees < q.forest; i++) {
       const x = (rnd() - 0.5) * 470;
       const z = (rnd() - 0.5) * 410;
@@ -3587,27 +3634,22 @@ async function main() {
       const tall = (h < 4 ? 6.2 : 7.2) + inland * (5.5 + rnd() * 3) + rnd() * 4;
       const sy = 0.78 + rnd() * 0.5;
       const tint = [0.72 + rnd() * 0.4, 0.74 + rnd() * 0.32, 0.68 + rnd() * 0.35];
-      // Habitat picks the species. Coast: pandanus and frangipani. Ridges: those plus
-      // kapok. Wet flats: breadfruit and fig. Deep cover: kapok, breadfruit, fig.
-      const seeds = [31, 48, 65, 82, 99, 116, 133, 150, 167, 184, 201, 218];
-      const coast = h < 4.5 && inland < 0.35;
-      const ridge = !coast && s > 0.22 && h > 3.2;
-      const wet = !coast && !ridge && moistAt(x, z, h) > 0.62 && s < 0.16;
-      const forms = coast ? [5, 4] : ridge ? [4, 1, 5] : wet ? [2, 3] : (fm > 0.65 && inland > 0.45) ? [1, 2, 3] : null;
-      let pickIds = treeIds;
-      if (forms) {
-        const sub = treeIds.filter((_, k) => forms.indexOf(seeds[k] % 6) >= 0);
-        if (sub.length) pickIds = sub;
-      }
+      // Coast keeps pandanus and frangipani. Steep high ridges take emergents.
+      // Everywhere else is interior forest, so beach species do not fill the slopes.
+      // The discarded draw keeps the scatter RNG aligned with the rocks and grass below.
+      rnd();
+      const forms = zoneTreeForms(h, s, inland, moistAt(x, z, h), fm);
+      const near = nearestTreeForm(treeSites, placedForms, x, z);
+      const picked = pickZonedTree(treeIds, treeSeeds, x, z, forms, near);
       // Each habit gives to the wind in its own way: the emergent stands stiff, the slender
       // and the sparse bend, and of one habit the taller tree moves further.
-      const pid = pickIds[(rnd() * pickIds.length) | 0];
-      const flex = [0.75, 0.5, 0.6, 0.8, 0.9, 1][seeds[treeIds.indexOf(pid)] % 6] * (0.5 + 0.5 * tall / 19);
+      const flex = [0.75, 0.5, 0.6, 0.8, 0.9, 1][picked.form] * (0.5 + 0.5 * tall / 19);
       // Buttress flare ≈ 0.05·tall; old 0.15 m bury left the downhill rim floating on slopes.
-      scatter.add(pid, x, stemY(x, z, h, 0.055 * tall * sy), z, rnd() * 6.28, tall, tint, sy, flex * (0.85 + rnd() * 0.3), rnd());
+      scatter.add(picked.id, x, stemY(x, z, h, 0.055 * tall * sy), z, rnd() * 6.28, tall, tint, sy, flex * (0.85 + rnd() * 0.3), rnd());
       treeWindIx.push(scatter.kind.length - 1);
       walkHits.push(x, z, 0.03 * tall);
       treeSites.push(x, z, h, tall);
+      placedForms.push(picked.form);
       trees++;
     }
     const rockSites = [];

@@ -2,6 +2,27 @@
 
 *Consolidates verified git commit history and the WINDWARD ∞∞ evolution record (superseding any separate `EVOLUTION_LOG`).*
 
+## Unreleased — `cursor/terrain-veg-zones-519f` (2026-12-04, WINDWARD ∞∞ Stage 7 terrain and vegetation)
+
+One bounded batch, one measured iteration, from `origin/main` `0fe3aa4`. CPU check in `source/terrain-zone-check.mjs`. Not a discrete-GPU result and not a visual sign-off. SwiftShader is a software renderer here.
+
+### What was wrong
+- Dry-beach height used one sine in world x (`sin(x * 0.22 + …) * 0.06`). On the east beach run at z = −68 that signal's autocorrelation at a 29 m lag was **0.900**.
+- The windward gate skipped that sine on **32%** of the west-beach samples, so the shore you land on was the smooth band.
+- Forest habitat called any slope above **0.22** a ridge. On an 8 m sample of forest cells, that rule put pandanus and frangipani on **0.550** of the forest. Nearest neighbours shared a form **0.345** of the time.
+
+### What changed
+- `beachDetail` follows the shore (three alongshore scales, a berm, a rill) and stays inside **±6 cm**. It is not applied at H ≤ 0.25 or H ≥ 2.2, so the waterline, the open sea, the wreck hollows, and the high ground stay on the `0fe3aa4` heights (max abs difference **4.5×10⁻¹⁰**, the rounding of the stored samples). On that same east run the new detail's 29 m autocorrelation is **−0.339**. The height change there is **0.041 m** rms, **0.078 m** peak. West-beach samples now carry a mean absolute detail of **0.020 m** (peak **0.059 m**).
+- Interior forest is rain, kapok, breadfruit, and fig. Pandanus and frangipani stay on the coast (**49/49** coastal cells). Inland beach species: **0 of 458**. Steep ground above 8 m takes emergents. The species pick is a deterministic hash, and a tree within 12 m of another takes a different form. Nearest-neighbour same-form rate is **0.024**. One discarded `rnd()` keeps the scatter stream aligned, so rocks and grass below the trees do not reshuffle.
+- Open-sea η is untouched (`ocean-check` still reports travel correlation **0.861**). `vsShore` and `vsBreaker` stay uncompiled. `underwater.js` stays in the inline module list.
+
+### Size and gates
+- `criticalGzip` **227.8 KiB** (build `a4e9866b2404025e`), under the **250 KiB** target and the **1024 KiB** cap. Caps were not raised. `pageGzip` 256.5 KiB, `pageBrotli` 215.6 KiB. Warning tier remains (warn at 220 KiB).
+- `node source/health-gate.mjs`: 14/14.
+- `node source/wgsl-gate.mjs`: STATIC OK, LOAD OK `playing:true` on headless Chrome + SwiftShader (software renderer). Page marks: heights 349 ms, planting 970 ms, pipelines 6524 ms, frame1 6531 ms, ready 6556 ms. Not an M1 Pro result.
+- `node source/build.mjs` is the only rebuild of `index.html`.
+- A headless SwiftShader screenshot reached `playing` and wrote a frame, but the picture is a flat blue field with the dock chrome. It is not a view of the beach or the forest, and it is not a before/after. The CPU numbers above are the measurement.
+
 ## Unreleased — `cursor/stage6-lighting-e260` (2026-12-04, WINDWARD ∞∞ Stage 6 lighting)
 
 One bounded batch from `origin/main` `5777e9c`. The underwater ceiling is checked in `source/light-check.mjs`. Two other measurements were not shipped. Not a discrete-GPU result and not a visual sign-off. SwiftShader is a software renderer here; no stills were read.

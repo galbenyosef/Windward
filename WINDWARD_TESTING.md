@@ -8,7 +8,7 @@ No build, optimization, shader edit, or architectural refactor is complete witho
 
 | Command | Duration (This VM) | What It Verifies | When Required |
 | --- | ---: | --- | --- |
-| `node source/health-gate.mjs` | **~4 s** | 13 repo health checks (JS syntax, manifest, standalone HTML, deterministic build, `budget-gate`, `security-gate`, WGSL static scan, `wildlife-check`, `astro-check`, `stream-check`, `ocean-check`, `sky-check`, `light-check`) | Every code or build change |
+| `node source/health-gate.mjs` | **~4 s** | 14 repo health checks (JS syntax, manifest, standalone HTML, deterministic build, `budget-gate`, `security-gate`, WGSL static scan, `wildlife-check`, `astro-check`, `stream-check`, `ocean-check`, `sky-check`, `light-check`, `terrain-zone-check`) | Every code or build change |
 | `node source/build.mjs` | **~2.9 s** | Deterministic single-file pack (`index.html`), per-module breakdown, delta vs `.build-last.json`, large-addition alerts, runs `budget-gate.mjs` | Every shipped source edit |
 | `node source/build.mjs --check-repro` | **~1.5 s** | Verifies 2× in-memory rebuilds produce identical SHA-256 and match on-disk `index.html` | Release / CI checks |
 | `node source/budget-gate.mjs` | **~0.8 s** | Dual-lock verification of `budget-caps.mjs` vs `budget-gate.mjs` and 3-tier size check (`warn` / `target` / `hard ceiling`); supports `--json` | Every build & pre-commit |
@@ -21,6 +21,7 @@ No build, optimization, shader edit, or architectural refactor is complete witho
 | `node source/ocean-check.mjs` | **~0.3 s** | CPU mirror of the spectral evolve and the shared shore waveform: t=0 open-sea height, traveling-wave correlation, crest whitecap coverage, FLIP/mesh phase lock. Not a picture and not a GPU timing | Ocean changes & `health-gate` |
 | `node source/sky-check.mjs` | **~0.1 s** | Rayleigh `chapScale` against an 8000-step `exp(-h/8 km)` integral, sea-level `envSunT` locked to that sum, and the cloud light march against a 200-step slab. Not a picture and not a GPU timing | Atmosphere changes & `health-gate` |
 | `node source/light-check.mjs` | **~0.1 s** | Underwater exit Fresnel against the unpolarized dielectric for n = 1.333, including the old window that transmitted 0. Not a picture and not a GPU timing | Lighting changes & `health-gate` |
+| `node source/terrain-zone-check.mjs` | **~0.2 s** | Dry-beach detail against the old 29 m sine, and forest zoning against the loose ridge test. Open-sea and wet-strand heights stay locked. Not a picture and not a GPU timing | Terrain / forest changes & `health-gate` |
 
 ## 3. Pre-Commit Hook
 
