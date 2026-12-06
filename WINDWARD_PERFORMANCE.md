@@ -119,7 +119,7 @@ These rows are from a previous session on this class of VM. The paired before/af
 1. **Cold-start shader/pipeline compilation still dominates boot.** On this software run, ready is 5.2 / 5.3 / 5.6 s and the world is built by the shore mark (1.0 / 1.3 / 1.7 s). The rest is the first-frame set (sea, sky, clouds, land, plants, grass, shadows, air, spray). The last exclusive breakdown is still Stage 11: terrain 1,464 ms, water 1,432 ms, sky 1,342 ms on `high`. It was not re-run here.
 2. **CPU heightfield + planting on this run:** 259+750 = 1,009 ms on `low`, 402+962 = 1,364 ms on `med`, 601+1,307 = 1,908 ms on `high`. A reduction has not been measured.
 3. **Draw-call count on this run:** 304 / 380 / 398 draws per frame with the camera still. CPU p95 was 1.6 / 3.4 / 1.7 ms. The cost of those draws on a discrete GPU is unmeasured.
-4. **Real-GPU frame time is unmeasured.** SwiftShader timestamps stay unresolved, and `?perf` still waits on `onSubmittedWorkDone()` at `source/app.js:3994`, which stalls on this software renderer. The bench uses `--mode headless-read` and does not take that path.
+4. **Real-GPU frame time is unmeasured.** SwiftShader timestamps stay unresolved. `?perf` now stops waiting after **750 ms** and records `timeout`, not a GPU time (section 0 of `WINDWARD_RECURSIVE_IMPROVEMENT.md`). The bench's software numbers still come from `--mode headless-read`.
 
 ---
 

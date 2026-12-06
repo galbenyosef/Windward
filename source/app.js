@@ -1514,9 +1514,9 @@ async function main() {
         const slot = { b, busy: false };
         slot.done = () => {
           const a = new BigInt64Array(b.getMappedRange());
-          const ms = Number(a[1] - a[0]) / 1e6;
+          const ms = wwPassMs(a[1] - a[0]);
           b.unmap(); slot.busy = false;
-          if (ms > 0 && ms < 10000) {
+          if (ms != null) {
             gpuMs = ms;
             PERF.gpuMs = (PERF.gpuMs || 0) + ms;
             PERF.gpuN = (PERF.gpuN || 0) + 1;
@@ -1528,6 +1528,18 @@ async function main() {
       }
       tsBegin = { querySet: qs, beginningOfPassWriteIndex: 0 };
       tsEnd = { querySet: qs, endOfPassWriteIndex: 1 };
+    }
+    // ?perf only. A second query set names ocean, shadow, cloud, and air.
+    // The scene→swap pair above stays the whole-span read. Shore and the sky
+    // bake are not stamped here. A 0 result stays unresolved.
+    let passQs = null, passResolve = null, passBuf = null, passBusy = false;
+    if (hasTS && qstr.has('perf')) {
+      passQs = device.createQuerySet({ type: 'timestamp', count: 16 });
+      passResolve = device.createBuffer({ size: 128, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
+      passBuf = device.createBuffer({ size: 128, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+      window.__passGpuState = 'pending';
+    } else if (qstr.has('perf')) {
+      window.__passGpuState = 'unsupported';
     }
     const canvas = $('c');
     const context = canvas.getContext('webgpu');
@@ -3630,8 +3642,22 @@ async function main() {
       const tEnc0 = performance.now();
       encRaw = device.createCommandEncoder();
       const enc = encCounted;
+      const passNames = [];
+      let passQi = 0;
+      const takePass = (name) => {
+        if (!passQs || passBusy || passQi + 2 > 16) return undefined;
+        const tw = { querySet: passQs, beginningOfPassWriteIndex: passQi, endOfPassWriteIndex: passQi + 1 };
+        passQi += 2;
+        passNames.push(name);
+        return tw;
+      };
+      const armPass = (desc, name) => {
+        const tw = takePass(name);
+        if (!tw && desc.timestampWrites && desc.timestampWrites.querySet === passQs) desc.timestampWrites = undefined;
+        if (tw) desc.timestampWrites = tw;
+      };
       if (!NO.ocean) {
-        ocean.encode(enc, time, Math.max(0.25, wp.amp * env.sea), OCEAN_CHOP);
+        ocean.encode(enc, time, Math.max(0.25, wp.amp * env.sea), OCEAN_CHOP, takePass('ocean'));
       }
       if (!wp.paused && !NO.shoresim) {
         shoreSim.encode(enc, time, dt, { x: camX, y: camY, z: camZ, fx: Math.sin(yaw), fz: -Math.cos(yaw) });
@@ -3663,6 +3689,7 @@ async function main() {
         haveLockedSH = true;
         uf.set(lockedSHVP, 156);
         device.queue.writeBuffer(ubuf, 0, uf);
+        armPass(shadowPass, 'shadow');
         const spass = enc.beginRenderPass(shadowPass);
         spass.setPipeline(pipes.shadowTerrain); spass.setBindGroup(0, bgUB);
         spass.setVertexBuffer(0, terrainVB); spass.setIndexBuffer(terrainIB, 'uint32');
@@ -3746,6 +3773,7 @@ async function main() {
         bp.draw(3); bp.end();
       }
       if (passLive('cloud')) {
+        armPass(cloudPass, 'cloud');
         const cp = enc.beginRenderPass(cloudPass);
         if (pipes.cloud && !NO.cloud && uf[265] > 0.5) {
           cp.setPipeline(pipes.cloud); cp.setBindGroup(0, bgUB); cp.setBindGroup(1, bgCloud);
@@ -3754,6 +3782,7 @@ async function main() {
         cp.end();
       }
       if (passLive('air')) {
+        armPass(airPass, 'air');
         const ap = enc.beginRenderPass(airPass);
         // Until its pipeline is built the pass only clears, which reads as clear air.
         if (pipes.air && !NO.air) {
@@ -3828,8 +3857,32 @@ async function main() {
         enc.copyBufferToBuffer(tsResolve, 0, tsSlot.b, 0, 16);
         tsSlot.busy = true;
       }
+      let passRead = null;
+      if (passQi > 0 && passBuf) {
+        enc.resolveQuerySet(passQs, 0, passQi, passResolve, 0);
+        enc.copyBufferToBuffer(passResolve, 0, passBuf, 0, passQi * 8);
+        passBusy = true;
+        passRead = { names: passNames.slice() };
+      }
       submitList[0] = enc.finish();
       device.queue.submit(submitList);
+      if (passRead) {
+        const names = passRead.names;
+        const n = names.length;
+        passBuf.mapAsync(GPUMapMode.READ).then(() => {
+          const raw = new BigInt64Array(passBuf.getMappedRange());
+          const deltas = [];
+          for (let i = 0; i < n; i++) deltas.push(raw[i * 2 + 1] - raw[i * 2]);
+          passBuf.unmap();
+          passBusy = false;
+          const rec = wwPassReads(names, deltas);
+          window.__passGpu = rec.passes;
+          window.__passGpuState = rec.state;
+        }).catch(() => {
+          passBusy = false;
+          window.__passGpuState = 'unresolved';
+        });
+      }
       cpuEncodeMs = performance.now() - tEnc0;
       if (tsSlot) {
         const slot = tsSlot;
@@ -3988,14 +4041,29 @@ async function main() {
         if (capTimer <= 0) { const cap = $('caption'); if (cap) cap.classList.remove('show'); }
       }
       window.__frames = frames;
-      // ?perf: await GPU drain so SwiftShader/headless FPS reflects submit cost (no quality change).
+      // ?perf paces on the queue. The cap is a hang bound. A miss stores
+      // "timeout" and wait 0. That number is not a GPU time.
       if (qstr.has('perf') && !doRead) {
         const tGpu0 = performance.now();
-        device.queue.onSubmittedWorkDone().then(() => {
-          window.__gpuWaitMs = performance.now() - tGpu0;
+        let settled = false;
+        const finish = (resolved) => {
+          if (settled) return;
+          settled = true;
+          const rec = wwPerfWait(resolved, performance.now() - tGpu0, WW_PERF_DRAIN_CAP_MS);
+          window.__gpuWaitState = rec.state;
+          window.__gpuWaitMs = rec.state === 'resolved' ? rec.waitMs : 0;
+          if (rec.state === 'timeout' && window.__passGpuState === 'pending') window.__passGpuState = 'unresolved';
           PERF.gpuWaitLastMs = window.__gpuWaitMs;
           scheduleFrame();
-        }).catch(() => scheduleFrame());
+        };
+        const timer = setTimeout(() => finish(false), WW_PERF_DRAIN_CAP_MS);
+        device.queue.onSubmittedWorkDone().then(() => {
+          clearTimeout(timer);
+          finish(true);
+        }).catch(() => {
+          clearTimeout(timer);
+          finish(false);
+        });
         return;
       }
       scheduleFrame();

@@ -375,6 +375,9 @@ async function runPresetIsolated(port, debugPort, preset) {
           cpuFrameMs: window.__cpuFrameMs || 0,
           gpuMs: window.__gpuMs || 0,
           gpuWaitMs: window.__gpuWaitMs || 0,
+          gpuWaitState: window.__gpuWaitState || null,
+          passGpu: window.__passGpu || null,
+          passGpuState: window.__passGpuState || null,
           view: window.__view || null,
           fluidStats: window.__fluidStats || null,
           systems: {
@@ -497,7 +500,10 @@ async function runPresetIsolated(port, debugPort, preset) {
           pipeCompileN: snap.perf ? snap.perf.pipeN ?? null : null,
           pipeMode: snap.perf && snap.perf.pipeMode ? snap.perf.pipeMode : PIPES,
           gpuTimestampMs,
-          gpuQueueDrainMs: snap.gpuWaitMs > 0 ? +snap.gpuWaitMs.toFixed(2) : null,
+          gpuQueueDrainMs: snap.gpuWaitState === 'resolved' ? +Number(snap.gpuWaitMs).toFixed(2) : null,
+          gpuQueueDrainState: snap.gpuWaitState || null,
+          passGpuMs: snap.passGpu,
+          passGpuState: snap.passGpuState || null,
           perFrameCounts,
           gpuResources: bs.resources || null,
           fluidStats: snap.fluidStats || null,
@@ -598,7 +604,7 @@ async function main() {
         `    startup: device=${s.deviceReady}ms heights=${s.heightsBuilt}ms planting=${s.plantingDone}ms ocean=${s.oceanInit}ms shore=${s.shoreInit}ms pipes=${s.pipelinesCompiled}ms frame1=${s.firstFrame}ms ready=${s.envReady}ms`,
       );
       console.log(
-        `    frame (${r.framesSampled}f): submit-interval avg=${f.avg}ms p50=${f.p50}ms p95=${f.p95}ms p99=${f.p99}ms max=${f.max}ms | CPU=${c.avg ?? r.cpuAvgFromPerfMs}ms (p95=${c.p95 ?? 'n/a'}ms, sim=${r.cpuSimMs?.avg ?? 'n/a'}ms, encode=${r.cpuEncodeMs?.avg ?? 'n/a'}ms, cull=${r.cpuCullMs?.avg ?? 'n/a'}ms) | GPU-ts=${r.gpuTimestampMs}`,
+        `    frame (${r.framesSampled}f): submit-interval avg=${f.avg}ms p50=${f.p50}ms p95=${f.p95}ms p99=${f.p99}ms max=${f.max}ms${r.gpuQueueDrainState === 'timeout' ? ' (this interval is the drain cap, not a frame time)' : ''} | CPU=${c.avg ?? r.cpuAvgFromPerfMs}ms (p95=${c.p95 ?? 'n/a'}ms, sim=${r.cpuSimMs?.avg ?? 'n/a'}ms, encode=${r.cpuEncodeMs?.avg ?? 'n/a'}ms, cull=${r.cpuCullMs?.avg ?? 'n/a'}ms) | GPU-ts=${r.gpuTimestampMs} | drain=${r.gpuQueueDrainState || 'n/a'}${r.gpuQueueDrainState === 'resolved' ? ' ' + r.gpuQueueDrainMs + 'ms' : ''} | passes=${r.passGpuState || 'n/a'}`,
       );
       if (r.pipeCompileMs) {
         const ranked = Object.entries(r.pipeCompileMs).sort((a, b) => a[1] - b[1]);

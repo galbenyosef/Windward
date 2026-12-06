@@ -8,7 +8,7 @@ No build, optimization, shader edit, or architectural refactor is complete witho
 
 | Command | Duration (This VM) | What It Verifies | When Required |
 | --- | ---: | --- | --- |
-| `node source/health-gate.mjs` | **4.2 s** | 20 repo health checks (JS syntax, manifest, standalone HTML, deterministic build, `budget-gate`, `security-gate`, WGSL static scan, `wildlife-check`, `astro-check`, `stream-check`, `ocean-check`, `sky-check`, `light-check`, `terrain-zone-check`, `underwater-check`, `audio-mix-check`, `audio-graph-check`, `world-gen-check`, `scale-check`, `explore-check`). Zero-browser. | Every code or build change |
+| `node source/health-gate.mjs` | *(passed 21/21 this batch; the 4.2 s figure was the previous 20-check run)* | 21 repo health checks. The previous 20, plus `perf-drain-check`. Zero-browser. | Every code or build change |
 | `node source/build.mjs` | **3.4 s** | Deterministic single-file pack (`index.html`), per-module breakdown, delta vs `.build-last.json`, large-addition alerts, runs `budget-gate.mjs` | Every shipped source edit |
 | `node source/build.mjs --check-repro` | *(not re-timed this batch)* | Verifies 2× in-memory rebuilds produce identical bytes and match on-disk `index.html`. Health-gate's deterministic-build check covered that match on this run. | Release / CI checks |
 | `node source/budget-gate.mjs` | *(inside health and the build)* | Dual-lock verification of `budget-caps.mjs` vs `budget-gate.mjs` and 3-tier size check (`warn` / `target` / `hard ceiling`); supports `--json` | Every build & pre-commit |
@@ -29,6 +29,7 @@ No build, optimization, shader edit, or architectural refactor is complete witho
 | `node source/terrain-zone-check.mjs` | **~0.2 s** | Dry-beach detail against the old 29 m sine, and forest zoning against the loose ridge test. Open-sea and wet-strand heights stay locked. Not a picture and not a GPU timing | Terrain / forest changes & `health-gate` |
 | `node source/scale-check.mjs` | **~0.1 s** | `wwScaleStep` starts at full quality and sheds a pass before pixels. Not a frame-time measurement | Scaler changes & `health-gate` |
 | `node source/explore-check.mjs` | **~0.2 s** | Phone look/move split, keyboard wish against the previous walk and fly, approach time to 63% (land 90.9 ms, swim 166.7 ms, fly 111.1 ms), dive rates. `--viewport` measures the shipped bar in headless Chrome (layout only, not a picture) | Control / UX changes & `health-gate` |
+| `node source/perf-drain-check.mjs` | *(inside health-gate)* | `wwPerfWait` stores 0 on a 750 ms miss. `wwPassMs(0)` is null. Not a GPU time | `?perf` pacing changes & `health-gate` |
 
 ## 3. Pre-Commit Hook
 
@@ -38,11 +39,7 @@ Enable the repository's lightweight pre-commit hook:
 git config core.hooksPath .githooks
 ```
 
-`.githooks/pre-commit` executes:
-1. `node source/wgsl-gate.mjs --static-only`
-2. `node source/budget-gate.mjs`
-
-*(The hook does not yet run `node source/health-gate.mjs`, which completed 20/20 in 4.2 s on this VM.)*
+`.githooks/pre-commit` executes `node source/health-gate.mjs` (syntax, manifest, repro, budget, security, static WGSL, and the node checks, including `perf-drain-check`). No browser. The budget workflow runs the same command after `budget-gate.mjs`.
 
 ## 4. Verification Boundary: Headless vs Real GPU
 

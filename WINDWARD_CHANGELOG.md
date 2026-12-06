@@ -1,3 +1,26 @@
+## Unreleased — ?perf drain bound and pass timestamps (2026-12-05)
+
+Not a visual sign-off. No shader, ocean, terrain, or foliage edit. `present()` is untouched. Leaf F0 and the underwater fog integral, including the removed 25 m tiles, are untouched. No Pages push. SwiftShader is a software renderer. The 752 ms figure below is the drain cap, not a frame time and not a GPU time.
+
+Baseline is Origin `eb5c365` (live page SHA-256 `9d61168797141e5f8e5345a1ce4edad1bf65f0d7f3fbca762f469b8269f7cb39`, 757,662 bytes, page gzip 262.6 KiB).
+
+### What changed
+- `?perf` still waits on `onSubmittedWorkDone()`, now through `wwPerfWait` with a **750 ms** cap. A miss stores state `timeout` and wait **0**. The cap is not written into `__gpuMs`.
+- Behind `?perf` only, ocean (the existing encode argument), shadow, cloud, and air write timestamp pairs. `wwPassReads` turns 0, a negative delta, or a spike at or above 10 s into `null`. Shore and the sky bake are not in that set. The scene-to-swap span is unchanged.
+- `health-gate` runs `perf-drain-check` (21 checks). The pre-commit hook and the budget workflow run `node source/health-gate.mjs` (no browser).
+
+### This run (2026-12-05, night, America/New_York)
+
+Page SHA-256 `a29addc66025d214438ef826293435da9ef9c55a89e4f95077bb169d110fa86a`. **760,428** bytes. Build id `310f13acff1a89e3` (FNV-1a). `criticalGzip` **234.9 KiB** (warn at 220, target 250, cap 1024). Page gzip **263.2 KiB**. Page brotli **221.4 KiB**. Caps were not raised.
+
+| Gate | Result |
+| --- | --- |
+| `node source/health-gate.mjs` | **21/21** |
+| `node source/perf-drain-check.mjs` | passed. A 750 ms miss stores 0 |
+| `node source/wgsl-gate.mjs` | STATIC OK, LOAD OK `playing:true`. Ready **5,324 ms**. Pipelines **5,294 ms**. Device-loss `attempts: 1`. SwiftShader |
+| `node source/perf-bench.mjs --mode perf --presets low --frames 8` | **14** frames, `errors=0`, `extNet=0`, systems **5/5**. Drain state **timeout**. Pass state **unresolved**. GPU timestamp **unresolved**. Ready **5,931 ms**. Submit interval **752 ms** is the cap |
+| `node source/perf-bench.mjs --mode headless-read --presets low --frames 8` | OK. Ready **5,119 ms**. CPU avg **0.75 ms**. Submit interval **16.69 ms**. Drain `n/a`. Passes `n/a`. Draws **303.5**. GPU timestamp unresolved |
+
 ## Unreleased — multi-scale terrain materials (2026-12-05)
 
 Not a visual sign-off. Rebased on Origin `eb5c365` after the shore sheet (`a7e60d6`) and the shadow/bloom pass. `present()` is that commit's function and is still the only display grade. The swash sheet (`washFilm`, `washDamp`, the clear-water tongue) is unchanged. Leaf F0 stays **0.007**. The underwater fog integral and the removed 25 m tiles are unchanged. The coast heightfield and its seeds are unchanged. No Pages push.
@@ -19,6 +42,7 @@ Page SHA-256 `5555fb71559b1895868073c2bebe538c6cd773557c15c83f3ca3d5504d8b0c61`.
 | `node source/terrain-zone-check.mjs` | passed. Open sea, wreck hollows, high ground, and the wet strand unchanged (max abs **4.48e-10**) |
 | `node source/light-check.mjs` | passed. `present()` still the one grade. Blit still finishes in `present()`. Leaf F0 **0.007**. 25 m fog-tile ban stays |
 | `node source/wgsl-gate.mjs` | STATIC OK, LOAD OK `playing:true`. Ready **5,270 ms**. Pipelines **5,243 ms**. Terrain pipe **5,236 ms**. Device-loss `attempts: 1`. SwiftShader |
+
 
 ## Unreleased — shadows, silhouette AA, linear bloom (2026-12-05)
 

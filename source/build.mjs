@@ -56,6 +56,7 @@ const parts = [
   { file: 'explore.js', tier: 'critical', delivery: 'inline', role: 'Walk, swim, fly, and phone touch wish' },
   { file: 'world-gen.js', tier: 'critical', delivery: 'inline', role: 'Plant meshes, forest mask, and instance scatter' },
   { file: 'audio.js', tier: 'critical', delivery: 'inline', role: 'Procedural surf, wind, wildlife, and weather voices' },
+  { file: 'perf-drain.js', tier: 'critical', delivery: 'inline', role: '?perf queue-drain bound and timestamp reads' },
   { file: 'app.js', tier: 'critical', delivery: 'inline', role: 'Boot, passes, camera, and UI' },
 ];
 export const CRITICAL_MODULES = Object.freeze(parts);

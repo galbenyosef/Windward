@@ -4,6 +4,31 @@
 
 ---
 
+## 0. Scorecard — foundation batch on `eb5c365` (2026-12-05)
+
+Baseline is Origin `main` `eb5c365`, the live page SHA-256 `9d61168797141e5f8e5345a1ce4edad1bf65f0d7f3fbca762f469b8269f7cb39` (757,662 bytes, page gzip 262.6 KiB). Lighting penumbra and bloom are already on that tip. This batch did not edit shaders, ocean, terrain, or foliage. Not a visual sign-off. Not an M1 Pro result. No Pages push.
+
+| Check | Measured |
+| --- | --- |
+| Page after this batch | SHA-256 `a29addc66025d214438ef826293435da9ef9c55a89e4f95077bb169d110fa86a`, 760,428 bytes, build id `310f13acff1a89e3` |
+| Size | `criticalGzip` **234.9 KiB** (warn 220, target 250, cap 1024). Page gzip **263.2 KiB**. Caps not raised |
+| Health | **21/21**, including `perf-drain-check` |
+| Load | `playing:true`, ready **5,324 ms**, pipelines **5,294 ms**, device-loss `attempts: 1`. SwiftShader |
+| `?perf` low, 8 sample frames | **14** frames completed. Drain **timeout**. Pass queries **unresolved**. GPU timestamp **unresolved**. `errors=0`. The **752 ms** submit interval is the **750 ms** cap, not a frame time |
+| `?read` low, 8 sample frames | Ready **5,119 ms**. CPU avg **0.75 ms**. Submit interval **16.69 ms**. Draws **303.5**. Drain and pass stamps stay off this path |
+
+Three cycles shipped: the bounded drain, named pass queries that refuse a 0 as a time, and the node health gate on the pre-commit hook and the budget workflow.
+
+### Critique
+The drain no longer stalls the frame, and it does not invent a GPU millisecond. Pass queries on this software renderer did not return; the report says unresolved. Shore and the sky bake are still unstamped. A real GPU has not run `--mode perf`.
+
+### Next cycle, in order
+1. Run `--mode perf` on a discrete GPU and record the pass map. This VM cannot fill that table.
+2. Low-sun cloud self-shadow, measured here and not shipped. On a sine slab from 1.0 to 1.8 km, four taps with the 3.2 km clamp keep **31%** of the integral at sun cosine **0.08** and height 1.05 km, and **15%** at cosine **0.05**. The same four taps over a longer room (horizontal cap 12 km) stay within **2%** at cosine 0.08 and within **7%** at 0.05. Cosines **0.85** and **0.507** stay on the short path (**102%**). `sky.js` only, when that file is free.
+3. Ozone shape, measured and not shipped. A 25 km tent normalized to the current zenith column gives green transmittance **0.780** at cosine 0.08; the Rayleigh-shaped ozone gives **0.722**. Framed cosine 0.507 moves **0.002**. Do not retune the framed ground colour to hide it.
+
+---
+
 ## 1. Research Synthesis (Established vs Speculative)
 
 ### Established (Verified by Code Inspection or Measurement in This Repo)
@@ -11,7 +36,7 @@
 2. **`astro-data.js` is still incompressible and still inline.** Standalone gzip **29.5 KiB**, **12.7%** of the current **231.4 KiB** `criticalGzip` (the 14.1% figure was when critical gzip was 209 KiB). `astroStarBuffer` still runs before frame 1.
 3. **4 of 6 `ww-deferred-*` chunks still run before frame 1:** `places-data.js` at parse, then `stream.js`, `deep-sea.js`, and `ancient-wreck.js` during boot. `score.js` waits for audio start. `bench.js` waits for `?bench` or `?perf`.
 4. **`packCode()` array buffering** cut packing from **14,132 ms → ~150 ms (~94×)** on the foundation measurement. The 16-hex id `1d29601ec920` from that run is FNV-1a, not SHA-256. This batch's full `node source/build.mjs` took **3.4 s** and did not change the page.
-5. **`?perf` still stalls on SwiftShader** at `device.queue.onSubmittedWorkDone()` in `source/app.js:3994` (the call moved from line 5518 when `app.js` was split). `--mode headless-read` (`?read&rf=9999&dyn=0`) is the path the bench uses. It is labeled `[SOFTWARE]`.
+5. **`?perf` used to stall on SwiftShader.** The unbounded wait was `onSubmittedWorkDone()` (it sat at `app.js:3994` before this batch; the call moved earlier when `app.js` was split). Section 0 caps that wait at **750 ms** and does not record the cap as a GPU time. `--mode headless-read` (`?read&rf=9999&dyn=0`) is still the path that does not take the drain. It is labeled `[SOFTWARE]`.
 6. **Shared wildlife primitives (`wildlife-core.js`):** `wwWrapAngle` stops the unbounded `while (turn > Math.PI)` loop on non-finite angles. Stage 8 moved fish bands, stride, frustum, draw packing, and yaw wrap onto this module. The fish force loop stayed in `fish.js`. Standalone gzip of `wildlife-core.js` on this page is **1.5 KiB**.
 7. **Stage 8 distance LOD is a neighbour-scan skip, not a coarser integrator (measured 2026-12-04, `d2db148355263ca8`):** `wwFlockStep` matches the previous bird loop. On 24 birds at 8 m spacing, bands are 9 / 9 / 6 and the scan does 216 of 576 iterations. A 180-frame `BirdLife` run skipped 126,956 of 187,592 pair iterations (67.6%). `criticalGzip` moved 227.8 → 228.8 KiB. The fish force loop was left in `fish.js` on purpose.
 8. **Stage 10 bed levels follow one sea (measured 2026-12-04):** The retired swell gain did not change between clear and storm. `wwAudioMix` reads `env.sea` (daytime clear fixed point **1.037**, storm **3.408**). Heard swell ratio is **1.494** after a 0.42 power and a 2.6× ceiling. Canopy rain is **0.280×** the open beach; leaf patter is **3.571×**. Clear-trade ocean, wind, and insect gains match the retired formulas. The FFT spectra stay baked at wind `[7.5, 1.2]`. Not a listen test.
