@@ -1,5 +1,31 @@
 # Windward Changelog & Evolution Log
 
+## Unreleased — shore wash on the shared grade (2026-12-05)
+
+Not a visual sign-off. Headless Chrome on SwiftShader reached `playing:true` and stayed on `copyTextureToBuffer` with no `__png`. Jordan's M1 Pro has not seen this page. This did not merge and did not push Pages. Sits on the photoreal materials commit (`present()`, matte solids, warm sand). `tonemap` itself is unchanged. The underwater fog integral and the "No 25 m floor() tiles" comment are unchanged. Open-sea η is unchanged. Framed-afternoon key stays `[1.98, 1.82, 1.51]`.
+
+### What changed
+- The swash sheet is clear water. Foam is the crest, the bore in the water, and lace at the runup tip. The shore sheet keeps the sand-sheet transmission and lowers Fresnel on that sheet, and partial foam on sand stays translucent.
+- The moving tongue darkens sand only above the static tide line, in the same warm pore colour, and sets `shade()` gloss so the film is the shared water F0. A Fresnel mirror of `skyReflect` is stronger on that upper tongue than on the tide line `shade()` already lights. Lace is white foam through `shade()`. The berm above bed 0.46 stays dry unless it is raining.
+- Sky: `hazeColor` stays the one view-facing sample from the materials pass. A horizon lift of `F.disc * sunT` times a ground albedo dies within about four degrees and does not touch `sunT`. The low-sun zenith push is milder and still zero above about 24°. The solar limb is darker. Fair cumulus is a little less white. Mie and Chapman are the same.
+
+### This run (2026-12-05, evening, America/New_York)
+
+Rebased on Origin `main` `1c7e48f` (photoreal materials). Page SHA-256 `ffd60827e46239b7f4f39f068024aa9919a633f5413a8a328a20fff844426115`. Build id `3718a559f114f25c` (FNV-1a). `criticalGzip` **233.0 KiB**, **17.0 KiB** under the **250 KiB** target, under the **1024 KiB** cap. Caps were not raised. Status `warn`.
+
+| Gate | Result |
+| --- | --- |
+| `node source/build.mjs` | exit 0, id `3718a559f114f25c`, reproducible |
+| `node source/health-gate.mjs` | **20/20** |
+| `node source/ocean-check.mjs` | passed. Travel corr **0.861**, whitecap **1.60%**, shore RMSE **0.127 → 0**. Open-sea η at t=0 unchanged |
+| `node source/sky-check.mjs` | passed. Framed afternoon key stays **[1.98, 1.82, 1.51]** |
+| `node source/underwater-check.mjs` | passed. Look-up fog is not binned into 25 m cells |
+| `node source/light-check.mjs` | passed. Open-sea Fresnel unchanged |
+| `node source/wgsl-gate.mjs` | STATIC OK, LOAD OK `playing:true`. Ready **6,194 ms**. Pipelines **6,168 ms**. Device-loss `attempts: 1`. SwiftShader |
+| `node source/budget-gate.mjs` | passed, `status=warn`. `pageGzip` **261.4 KiB**. `pageBrotli` **219.7 KiB** |
+
+Base page (Origin `1c7e48f`) SHA-256 `25cf77fe3fbb5e033603452623d34d078c1b5e723e0899d936d1d6a4f98c08dd`. No page frame from this machine.
+
 ## Unreleased — photoreal materials on the shared grade (2026-12-05)
 
 Not a visual sign-off. Headless Chrome on SwiftShader reached `playing` and then sat on `copyTextureToBuffer` (`__stage=copy`) for more than two minutes with the GPU busy, including after new frames were stopped. No before/after page frame from this machine. Jordan's discrete GPU has not seen this page. This did not merge and did not push Pages. Rebased on Origin `11c0abc` (foliage). Leaf F0 stays **0.007**, leaf spec gain stays **0.04**, leaf gloss stays **0**. The underwater fog integral and the "No 25 m floor() tiles" comment are unchanged.
@@ -31,8 +57,6 @@ Page SHA-256 `25cf77fe3fbb5e033603452623d34d078c1b5e723e0899d936d1d6a4f98c08dd`.
 | `node source/budget-gate.mjs` | passed, `status=warn`. `criticalGzip` **232.6 KiB** |
 
 SwiftShader readback did not return a frame. Do not treat that as a look change.
-
-
 
 *Consolidates verified git commit history and the WINDWARD ∞∞ evolution record (superseding any separate `EVOLUTION_LOG`).*
 

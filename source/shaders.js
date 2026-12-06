@@ -911,19 +911,23 @@ struct GeoV {
   let coastT = sampleCoast(in.world.xz);
   let sh = shoreFetch(in.world.xz);
   var washFoam = 0.0;
-  var washWet = 0.0;
+  var washDamp = 0.0;
+  var washFilm = 0.0;
   if (sh.inside > 0.5 && slope < 0.72) {
     let wetEdge = n2(in.world.xz * 2.8) * 0.045;
     let act = sat(sh.foam * 1.1 + length(sh.vel) * 0.08);
-    washWet = max(sh.wet * smoothstep(0.22 + wetEdge, 0.0, sh.h), sh.wet * (0.55 + 0.4 * act) * smoothstep(0.3, 0.0, sh.h));
-    washWet = max(washWet, sh.wet * 0.7 * act * smoothstep(0.16, 0.0, sh.h));
+    // Moisture the sheet left behind is matte. The film is water still on the sand.
+    washDamp = sh.wet * smoothstep(0.28 + wetEdge, 0.05, sh.h) * (0.5 + 0.28 * act);
+    washFilm = sh.wet * smoothstep(0.09 + wetEdge, 0.0, sh.h) * (0.32 + 0.68 * act);
     let distT = length(in.world - F.camPos);
     let footT = distT * F.tanHalf * 2.0 / max(F.res.y, 1.0) / max(abs(F.camPos.y - in.world.y) / max(distT, 0.1), 0.08);
-    let leave = sat(sh.foam * 0.55 + act * 0.25) * smoothstep(0.08, 0.0, sh.h)
-      * (0.35 + 0.65 * n2(in.world.xz * 2.2 + vec2<f32>(F.time * 0.12, 0.0)));
-    washFoam = foamCover(in.world.xz, leave * 0.35, footT);
+    // Bubbles only where the solver still holds foam, as that sheet thins out.
+    let leave = sat(sh.foam) * smoothstep(0.055, 0.0, sh.h)
+      * (0.28 + 0.72 * n2(in.world.xz * 2.2 + vec2<f32>(F.time * 0.12, 0.0)));
+    washFoam = foamCover(in.world.xz, leave * sat(sh.foam), footT);
   }
-  // Whole-island phase-matched coastal swash wetness & receding foam lace around every shoreline
+  // The tongue uses the same along-shore phase as islandShoreWave. It climbs
+  // with the crest and drains between crests. Lace sits on the leading edge.
   if (coastT.z > -3.6 && coastT.z < 1.2 && slope < 0.72) {
     let frqW = clamp(SH.frq, 0.5, 1.8);
     let spdW = max(SH.spd, 0.4);
@@ -931,14 +935,21 @@ struct GeoV {
     let w1W = sqrt(G * k1W * tanh(min(k1W * 1.3, 6.0))) * spdW;
     let alongW = 0.045 * (in.world.x * 0.62 + in.world.z * 0.78) + 0.55 * sin(in.world.x * 0.038 - in.world.z * 0.031);
     let swPulse = 0.5 + 0.5 * cos(alongW + w1W * F.time + 1.25);
-    let swReach = (0.28 + 0.22 * swPulse) * clamp(coastT.w, 0.55, 1.0);
-    let coastWet = smoothstep(swReach + 0.14, -0.02, in.world.y) * smoothstep(-3.4, -0.2, coastT.z) * (1.0 - slope * 1.1);
-    washWet = max(washWet, coastWet * 0.88);
+    let expW = clamp(coastT.w, 0.55, 1.0);
+    let tongue = (0.045 + 0.30 * swPulse) * expW;
+    let grain = n2(in.world.xz * 1.7 + vec2<f32>(swPulse, 2.0)) * 0.045;
+    let yS = in.world.y;
+    let shoreK = smoothstep(-2.6, -0.12, coastT.z) * (1.0 - slope * 1.1);
+    let film = smoothstep(tongue + grain, tongue - 0.045, yS) * smoothstep(-0.14, 0.012, yS) * shoreK;
+    washFilm = max(washFilm, film);
+    let mark = tongue + (0.08 + 0.14 * n2(in.world.xz * 0.55)) * (0.4 + 0.6 * swPulse);
+    let damp = smoothstep(mark + grain, tongue + 0.01, yS) * smoothstep(-3.2, -0.2, coastT.z) * (1.0 - slope);
+    washDamp = max(washDamp, damp * 0.82);
     let distT = length(in.world - F.camPos);
     let footT = distT * F.tanHalf * 2.0 / max(F.res.y, 1.0) / max(abs(F.camPos.y - in.world.y) / max(distT, 0.1), 0.08);
-    let rimLace = smoothstep(swReach + 0.05, swReach - 0.10, in.world.y) * smoothstep(-0.08, 0.06, in.world.y)
-      * smoothstep(-2.4, 0.2, coastT.z) * (0.35 + 0.65 * swPulse) * coastT.w;
-    washFoam = max(washFoam, foamCover(in.world.xz, rimLace * 0.42, footT));
+    let lip = smoothstep(0.07, 0.0, abs(yS - (tongue + grain * 0.35)))
+      * smoothstep(-1.4, 0.12, coastT.z) * swPulse * expW;
+    washFoam = max(washFoam, foamCover(in.world.xz, lip, footT));
   }
   if (in.world.y > 0.08 && in.world.y < 28.0 && slope < 0.62) {
     let gPatch = n2(in.world.xz * 0.028);
@@ -963,13 +974,17 @@ struct GeoV {
     alb *= 1.0 - plantAO * (0.5 * mix(0.5, 1.0, sat(1.4 - foot * 7.0)) + 0.16);
   }
   let rainWet = F.wx.y * step(0.0, in.world.y) * (0.75 + 0.25 * n2(in.world.xz * 0.6));
-  washWet = max(washWet, rainWet * 0.8 * smoothstep(0.2, 0.7, rainWet));
+  washDamp = max(washDamp, rainWet * 0.8 * smoothstep(0.2, 0.7, rainWet));
   // Clamp coastal swash wash cleanly below the dry upper beach berm (keep dunes dry).
   if (fld0.x > 0.46 && rainWet < 0.05) {
     washFoam = 0.0;
-    washWet = 0.0;
+    washDamp = 0.0;
+    washFilm = 0.0;
   }
-  let gloss = max(smoothstep(0.26, 0.02, in.world.y) * smoothstep(-0.9, -0.35, in.world.y), washWet * sandy) * (1.0 - slope * 3.0) * step(fld0.x, 0.46);
+  // Static tide line and the live film both use shade()'s water F0. Rock stays the matte 0.04.
+  let tideGloss = smoothstep(0.26, 0.02, in.world.y) * smoothstep(-0.9, -0.35, in.world.y)
+    * (1.0 - slope * 3.0) * step(fld0.x, 0.46);
+  let gloss = max(tideGloss, washFilm * sandy * 0.85 * (1.0 - slope * 3.0) * step(fld0.x, 0.46));
   let matGloss = max(gloss, smoothstep(0.55, 0.88, slope) * 0.04 * (1.0 - sandy));
   if (in.world.y < 0.12) {
     let sb = uwSeabedShade(in.world, n, slope, foot, alb);
@@ -977,25 +992,38 @@ struct GeoV {
     n = sb.nrm;
     if (F.uwDebug > 3.5 && F.uwDebug < 4.5) { return vec4<f32>(sb.dbg, 1.0); }
   }
+  if ((washDamp > 0.02 || washFilm > 0.02) && underK() < 0.5) {
+    // terrainAlbedo already darkens the static tide line. This wets only the
+    // sand the tongue reaches above that line, with the same warm pore colour.
+    let aboveTide = smoothstep(0.02, 0.18, in.world.y);
+    let pore = sat(washDamp * 0.55 + washFilm * 0.22) * aboveTide;
+    alb = mix(alb, alb * vec3<f32>(0.58, 0.50, 0.40), pore);
+    alb *= mix(1.0, 0.82, washFilm * aboveTide);
+  }
   var col = shade(in.world, n, alb, 0.0, matGloss);
   let Vt = normalize(F.camPos - in.world);
-  if (gloss > 0.01 && underK() < 0.5) {
+  if (tideGloss > 0.01 && underK() < 0.5) {
     let nw = normalize(mix(n, vec3<f32>(0.0, 1.0, 0.0), 0.72));
     let fr = 0.025 + 0.975 * pow5(1.0 - sat(dot(nw, Vt)));
-    col = mix(col, applyFog(skyReflect(reflect(-Vt, nw)), in.world), sat(fr * gloss * 1.05));
+    col = mix(col, applyFog(skyReflect(reflect(-Vt, nw)), in.world), sat(fr * tideGloss * 1.05));
   }
-  if (washWet > 0.04 || washFoam > 0.02) {
-    col *= mix(1.0, 0.62, washWet * (1.0 - washFoam * 0.25));
+  if (washFilm > 0.04 && underK() < 0.5) {
+    // The tongue above the static tide. shade() already has the film's F0, so
+    // this is only the sky the water would mirror, and only where tideGloss is not.
     let Vw = normalize(F.camPos - in.world);
-    let nw = normalize(mix(n, vec3<f32>(0.0, 1.0, 0.0), 0.55));
+    let nw = normalize(mix(n, vec3<f32>(0.0, 1.0, 0.0), 0.78));
     let frWet = 0.02 + 0.98 * pow5(1.0 - sat(dot(nw, Vw)));
+    let aboveTide = smoothstep(0.04, 0.2, in.world.y);
+    let shL = sunShadowN(in.world, n) * cloudShade(in.world.xz, in.world.y);
     let H = normalize(F.sunDir + Vw);
-    let spec = pow(sat(dot(nw, H)), mix(48.0, 160.0, washWet)) * washWet;
-    col += F.sunCol * vec3<f32>(1.0, 0.97, 0.9) * spec * (0.28 + 0.4 * washWet);
-    col = mix(col, applyFog(skyReflect(reflect(-Vw, nw)), in.world), sat(frWet * washWet * 0.9));
-    let sun = 0.52 + 0.65 * max(dot(n, F.sunDir), 0.0);
-    let foamTint = mix(vec3<f32>(0.74, 0.78, 0.76), vec3<f32>(0.93, 0.95, 0.93), washFoam);
-    col = mix(col, foamTint * F.day.rgb * sun, washFoam * 0.24);
+    let spec = pow(sat(dot(nw, H)), mix(80.0, 220.0, washFilm)) * washFilm * shL * aboveTide * (1.0 - tideGloss);
+    col += F.sunCol * spec * 0.35 * (1.0 - washFoam * 0.7);
+    col = mix(col, applyFog(skyReflect(reflect(-Vw, nw)), in.world), sat(frWet * washFilm * 0.78 * (1.0 - tideGloss)));
+  }
+  if (washFoam > 0.02) {
+    // Lace is white sand-foam under the same shade() light as the beach.
+    let foamCol = shade(in.world, n, vec3<f32>(0.93, 0.95, 0.93), 0.0, 0.0);
+    col = mix(col, foamCol, washFoam * 0.72);
   }
   // ?fdebug=cov coverage overlay on terrain: onshore swash band (amber) + active 3D FLIP patch box (magenta)
   if (SH.pad > 3.5) {
@@ -2298,12 +2326,19 @@ fn islandShoreWave(xz: vec2<f32>, coast: vec4<f32>) -> CoastWave {
   o.dispXZ = -seaN * (a1 * 0.36 * shoal * s1);
   o.weight = surfW;
 
-  // Plunging/spilling breaker crest line, turbulent bore behind crest, and lacy shoreline swash
+  // Plunging/spilling breaker crest line and the turbulent bore behind it.
+  // The bore stays in the water. The sheet on the sand is not foam: o.swash
+  // is the aerated tip, which climbs with this crest and falls between crests.
+  // eta and grad above are unchanged, so open-sea η is the same.
   let brkEnv = smoothstep(15.5, 4.8, sDist) * smoothstep(0.3, 2.4, sDist);
   o.crest = smoothstep(0.28, 0.88, c1) * brkEnv * smoothstep(0.25, 0.72, amp);
-  o.bore = smoothstep(0.08, 0.76, cos(ph1 + 0.72)) * smoothstep(9.5, 1.0, sDist) * smoothstep(-0.4, 0.9, sDist) * shoreExp;
-  let swWave = 0.38 + 0.62 * smoothstep(-0.25, 0.75, cos(ph1 + 1.25));
-  o.swash = smoothstep(3.4, -0.1, sDist) * smoothstep(-1.1, 0.1, sDist) * swWave * shoreExp;
+  o.bore = smoothstep(0.08, 0.76, cos(ph1 + 0.72)) * smoothstep(9.5, 2.2, sDist) * smoothstep(0.35, 1.7, sDist) * shoreExp;
+  let swPhase = cos(ph1 + 1.25);
+  let swWave = smoothstep(-0.05, 0.78, swPhase);
+  let tipAt = mix(1.45, 0.10, swWave);
+  let tip = exp(-abs(sDist - tipAt) * mix(1.8, 4.2, swWave));
+  let sheet = smoothstep(2.6, 0.25, sDist) * smoothstep(-0.9, 0.06, sDist);
+  o.swash = sheet * tip * swWave * shoreExp;
   o.sss = smoothstep(0.15, 0.82, c1) * brkEnv * (0.45 + 0.55 * shoal);
   return o;
 }
@@ -3038,7 +3073,9 @@ fn hidden(clip: vec4<f32>) -> bool {
   let openFoam = openCap * 0.75 * max(F.mood.w, 0.35) * stormFoam
     * (1.0 - smoothstep(0.65, 3.2, foot) * 0.72) * (1.0 - band.z * 0.65);
   let brkNoise = 0.55 + 0.45 * n2(in.xz0 * 0.32 + vec2<f32>(F.time * 0.18, -F.time * 0.14));
-  let shoreFoam = sat(cw.crest * 0.92 + cw.bore * 0.58 * brkNoise + cw.swash * 0.76) * cw.weight * (1.0 - fOwn * 0.85);
+  // Crest and bore are aerated. Swash foam is the tip mask only, so the
+  // sheet running up the sand stays clear water.
+  let shoreFoam = sat(cw.crest * 0.90 + cw.bore * 0.48 * brkNoise + cw.swash * 0.95) * cw.weight * (1.0 - fOwn * 0.85);
   let foamDens = sat(openFoam + shoreFoam);
   let foam = sat(mix(foamCover(in.xz0, foamDens, foot), shoreFoam, smoothstep(0.42, 0.86, shoreFoam) * 0.55));
 
@@ -3191,13 +3228,18 @@ fn hidden(clip: vec4<f32>) -> bool {
   }
   let foamN = sat(dot(N, F.sunDir) * 0.55 + 0.45);
   let foamCol = mix(
-    vec3<f32>(0.62, 0.72, 0.72),
-    vec3<f32>(0.96, 0.97, 0.95),
-    sat(foam * 0.85 + jacFold * 0.35 + cw.crest * 0.35)
-  ) * F.day.rgb * mix(0.52, 1.04, sunLit) * mix(0.68, 1.05, foamN);
+    vec3<f32>(0.78, 0.84, 0.82),
+    vec3<f32>(0.97, 0.98, 0.96),
+    sat(foam * 0.55 + jacFold * 0.3 + cw.crest * 0.5)
+  ) * F.day.rgb * mix(0.52, 1.04, sunLit) * mix(0.72, 1.05, foamN);
   let fresK = fres * reflK * (1.0 - foam * 0.62) * film;
   var col = mix(base, reflCol, fresK);
-  col = mix(col, foamCol, foam * 0.86);
+  // Open-sea whitecaps keep their cover. Shore lace stays translucent until
+  // the crest is actually full of bubbles, so a partial cover is not a paint.
+  let shoreK = smoothstep(0.12, 0.55, shoreFoam);
+  let laceMix = foam * smoothstep(0.04, 0.78, foam);
+  let foamMix = mix(foam * 0.86, laceMix, shoreK);
+  col = mix(col, foamCol, foamMix);
 
   // Dual-lobe GGX sun glitter (tight specular sparkles + softer wind-roughened sheen)
   let foamK = 1.0 - foam * 0.88;
@@ -3428,13 +3470,13 @@ fn fluidSample4(tex: texture_2d<f32>, fCoord: vec2<f32>, dim: vec2<i32>) -> vec4
   let bedY = field.x;
   let aboveBed = max(W.y - bedY, 0.0);
 
-  // Selective aerated whitewater: keep liquid wave face glossy emerald-turquoise and put
-  // crisp frothy whitewater on breaking crests, plunging lips, and thin swash edges on sand.
+  // Aerated whitewater stays on the crest, the plunging lip, and the particles
+  // that still hold bubbles. A thin sheet over sand is clear water, not foam.
   let steepFace = smoothstep(0.26, 0.76, 1.0 - abs(N.y));
   let lipHeight = smoothstep(0.24, 0.62, W.y);
   let crestFoam = smoothstep(0.42, 0.78, W.y) * smoothstep(0.18, 0.55, 1.0 - abs(N.y));
-  let swashThin = smoothstep(0.24, 0.02, aboveBed) * smoothstep(-0.08, 0.22, bedY);
-  let rawFoam = sat(partFoam * 0.98 + steepFace * lipHeight * 0.52 + crestFoam * 0.55 + swashThin * (0.22 + spd * 0.28));
+  let lip = smoothstep(0.09, 0.012, aboveBed) * smoothstep(0.0, 0.04, aboveBed) * smoothstep(-0.02, 0.18, bedY);
+  let rawFoam = sat(partFoam * 0.95 + steepFace * lipHeight * 0.48 + crestFoam * 0.52 + lip * sat(partFoam * 0.65 + spd * 0.45) * 0.55);
   let foot = max(distS * F.tanHalf * 2.0 / max(F.res.y, 1.0), 0.004);
   let lacy = foamCover(W.xz + vec2<f32>(W.y * 0.35, -W.y * 0.25), rawFoam, foot);
   let foam = sat(mix(lacy, rawFoam, smoothstep(0.50, 0.88, rawFoam) * 0.58));
@@ -3468,8 +3510,9 @@ fn fluidSample4(tex: texture_2d<f32>, fCoord: vec2<f32>, dim: vec2<i32>) -> vec4
     let sigma = (W_KD * 10.6 + vec3<f32>(0.14, 0.015, 0.009)) * max(F.deepC.w, 0.12);
     var trans = exp(-optPath * sigma);
     var scatter = mix(shalLit * vec3<f32>(0.82, 1.18, 1.10), deepLit, sat(optPath / 2.0));
-    let sandSheet = smoothstep(-0.06, 0.16, bedY) * smoothstep(0.62, 0.1, thick);
-    trans = mix(trans, max(trans, vec3<f32>(0.72)), sandSheet);
+    // A thin sheet over sand is the sand, with a little of the water's colour left in it.
+    let sandSheet = smoothstep(-0.06, 0.16, bedY) * smoothstep(0.62, 0.08, thick);
+    trans = mix(trans, max(trans, vec3<f32>(0.78, 0.8, 0.76)), sandSheet);
     scatter = mix(scatter, sceneCol * vec3<f32>(0.62, 0.58, 0.52), sandSheet);
     base = sceneCol * trans + scatter * (1.0 - trans);
   } else {
@@ -3512,7 +3555,9 @@ fn fluidSample4(tex: texture_2d<f32>, fCoord: vec2<f32>, dim: vec2<i32>) -> vec4
   let foamCol = mix(foamShadow, foamLit, foamDiff);
 
   var col = mix(base, reflCol, fresUse * reflK * (1.0 - foam * 0.78));
-  col = mix(col, foamCol, foam * 0.92);
+  let onSand = smoothstep(-0.05, 0.16, bedY);
+  let foamMix = mix(foam * 0.92, foam * smoothstep(0.08, 0.72, foam), onSand);
+  col = mix(col, foamCol, foamMix);
 
   // Crisp GGX sun highlights on wet curving wave face
   let spec = ggxGlint(N, V, max(rough, 0.020), fres * reflK * 0.95);

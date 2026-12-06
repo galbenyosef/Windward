@@ -267,9 +267,9 @@ fn atmosphere(rd: vec3<f32>, h0: f32) -> Air {
   if (lowEl > 0.001) {
     let away = 1.0 - pow(sat(mu), 4.0);
     let zen = smoothstep(0.04, 0.58, d.y) * away;
-    a.c = mix(a.c, a.c * vec3<f32>(0.76, 0.86, 1.24) + vec3<f32>(0.006, 0.014, 0.042), zen * lowEl * 0.72);
+    a.c = mix(a.c, a.c * vec3<f32>(0.88, 0.94, 1.08) + vec3<f32>(0.004, 0.008, 0.022), zen * lowEl * 0.48);
     let toSun = pow(sat(mu), 6.0) * exp(-d.y * 6.5);
-    a.c += F.disc.rgb * sunT(h0, max(F.sunTrue.y, 0.0)) * toSun * lowEl * 0.26;
+    a.c += F.disc.rgb * sunT(h0, max(F.sunTrue.y, 0.0)) * toSun * lowEl * 0.16;
     let belt = smoothstep(0.18, 0.0, F.sunTrue.y) * smoothstep(-0.30, -0.06, F.sunTrue.y);
     if (belt > 0.001) {
       let horiz = normalize(F.sunTrue.xz + vec2<f32>(1e-4, 0.0));
@@ -277,10 +277,17 @@ fn atmosphere(rd: vec3<f32>, h0: f32) -> Air {
       let edge = sat(-F.sunTrue.y) * 0.36;
       let arch = exp(-abs(d.y - edge - 0.04) * 18.0) * opp;
       let shade = smoothstep(edge + 0.09, edge - 0.015, d.y) * opp;
-      a.c += vec3<f32>(0.20, 0.07, 0.045) * arch * belt;
-      a.c *= mix(vec3<f32>(1.0), vec3<f32>(0.60, 0.68, 0.92), shade * belt * 0.85);
+      a.c += vec3<f32>(0.14, 0.06, 0.038) * arch * belt;
+      a.c *= mix(vec3<f32>(1.0), vec3<f32>(0.72, 0.76, 0.90), shade * belt * 0.7);
     }
   }
+  // Light that left the same solar disc, bounced off sea and beach, and came back.
+  // It is in the integral's units (F.disc through sunT), so the horizon the eye
+  // sees is the horizon the wet sand mirrors. Gone by about four degrees up.
+  let hAir = exp(-max(d.y, 0.0) * 22.0);
+  let sunHere = F.disc.rgb * sunT(h0, max(F.sunTrue.y, 0.0));
+  let groundAlb = vec3<f32>(0.42, 0.40, 0.32);
+  a.c += sunHere * groundAlb * hAir * 0.055 * (1.0 - sat(F.mood.y) * 0.5);
   a.t = exp(-((BR + BO) * od.x + bM * od.y));
   return a;
 }
@@ -699,7 +706,7 @@ struct SkyBake { @location(0) c: vec4<f32> }
       let anvilK = smoothstep(0.55, 0.92, hRel);
       let bellyK = smoothstep(0.4, 0.02, hRel);
       let grade = topLit * belly * mix(1.0, mix(0.86, 1.18, anvilK) * mix(1.0, 0.8, bellyK), stormK);
-      let fluff = mix(vec3<f32>(1.1, 1.08, 1.05), vec3<f32>(0.88, 0.92, 0.98), stormK);
+      let fluff = mix(vec3<f32>(1.02, 1.0, 0.97), vec3<f32>(0.86, 0.90, 0.96), stormK);
       let direct = lightC * select(sunT(p.y, sy), vec3<f32>(1.0), byMoon) * E * 0.78 * fluff;
       let ambFair = F.amb.rgb * (0.14 + 0.48 * hr);
       let ambStorm = vec3<f32>(0.18, 0.21, 0.28) * (0.28 + 0.5 * hr);
@@ -1126,11 +1133,13 @@ fn skyLook(rd: vec3<f32>, disc: f32) -> vec3<f32> {
     let tr = sunT(max(F.camPos.y, 0.0) * 0.001, max(F.sunTrue.y, 0.0));
     let rad = 0.00465;
     let u = min(ang / rad, 1.0);
-    let face = smoothstep(1.12, 0.78, ang / rad) * (0.42 + 0.58 * sqrt(max(1.0 - u * u, 0.0)));
+    // The limb is about a third of the centre. A high sun keeps a tight white
+    // bloom; as the sun lowers the bloom opens and takes the transmitted colour.
+    let face = smoothstep(1.08, 0.72, ang / rad) * (0.30 + 0.70 * sqrt(max(1.0 - u * u, 0.0)));
     let am = sat((F.disc.a - 1.15) / 9.0);
-    let w = mix(0.010, 0.062, am);
-    let halo = exp(-ang / w) * mix(0.28, 1.25, am);
-    col += F.disc.rgb * tr * (15.0 * face + halo) * s.a * disc;
+    let w = mix(0.008, 0.055, am);
+    let halo = exp(-ang / w) * mix(0.18, 1.05, am);
+    col += F.disc.rgb * tr * (16.0 * face + halo) * s.a * disc;
   }
   col *= max(F.lit.y, 0.0);
   if (rd.y > 0.0) { col += nightSky(rd, s.a); }
