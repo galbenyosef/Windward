@@ -68,6 +68,7 @@ const deferred = [
   { id: 'ww-deferred-stream', files: ['stream.js'], tier: 'critical', delivery: 'deferred', role: 'Terrain/grass LOD streaming manager' },
   { id: 'ww-deferred-places', files: ['places-data.js'], tier: 'secondary', delivery: 'deferred', role: 'Named viewpoints & cinematic spaces' },
   { id: 'ww-deferred-ancient-wreck', files: ['ancient-wreck.js'], tier: 'optional', delivery: 'deferred', role: 'Deep-basin ancient shipwreck mesh' },
+  { id: 'ww-deferred-overlook-cabin', files: ['overlook-cabin.js'], tier: 'optional', delivery: 'deferred', role: 'Northern-headland enterable overlook log cabin' },
 ];
 export const DEFERRED_MODULES = Object.freeze(deferred);
 

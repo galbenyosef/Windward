@@ -1758,6 +1758,11 @@ struct MeshOut {
     let graz = pow(sat(1.0 - abs(dot(n, Vv))), 5.5);
     col += alb * vec3<f32>(0.7, 1.05, 0.52) * graz * 0.01 * F.day.rgb;
   }
+  // Cabin lanterns: SOLID verts with uv.x >= 50 mark warm emissive bulbs (not foliage).
+  if (kind == 0 && in.uv.x > 49.5) {
+    let glow = clamp(in.uv.y, 0.15, 1.0);
+    col += alb * vec3<f32>(1.15, 0.78, 0.38) * (0.45 + 1.1 * glow);
+  }
   let above = in.world.y - sampleField(in.world.xz).x;
   if (in.world.y > -0.05 && above < 1.1) {
     let reach = select(0.65, 1.1, leaf > 0.4);

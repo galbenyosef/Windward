@@ -1877,6 +1877,10 @@ async function main() {
     const fernBudget = Math.max(14, (q.broad * 0.7) | 0);
     const canopyBudget = Math.max(5, (q.broad * 0.32) | 0);
     const clearR = 9;
+    // Overlook cabin pad (northern headland). Keep clear of trunks so the shell is enterable.
+    // Coords match source/overlook-cabin.js (__wwOverlookCabinSite).
+    const cabinX = -20, cabinZ = 102, cabinClear = 16;
+    const nearCabin = (x, z) => Math.hypot(x - cabinX, z - cabinZ) < cabinClear;
     const sideX = -sdz, sideZ = sdx;
     const rowOx = shore ? shore.x : beach.x;
     const rowOz = shore ? shore.z : beach.z;
@@ -1920,6 +1924,7 @@ async function main() {
       const h = fieldSample(world, x, z);
       const s = fieldSlope(world, x, z);
       if (Math.hypot(x - beach.x, z - beach.z) < clearR) continue;
+      if (nearCabin(x, z)) continue;
       const clump = vnoise(x * 0.012, z * 0.012);
       const clump2 = vnoise(x * 0.035 + 8, z * 0.035);
       const fm = forestMask(x, z, h, s);
@@ -1970,7 +1975,9 @@ async function main() {
     for (let i = 0; i < 9; i++) { const back = 9.5 + (i % 3) * 2.2, along = (i - 4) * 3.6; plantFlower(rowOx + rowInX * back + rowSideX * along, rowOz + rowInZ * back + rowSideZ * along); }
     for (let i = 0, n = 0; i < 48 && n < 7; i++) { const a = rnd() * 6.28, r = 3 + rnd() * 6; if (plantFlower(lagoon.x + Math.cos(a) * r, lagoon.z + Math.sin(a) * r)) n++; }
     for (let i = 0, n = 0; i < 3000 && n < q.broad; i++) {
-      const x = (rnd() - 0.5) * 450, z = (rnd() - 0.5) * 390, h = fieldSample(world, x, z);
+      const x = (rnd() - 0.5) * 450, z = (rnd() - 0.5) * 390;
+      if (nearCabin(x, z)) continue;
+      const h = fieldSample(world, x, z);
       if (h < 1.9 || vnoise(x * 0.02 + 9, z * 0.02) < 0.5 || forestMask(x, z, h, fieldSlope(world, x, z)) > 0.48) continue;
       if (plantFlower(x, z)) n++;
     }
@@ -2030,6 +2037,7 @@ async function main() {
     for (let i = 0; i < q.forest * 32 && trees < q.forest; i++) {
       const x = (rnd() - 0.5) * 470;
       const z = (rnd() - 0.5) * 410;
+      if (nearCabin(x, z)) continue;
       const h = fieldSample(world, x, z);
       if (h < 1.9) continue;
       const s = fieldSlope(world, x, z);
@@ -2064,6 +2072,7 @@ async function main() {
     for (let i = 0; i < q.rocks * 20 && rocks < q.rocks; i++) {
       const x = (rnd() - 0.5) * 500;
       const z = (rnd() - 0.5) * 420;
+      if (nearCabin(x, z)) continue;
       const h = fieldSample(world, x, z);
       const s = fieldSlope(world, x, z);
       if (h < 0.15 || h > 3.2 || s > 0.62) continue;
@@ -2213,6 +2222,7 @@ async function main() {
       // Dry shoreline sand stays clear — upward-growing vines live underwater (plantReef).
       for (let i = 0; i < vineBudget * 22 && vines < vineBudget; i++) {
         const x = (og() - 0.5) * 420, z = (og() - 0.5) * 360;
+        if (nearCabin(x, z)) continue;
         const h = fieldSample(world, x, z), sl = fieldSlope(world, x, z);
         if (h < 1.55 || h > 7 || sl > 0.5) continue;
         const eco = ecoPrefs(x, z, h, sl);
@@ -2228,6 +2238,7 @@ async function main() {
       const mossFloor = mossBudget * 0.62;
       for (let i = 0; i < mossBudget * 26 && mossN < mossFloor; i++) {
         const x = (og() - 0.5) * 440, z = (og() - 0.5) * 380;
+        if (nearCabin(x, z)) continue;
         const h = fieldSample(world, x, z), sl = fieldSlope(world, x, z);
         if (h < 0.45 || h > 18 || sl > 0.55) continue;
         const eco = ecoPrefs(x, z, h, sl);
@@ -2266,6 +2277,7 @@ async function main() {
       // Surface roots under dense canopy.
       for (let i = 0; i < rootBudget * 24 && roots < rootBudget; i++) {
         const x = (og() - 0.5) * 400, z = (og() - 0.5) * 360;
+        if (nearCabin(x, z)) continue;
         const h = fieldSample(world, x, z), sl = fieldSlope(world, x, z);
         if (h < 1.4 || h > 16 || sl > 0.45) continue;
         const eco = ecoPrefs(x, z, h, sl);
@@ -2279,6 +2291,7 @@ async function main() {
       let fe = 0;
       for (let i = 0; i < fernExtra * 32 && fe < fernExtra; i++) {
         const x = (og() - 0.5) * 430, z = (og() - 0.5) * 370;
+        if (nearCabin(x, z)) continue;
         const h = fieldSample(world, x, z), sl = fieldSlope(world, x, z);
         if (h < 1.0 || h > 14 || sl > 0.42) continue;
         const eco = ecoPrefs(x, z, h, sl);
@@ -2308,6 +2321,21 @@ async function main() {
     // A skiff, so the beach has a scale.
     scatter.add(scatter.proto([makeSkiff()], 2), beach.x + 3.5, beach.h, beach.z + 1.2, byaw - 0.5 + Math.PI * 0.5, 1.15, null, 1);
     walkHits.push(beach.x + 3.5, beach.z + 1.2, 1.1);
+    // Overlook cabin: northern headland shell (deferred). Mesh / tube / WOOD from world-gen.js.
+    if (!globalThis.__wwOverlookCabin) {
+      const ocEl = document.getElementById('ww-deferred-overlook-cabin');
+      if (ocEl) eval(ocEl.textContent);
+    }
+    if (typeof globalThis.__wwOverlookCabin === 'function') {
+      globalThis.__wwOverlookCabin({
+        world: world,
+        scatter: scatter,
+        walkHits: walkHits,
+        site: { x: cabinX, z: cabinZ, yaw: 5.497787143782138 },
+        // Existing plant prototypes only — do not invent new leaf materials (foliage haze P0).
+        plants: { fernIds: fernIds, shrubIds: shrubIds, flowerIds: flowerIds, rockIds: rockIds }
+      });
+    }
     // Hull generator stays off the critical pack. Direct eval sees Mesh / LEAF / tube from world-gen.js.
     if (!globalThis.__wwAncientWreck) {
       const awEl = document.getElementById('ww-deferred-ancient-wreck');
@@ -2325,6 +2353,7 @@ async function main() {
       for (let i = 0; i < leeN * 48 && (nSh < leeN || nFe < leeN); i++) {
         const x = (leeRnd() - 0.5) * 420;
         const z = (leeRnd() - 0.5) * 360;
+        if (nearCabin(x, z)) continue;
         const h = fieldSample(world, x, z);
         const sl = fieldSlope(world, x, z);
         if (h < 0.85 || h > 11 || sl > 0.36) continue;
@@ -2360,8 +2389,21 @@ async function main() {
     }
     for (let i = 3; i < perch.length; i += 5) perch[i] = scatter.data[perch[i] * ISTRIDE + 6];
     scatter.finish();
+    // Cliff Overlook (spots[1] / Shift-place) approaches the cabin door facing inland→ocean.
+    if (globalThis.__overlookCabin) {
+      const oc = globalThis.__overlookCabin;
+      const ax = oc.approach.x, az = oc.approach.z;
+      spots[1] = {
+        x: ax, y: fieldSample(world, ax, az) + 1.65, z: az,
+        yaw: oc.approach.yaw, pitch: oc.approach.pitch, fly: false, dive: 0
+      };
+    }
     // Read-only handle for the view check (tools: source/view-check.mjs).
-    window.__scene = { sun: () => Array.from(SUN), scatter: scatter, world: world, shots: () => shots, SPACES: SPACES, woody: [palmIds, treeIds, canopyIds, broadIds], field: (x, z) => fieldSample(world, x, z), waveY: (x, z, t) => waveY(world, x, z, t) };
+    window.__scene = {
+      sun: () => Array.from(SUN), scatter: scatter, world: world, shots: () => shots, SPACES: SPACES,
+      woody: [palmIds, treeIds, canopyIds, broadIds], field: (x, z) => fieldSample(world, x, z),
+      waveY: (x, z, t) => waveY(world, x, z, t), cabin: () => globalThis.__overlookCabin || null
+    };
     let deepSea = null;
     function ensureDeepSea() {
       if (deepSea) return deepSea;
