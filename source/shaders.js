@@ -1,5 +1,7 @@
 function shaderCode(res, span, wgrid, samples) {
   const texel = (span * 2) / (res - 1);
+  // MSAA already softens silhouettes. The extra mix is only for the one-sample path.
+  const edgeGain = samples > 1 ? 0.14 : 0.48;
   return `struct Frame {
   viewProj: mat4x4<f32>,
   invViewProj: mat4x4<f32>,
@@ -457,6 +459,51 @@ fn shadeFarBed(wp: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
   return col * keep + haze * (0.5 + 0.5 * sat(exp(-d * 0.01)));
 }
 
+// Image pipeline after the shared grade. present() is the only display transform
+// (exposure, shoulder, vignette, contrast). This block does not add a second curve.
+// Shadows keep their resolution. The foot radius is the minimum; a gap widens it.
+// Silhouette AA and bloom run in linear light and then call present() once.
+fn disc8(i: i32, rot: f32) -> vec2<f32> {
+  let a = f32(i) * 2.39996323 + rot;
+  let r = sqrt((f32(i) + 0.5) / 8.0);
+  return vec2<f32>(cos(a), sin(a)) * r;
+}
+fn pcf8(tex: texture_depth_2d, uv: vec2<f32>, z: f32, texels: f32, rot: f32) -> f32 {
+  let dim = vec2<f32>(textureDimensions(tex));
+  let rad = texels / max(dim.x, 1.0);
+  var s = 0.0;
+  for (var i = 0; i < 8; i++) {
+    s += textureSampleCompareLevel(tex, shadowSamp, uv + disc8(i, rot) * rad, z);
+  }
+  return s / 8.0;
+}
+// Mean gap, in shadow-map NDC, of texels closer to the light than the receiver.
+fn blockerDz(tex: texture_depth_2d, uv: vec2<f32>, z: f32) -> f32 {
+  let dimF = vec2<f32>(textureDimensions(tex));
+  var sum = 0.0;
+  var n = 0.0;
+  for (var i = 0; i < 4; i++) {
+    let a = f32(i) * 1.5707963 + 0.785398;
+    let off = vec2<f32>(cos(a), sin(a)) * 4.0;
+    let coord = vec2<i32>(clamp(uv * dimF + off, vec2<f32>(0.0), dimF - 1.0));
+    let d = textureLoad(tex, coord, 0);
+    if (d < z - 0.00015) {
+      sum += z - d;
+      n += 1.0;
+    }
+  }
+  if (n < 0.5) { return 0.0; }
+  return sum / n;
+}
+// 0.045 rad is a soft sun, wider than the half-degree disc, so a leaflet has an edge.
+fn penumbraTexels(dz: f32, depthSpan: f32, mapMeters: f32) -> f32 {
+  return max(dz, 0.0) * depthSpan * 0.045 / mapMeters * 2048.0;
+}
+fn shadowSpan(dz: f32, depthSpan: f32, mapMeters: f32, floorK: f32, openLo: f32, footLo: f32, openHi: f32, footHi: f32) -> f32 {
+  let lo = mix(openLo, footLo, floorK);
+  let hi = mix(openHi, footHi, floorK);
+  return clamp(max(penumbraTexels(dz, depthSpan, mapMeters), lo), lo, hi);
+}
 fn shadowAt(p: vec3<f32>) -> f32 {
   let steps = i32(F.steps);
   if (steps < 1) { return 1.0; }
@@ -478,17 +525,16 @@ fn sunShadowN(p: vec3<f32>, nrm: vec3<f32>) -> f32 {
   let uv = clamp(raw, vec2<f32>(0.001), vec2<f32>(0.999));
   let z = clamp(c.z / w - 0.0012, 0.0, 1.0);
   let floorK = sat(1.0 - max(p.y - sampleField(p.xz).x, 0.0) * 2.2);
-  // Wider penumbra off the ground. The foot stays near one texel so contact meets.
-  let t = mix(2.6, 1.15, floorK) / 2048.0;
-  var s = 0.0;
-  s += textureSampleCompareLevel(shadowMap, shadowSamp, uv + vec2<f32>(-t, -t), z);
-  s += textureSampleCompareLevel(shadowMap, shadowSamp, uv + vec2<f32>(t, -t), z);
-  s += textureSampleCompareLevel(shadowMap, shadowSamp, uv + vec2<f32>(-t, t), z);
-  s += textureSampleCompareLevel(shadowMap, shadowSamp, uv + vec2<f32>(t, t), z);
-  s += textureSampleCompareLevel(shadowMap, shadowSamp, uv, z);
+  // Far map: 2048 texels over 680 m, ortho depth 6..620 (614 m). Foot stays 1.15 texels.
+  let rot = fract(dot(p.xz, vec2<f32>(0.1031, 0.11369))) * 6.2831853;
+  let dzF = blockerDz(shadowMap, uv, z);
+  let tFar = shadowSpan(dzF, 614.0, 680.0, floorK, 2.6, 1.15, 5.5, 2.0);
+  let centerF = textureSampleCompareLevel(shadowMap, shadowSamp, uv, z);
+  var sAvg = centerF;
+  if (dzF > 0.0 || centerF < 0.98) { sAvg = pcf8(shadowMap, uv, z, tFar, rot); }
   let inside = smoothstep(0.0, 0.04, raw.x) * smoothstep(1.0, 0.96, raw.x)
              * smoothstep(0.0, 0.04, raw.y) * smoothstep(1.0, 0.96, raw.y);
-  let far = mix(shadowAt(p), s * 0.2, inside);
+  let far = mix(shadowAt(p), sAvg, inside);
   let ns = select(-nrm, nrm, dot(nrm, F.sunDir) >= 0.0);
   let ndl = sat(dot(ns, F.sunDir));
   let sinA = sqrt(max(1.0 - ndl * ndl, 0.0));
@@ -497,15 +543,13 @@ fn sunShadowN(p: vec3<f32>, nrm: vec3<f32>) -> f32 {
   let cn = F.nearVP * vec4<f32>(p + recvNear, 1.0);
   let un = clamp(vec2<f32>(cn.x * 0.5 + 0.5, 0.5 - cn.y * 0.5), vec2<f32>(0.001), vec2<f32>(0.999));
   let zn = clamp(cn.z - mix(0.00028, 0.00006, floorK), 0.0, 1.0);
-  let tn = mix(3.6, 1.25, floorK) / 2048.0;
-  var sn = 0.0;
-  for (var y = -1; y <= 1; y++) {
-    for (var x = -1; x <= 1; x++) {
-      sn += textureSampleCompareLevel(shadowNear, shadowSamp, un + vec2<f32>(f32(x), f32(y)) * tn, zn);
-    }
-  }
+  // Near map: 2048 texels over 40 m, ortho depth 1..240 (239 m). Foot stays 1.25 texels.
+  let dzN = blockerDz(shadowNear, un, zn);
+  let tNear = shadowSpan(dzN, 239.0, 40.0, floorK, 3.6, 1.25, 8.0, 2.4);
+  let centerN = textureSampleCompareLevel(shadowNear, shadowSamp, un, zn);
+  var snAvg = centerN;
+  if (dzN > 0.0 || centerN < 0.98) { snAvg = pcf8(shadowNear, un, zn, tNear, rot); }
   let wn = 1.0 - smoothstep(0.62, 0.94, max(abs(cn.x), abs(cn.y)));
-  let snAvg = sn / 9.0;
   let snContact = snAvg * mix(1.0, 0.55 + 0.45 * snAvg, floorK);
   return mix(far, snContact, wn);
 }
@@ -2968,6 +3012,46 @@ fn airOver(col: vec3<f32>, frag: vec2<f32>) -> vec3<f32> {
   let air = mix(center, a, soft);
   return col * air.a + air.rgb;
 }
+// One pixel of the farther neighbor, only where the depth jumps. Flat sand is left alone.
+fn silhouetteAA(px: vec2<i32>, col: vec3<f32>) -> vec3<f32> {
+  let d0 = textureLoad(sceneDepth, px, 0);
+  if (d0 > 0.999) { return col; }
+  let lim = vec2<i32>(F.res) - vec2<i32>(1);
+  let pxR = min(px + vec2<i32>(1, 0), lim);
+  let pxL = max(px - vec2<i32>(1, 0), vec2<i32>(0));
+  let pxU = min(px + vec2<i32>(0, 1), lim);
+  let pxD = max(px - vec2<i32>(0, 1), vec2<i32>(0));
+  let dR = textureLoad(sceneDepth, pxR, 0);
+  let dL = textureLoad(sceneDepth, pxL, 0);
+  let dU = textureLoad(sceneDepth, pxU, 0);
+  let dD = textureLoad(sceneDepth, pxD, 0);
+  var farD = d0;
+  var farPx = px;
+  if (dR > farD) { farD = dR; farPx = pxR; }
+  if (dL > farD) { farD = dL; farPx = pxL; }
+  if (dU > farD) { farD = dU; farPx = pxU; }
+  if (dD > farD) { farD = dD; farPx = pxD; }
+  let edge = smoothstep(0.0008, 0.0035, farD - d0);
+  if (edge < 0.04) { return col; }
+  let farCol = textureLoad(sceneTex, farPx, 0).rgb;
+  return mix(col, farCol, edge * ${edgeGain.toFixed(2)});
+}
+// Spatial glow for energy above the same 1.15 knee present() already shoulders.
+// Added in linear light. It is not a second grade.
+fn bloomAdd(px: vec2<i32>, center: vec3<f32>) -> vec3<f32> {
+  let stepPx = max(i32(min(F.res.x, F.res.y) / 110.0), 2);
+  let centerL = dot(center, vec3<f32>(0.2126, 0.7152, 0.0722));
+  var acc = center * (max(centerL - 1.15, 0.0) / max(centerL, 1e-3));
+  for (var i = 0; i < 8; i++) {
+    let a = f32(i) * 0.785398 + 0.392699;
+    let rad = f32(stepPx) * select(1.15, 2.35, i > 3);
+    let o = vec2<i32>(i32(cos(a) * rad), i32(sin(a) * rad));
+    let s = textureLoad(sceneTex, clamp(px + o, vec2<i32>(0), vec2<i32>(F.res) - vec2<i32>(1)), 0).rgb;
+    let luma = dot(s, vec3<f32>(0.2126, 0.7152, 0.0722));
+    acc += s * (max(luma - 1.15, 0.0) / max(luma, 1e-3));
+  }
+  return acc * (0.16 / 9.0);
+}
 @fragment fn fsBlit(in: SkyV) -> @location(0) vec4<f32> {
   let px = vec2<i32>(in.clip.xy);
   if (F.uwDebug > 1.5 && F.uwDebug < 2.5) {
@@ -2978,7 +3062,9 @@ fn airOver(col: vec3<f32>, frag: vec2<f32>) -> vec3<f32> {
     let raw = textureLoad(sceneTex, px, 0).rgb;
     return vec4<f32>(clamp(select(raw, tonemap(raw * 1.35), F.uwDebug < 1.5), vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
   }
-  return vec4<f32>(present(airOver(textureLoad(sceneTex, px, 0).rgb, in.clip.xy), in.clip.xy), 1.0);
+  let sceneCol = textureLoad(sceneTex, px, 0).rgb;
+  let linear = airOver(silhouetteAA(px, sceneCol), in.clip.xy) + bloomAdd(px, sceneCol);
+  return vec4<f32>(present(linear, in.clip.xy), 1.0);
 }
 
 // is not a number is hidden too.

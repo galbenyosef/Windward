@@ -1,5 +1,14 @@
-# Windward Changelog & Evolution Log
+## Unreleased — shadows, silhouette AA, linear bloom (2026-12-05)
 
+Not a visual sign-off. `present()` is unchanged and is still the only display grade. This pass does not add an exposure or a tone curve. Leaf F0 stays **0.007**. The underwater fog integral, including the removed 25 m tiles, is unchanged. No Pages push.
+
+### What changed
+- Shadow filters are an 8-tap disc whose radius follows the gap to the occluder. With no gap the landed radii stay: near **3.6** texels off the ground and **1.25** at the foot, far **2.6** and **1.15**. A 2 m gap on the near map opens to about **4.6** texels and still caps at **2.4** on the foot. A 40 m gap on the far map opens to about **5.4** texels, under the **5.5** cap. Sunlit pixels with no blocker keep a single tap.
+- The scene blit softens a one-pixel depth silhouette in linear light (mix **0.48** at one sample, **0.14** when MSAA is 4), then adds a 9-tap glow for energy above the same **1.15** knee `present()` already shoulders. One hot tap at luma 4 contributes about **0.013** of that color. The sum goes through `present()` once.
+
+### This run (2026-12-05, evening, America/New_York)
+
+Restacked on Origin `a7e60d6` (shore wash). `present()` is that commit's function. The swash sheet from that commit stays. Page SHA-256 `9d61168797141e5f8e5345a1ce4edad1bf65f0d7f3fbca762f469b8269f7cb39`. Build id `f6d7cfca6bc1196e`. `criticalGzip` **233.9 KiB** (was **233.0** on `a7e60d6`; warn at 220, target 250, cap 1024). Caps were not raised. SwiftShader load reached `playing: true` (ready **5,121 ms**). Not a discrete-GPU sign-off. No Pages push.
 ## Unreleased — shore wash on the shared grade (2026-12-05)
 
 Not a visual sign-off. Headless Chrome on SwiftShader reached `playing:true` and stayed on `copyTextureToBuffer` with no `__png`. Jordan's M1 Pro has not seen this page. This did not merge and did not push Pages. Sits on the photoreal materials commit (`present()`, matte solids, warm sand). `tonemap` itself is unchanged. The underwater fog integral and the "No 25 m floor() tiles" comment are unchanged. Open-sea η is unchanged. Framed-afternoon key stays `[1.98, 1.82, 1.51]`.

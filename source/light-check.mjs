@@ -168,6 +168,48 @@ assert(Math.abs(tZenith - (1 - r0)) < 1e-12, `zenith transmission is ${(tZenith 
   assert(worst < 0.05, `sunUnder 0.75 is within ${worst.toFixed(3)}° of 1/1.333`);
 }
 
+// Phase 01 image work sits in front of present(). The grade itself is not a second curve.
+assert(shaderSrc.includes('fn present(linear: vec3<f32>, frag: vec2<f32>) -> vec3<f32>'), 'present() is still the one display grade');
+assert(shaderSrc.includes('let linear = airOver(silhouetteAA(px, sceneCol), in.clip.xy) + bloomAdd(px, sceneCol);'), 'blit adds AA and bloom in linear light');
+assert(shaderSrc.includes('return vec4<f32>(present(linear, in.clip.xy), 1.0);'), 'blit still finishes in present()');
+assert(shaderSrc.includes('vec3<f32>(0.007)'), 'leaf F0 stays 0.007');
+assert(shaderSrc.includes('No 25 m floor()'), 'the 25 m fog-tile ban stays written next to the integral');
+
+// Same penumbra the shader uses. Foot minima match the landed contact radii.
+function penumbraTexels(dz, depthSpan, mapMeters) {
+  return Math.max(dz, 0) * depthSpan * 0.045 / mapMeters * 2048;
+}
+function shadowSpan(dz, depthSpan, mapMeters, floorK, openLo, footLo, openHi, footHi) {
+  const lo = openLo * (1 - floorK) + footLo * floorK;
+  const hi = openHi * (1 - floorK) + footHi * floorK;
+  return Math.min(hi, Math.max(Math.max(penumbraTexels(dz, depthSpan, mapMeters), lo), lo));
+}
+{
+  const foot = shadowSpan(0, 239, 40, 1, 3.6, 1.25, 8, 2.4);
+  const open = shadowSpan(0, 239, 40, 0, 3.6, 1.25, 8, 2.4);
+  assert(Math.abs(foot - 1.25) < 1e-6, `near foot with no gap stays 1.25 texels (${foot})`);
+  assert(Math.abs(open - 3.6) < 1e-6, `near open ground with no gap stays 3.6 texels (${open})`);
+  const gap2 = shadowSpan(2 / 239, 239, 40, 0, 3.6, 1.25, 8, 2.4);
+  const gap2Foot = shadowSpan(2 / 239, 239, 40, 1, 3.6, 1.25, 8, 2.4);
+  assert(gap2 > 4.5 && gap2 < 4.7, `a 2 m near gap opens to ${gap2.toFixed(2)} texels`);
+  assert(Math.abs(gap2Foot - 2.4) < 1e-6, `that same gap at the foot caps at 2.4 (${gap2Foot})`);
+  const farStair = shadowSpan(40 / 614, 614, 680, 0, 2.6, 1.15, 5.5, 2.0);
+  assert(farStair > 5.4 && farStair <= 5.5, `a 40 m far gap stays under the 5.5 cap (${farStair.toFixed(2)})`);
+  console.log('OK   penumbra: foot 1.25, open 3.6, 2 m near ' + gap2.toFixed(2) + ', 40 m far ' + farStair.toFixed(2));
+}
+function bloomWeight(luma) {
+  return Math.max(luma - 1.15, 0) / Math.max(luma, 1e-3);
+}
+{
+  assert(bloomWeight(0.4) === 0, 'a midtone adds no bloom');
+  assert(bloomWeight(1.15) === 0, 'the bloom knee matches present() at 1.15');
+  const hot = bloomWeight(4);
+  assert(hot > 0.7 && hot < 0.72, `a luma-4 highlight keeps ${hot.toFixed(3)} of its color`);
+  const added = hot * (0.16 / 9);
+  assert(added < 0.02, `one hot tap adds ${added.toFixed(4)} of that color, not a wash`);
+  console.log('OK   bloom: luma 4 keeps ' + hot.toFixed(3) + ', one tap adds ' + added.toFixed(4));
+}
+
 if (failed) {
   console.error(`${failed} light-check assertion(s) failed`);
   process.exit(1);
