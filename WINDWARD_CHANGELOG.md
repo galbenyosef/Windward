@@ -1,5 +1,39 @@
 # Windward Changelog & Evolution Log
 
+## Unreleased — photoreal materials on the shared grade (2026-12-05)
+
+Not a visual sign-off. Headless Chrome on SwiftShader reached `playing` and then sat on `copyTextureToBuffer` (`__stage=copy`) for more than two minutes with the GPU busy, including after new frames were stopped. No before/after page frame from this machine. Jordan's discrete GPU has not seen this page. This did not merge and did not push Pages. Rebased on Origin `11c0abc` (foliage). Leaf F0 stays **0.007**, leaf spec gain stays **0.04**, leaf gloss stays **0**. The underwater fog integral and the "No 25 m floor() tiles" comment are unchanged.
+
+Phase 01 of the AAA graphics plan is still open on main. This pass does not add an exposure or a tone curve. `present()` is the one display grade: `tonemap` (which multiplies `F.exposure`) plus the highlight shoulder, vignette, and mid contrast that used to live only in `fsBlit`. Water, the shore sheet, spray, and insects call that same function. Debug views still call `tonemap` alone.
+
+### What changed
+- Solid surfaces only (`leaf < 0.05`): dry roughness **0.82 → 0.90**, spec gain **2.15 → 1.05**, sky Fresnel gain **1.12 → 0.55**. A wet film uses F0 **0.02** and roughness down to about **0.24**, not the old gloss F0 **0.085**.
+- Beach sand wetness is a warm darkening (`0.40, 0.36, 0.30`), not the cyan `0.52, 0.60, 0.64`. Swash crush eases from **0.36** to **0.62** so the film is not tar. The shore highlight is water-tight (power **48–160**) and only below **0.22 m**.
+- Rock gets a pore darkening and a second normal octave on slopes steeper than **0.32**. Cliff gloss drops from **0.12** to **0.04**.
+- Thin water over sand (FFT sheet under **0.55 m** on a bed above **−0.12 m**, and the shore sheet when thickness is under **0.62**) transmits more and scatters toward the sand color. Swash foam on that sheet drops from **0.48** to **0.22**.
+- Near-shadow filter radius is **3.6 texels** off the ground and **1.25** at the foot. Floor sun bias **0.003 → 0.0018**. Far map **2.6 → 1.15** texels the same way. Solid contact AO on flat ground stays about **0.66** (was **0.68**) and creases darken more (**0.34** vs **0.18**).
+- Extra aerial veil scales with how level the view is (`1` at the horizon, **0.28** on a steep ray). `pathKeep` is unchanged. `hazeColor` is one view-facing sky sample.
+
+### Formula check (CPU, not a picture)
+Dry solid rough **0.90** (was **0.82**). Wet-film rough at gloss 1 **0.238** (was **0.198** with F0 **0.085**). Flat solid contact at the ground **0.66**. Level-view veil weight **1**, ray at 24° **0.28**. Leaf branch strings `0.007`, `mix(2.15, 0.04, leafK)`, `mix(1.12, 0.03, leafK)` still select the foliage values. `present()` is the only display grade on the scene blit, both water sheets, spray, and insects.
+
+### This run (2026-12-05, evening, America/New_York)
+
+Page SHA-256 `25cf77fe3fbb5e033603452623d34d078c1b5e723e0899d936d1d6a4f98c08dd`. Build id `58ed45eed88a8a9c`. `criticalGzip` **232.6 KiB** (warn at 220, target 250, cap 1024). Caps were not raised. Status `warn`. Base is Origin `11c0abc`.
+
+| Gate | Result |
+| --- | --- |
+| `node source/build.mjs` | exit 0, id `58ed45eed88a8a9c` |
+| `node source/light-check.mjs` | passed. Open-sea Fresnel unchanged |
+| `node source/underwater-check.mjs` | passed. 25 m fog tiles stay gone |
+| `node source/ocean-check.mjs` | passed. Open-sea η unchanged |
+| `node source/wgsl-gate.mjs` | STATIC OK, LOAD OK `playing:true`. Ready **4,845 ms**. Pipelines **4,815 ms**. Device-loss `attempts: 1`. SwiftShader |
+| `node source/budget-gate.mjs` | passed, `status=warn`. `criticalGzip` **232.6 KiB** |
+
+SwiftShader readback did not return a frame. Do not treat that as a look change.
+
+
+
 *Consolidates verified git commit history and the WINDWARD ∞∞ evolution record (superseding any separate `EVOLUTION_LOG`).*
 
 The 16-hex `buildId` printed by `source/build.mjs` is an FNV-1a fingerprint of the page bytes. It is not SHA-256. The page digest is the 64-hex SHA-256 of `index.html`.

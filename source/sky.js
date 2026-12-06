@@ -1137,16 +1137,14 @@ fn skyLook(rd: vec3<f32>, disc: f32) -> vec3<f32> {
   return col;
 }
 fn skyColor(rd: vec3<f32>) -> vec3<f32> { return skyLook(rd, 1.0); }
-// The air a distant thing is seen through: the glow of the horizon that way. The rows of
-// the panorama just under the horizon hold the air alone, with no cloud drawn across it.
-// Blend a little of the view direction so aerial perspective matches the sky the ray
-// actually faces (coherent with the panorama, not a single fixed dip).
+// The air a distant thing is seen through. One sample of the sky that ray faces.
+// Horizon air is mixed in only while the view is level. A look up a cliff or down
+// at the beach is not painted with the horizon strip.
 fn hazeColor(dir: vec3<f32>) -> vec3<f32> {
   let d = normalize(dir + vec3<f32>(1e-5, 0.0, 0.0));
-  // Blend horizon dip with view-facing air so far headlands sit in the same sky.
-  let low = normalize(vec3<f32>(d.x, -0.022, d.z));
-  let toward = normalize(vec3<f32>(d.x, clamp(d.y * 0.42, -0.06, 0.14), d.z));
-  return mix(skyLook(low, 0.0), skyLook(toward, 0.0), 0.42);
+  let graze = smoothstep(0.28, 0.02, abs(d.y));
+  let y = mix(clamp(d.y, -0.08, 0.28), -0.02, 0.28 + 0.55 * graze);
+  return skyLook(normalize(vec3<f32>(d.x, y, d.z)), 0.0);
 }
 
 // What a tilted piece of water or wet sand mirrors. A ray that dips under the

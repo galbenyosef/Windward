@@ -284,6 +284,24 @@ fn tonemap(c: vec3<f32>) -> vec3<f32> {
   let photo = mix(contrast, vec3<f32>(dot(contrast, vec3<f32>(0.2126, 0.7152, 0.0722))), mid * 0.11);
   return pow(clamp(photo, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(0.4545));
 }
+// One display grade. Exposure lives in tonemap (F.exposure). Scene, water, spray, and
+// insects all call this so a second curve cannot drift in. Linear color in, display out.
+fn present(linear: vec3<f32>, frag: vec2<f32>) -> vec3<f32> {
+  var hdr = linear * (1.0 + 0.14 * F.under);
+  let hi = max(max(hdr.r, hdr.g), hdr.b);
+  hdr += hdr * sat((hi - 1.15) * 0.55) * 0.18;
+  var col = tonemap(hdr);
+  let uv = frag / max(F.res, vec2<f32>(1.0));
+  let rad = length(uv - 0.5);
+  col *= 1.0 - smoothstep(0.5, 0.94, rad) * 0.14;
+  let midL = dot(col, vec3<f32>(0.2126, 0.7152, 0.0722));
+  col = mix(col, col + (col - vec3<f32>(midL)) * 0.1, smoothstep(0.07, 0.5, midL) * (1.0 - smoothstep(0.62, 0.95, midL)));
+  let ukB = underK();
+  if (ukB > 0.01) {
+    col *= mix(1.0, mix(1.0, 0.68, sat(rad * 1.4)), ukB);
+  }
+  return clamp(col, vec3<f32>(0.0), vec3<f32>(1.0));
+}
 
 ${skyWGSL()}
 const W_SIG = vec3<f32>(0.052, 0.023, 0.018);
@@ -329,8 +347,11 @@ fn airKeep(dist: f32, dy: f32) -> vec3<f32> {
   let hb = max(F.camPos.y + dy, 0.0) * 0.001;
   let t = dist * 0.001;
   let humid = sat(F.wx.w);
+  // The extra veil is boundary-layer haze. A steep look keeps pathKeep and drops the milk.
+  let slope = abs(dy) / max(dist, 1e-3);
+  let level = smoothstep(0.42, 0.06, slope);
   let veil = (0.16 * humid * humid + 1.35 * sat(F.wx.z) + 2.9 * F.wx.x + 0.15 * sat(F.day.w))
-    * layerMean(ha, hb, 0.16) * mix(1.0, 0.42, sat(F.sunTrue.w));
+    * layerMean(ha, hb, 0.16) * mix(1.0, 0.42, sat(F.sunTrue.w)) * mix(0.28, 1.0, level);
   return pathKeep(t, ha, hb) * exp(-t * veil);
 }
 fn airMix(col: vec3<f32>, dir: vec3<f32>, dist: f32) -> vec3<f32> {
@@ -456,7 +477,9 @@ fn sunShadowN(p: vec3<f32>, nrm: vec3<f32>) -> f32 {
   let raw = vec2<f32>(c.x / w * 0.5 + 0.5, 0.5 - c.y / w * 0.5);
   let uv = clamp(raw, vec2<f32>(0.001), vec2<f32>(0.999));
   let z = clamp(c.z / w - 0.0012, 0.0, 1.0);
-  let t = 1.0 / 2048.0;
+  let floorK = sat(1.0 - max(p.y - sampleField(p.xz).x, 0.0) * 2.2);
+  // Wider penumbra off the ground. The foot stays near one texel so contact meets.
+  let t = mix(2.6, 1.15, floorK) / 2048.0;
   var s = 0.0;
   s += textureSampleCompareLevel(shadowMap, shadowSamp, uv + vec2<f32>(-t, -t), z);
   s += textureSampleCompareLevel(shadowMap, shadowSamp, uv + vec2<f32>(t, -t), z);
@@ -466,16 +489,15 @@ fn sunShadowN(p: vec3<f32>, nrm: vec3<f32>) -> f32 {
   let inside = smoothstep(0.0, 0.04, raw.x) * smoothstep(1.0, 0.96, raw.x)
              * smoothstep(0.0, 0.04, raw.y) * smoothstep(1.0, 0.96, raw.y);
   let far = mix(shadowAt(p), s * 0.2, inside);
-  let floorK = sat(1.0 - max(p.y - sampleField(p.xz).x, 0.0) * 2.2);
   let ns = select(-nrm, nrm, dot(nrm, F.sunDir) >= 0.0);
   let ndl = sat(dot(ns, F.sunDir));
   let sinA = sqrt(max(1.0 - ndl * ndl, 0.0));
   let nOff = mix(0.014, 0.004, floorK) + mix(0.030, 0.008, floorK) * sinA;
-  let recvNear = ns * nOff + F.sunDir * mix(0.008, 0.003, floorK);
+  let recvNear = ns * nOff + F.sunDir * mix(0.008, 0.0018, floorK);
   let cn = F.nearVP * vec4<f32>(p + recvNear, 1.0);
   let un = clamp(vec2<f32>(cn.x * 0.5 + 0.5, 0.5 - cn.y * 0.5), vec2<f32>(0.001), vec2<f32>(0.999));
-  let zn = clamp(cn.z - mix(0.00028, 0.00008, floorK), 0.0, 1.0);
-  let tn = mix(2.2, 1.0, floorK) / 2048.0;
+  let zn = clamp(cn.z - mix(0.00028, 0.00006, floorK), 0.0, 1.0);
+  let tn = mix(3.6, 1.25, floorK) / 2048.0;
   var sn = 0.0;
   for (var y = -1; y <= 1; y++) {
     for (var x = -1; x <= 1; x++) {
@@ -483,7 +505,9 @@ fn sunShadowN(p: vec3<f32>, nrm: vec3<f32>) -> f32 {
     }
   }
   let wn = 1.0 - smoothstep(0.62, 0.94, max(abs(cn.x), abs(cn.y)));
-  return mix(far, sn / 9.0, wn);
+  let snAvg = sn / 9.0;
+  let snContact = snAvg * mix(1.0, 0.55 + 0.45 * snAvg, floorK);
+  return mix(far, snContact, wn);
 }
 
 fn sunShadow(p: vec3<f32>) -> f32 {
@@ -525,13 +549,22 @@ fn shade(world: vec3<f32>, nrm: vec3<f32>, albedo: vec3<f32>, leaf: f32, gloss: 
   let skyVis = 1.0 - roof * mix(0.74, 0.5, sat(leaf));
   let hAbove = max(world.y - fld.x, 0.0);
   let crease = sat(1.0 - n.y) * (1.0 - sat(hAbove * 0.85));
-  let contactAO = mix(mix(0.68, 0.5, sat(leaf)), 1.0, smoothstep(0.0, mix(1.2, 0.55, sat(leaf)), hAbove))
+  // Foliage keeps the landed contact. Solid ground darkens in the crease, not as a grey floor.
+  let contactLeaf = mix(mix(0.68, 0.5, sat(leaf)), 1.0, smoothstep(0.0, mix(1.2, 0.55, sat(leaf)), hAbove))
     * mix(0.86, 1.0, sat(n.y * 0.55 + 0.45)) * (1.0 - crease * 0.18);
+  let contactSolid = mix(0.66, 1.0, smoothstep(0.0, 0.9, hAbove))
+    * mix(0.82, 1.0, sat(n.y * 0.55 + 0.45)) * (1.0 - crease * 0.34);
+  let contactAO = select(contactLeaf, contactSolid, leaf < 0.05);
   let wet = max(F.wx.y * step(0.05, world.y) * (1.0 - underK()), sat(gloss) * (1.0 - underK()) * 0.85);
   let leafK = sat(leaf);
-  let rough = clamp(mix(0.82, 0.38, sat(gloss)) * mix(1.0, 1.68, leafK) * mix(1.0, mix(0.52, 0.96, leafK), wet), 0.12, 0.98);
+  var rough = clamp(mix(0.82, 0.38, sat(gloss)) * mix(1.0, 1.68, leafK) * mix(1.0, mix(0.52, 0.96, leafK), wet), 0.12, 0.98);
   // Leaves stay matte. A dielectric coat on a thin blade reads as wax.
-  let F0 = mix(mix(vec3<f32>(0.04), vec3<f32>(0.085), sat(gloss)), vec3<f32>(0.007), leafK);
+  var F0 = mix(mix(vec3<f32>(0.04), vec3<f32>(0.085), sat(gloss)), vec3<f32>(0.007), leafK);
+  // Sand, rock, bark: matte dielectric. A wet film is water (F0 0.02), not a plastic shell.
+  if (leaf < 0.05) {
+    rough = clamp(mix(0.90, 0.34, sat(gloss)) * mix(1.0, 0.7, wet), 0.22, 0.98);
+    F0 = mix(vec3<f32>(0.035), vec3<f32>(0.02), sat(max(gloss, wet)));
+  }
   let wrap = mix(0.2, 0.66, leafK);
   let sunDiff = sat((nl + wrap) / (1.0 + wrap));
   let gndBounce = vec3<f32>(0.28, 0.22, 0.14) * F.day.rgb * max(-n.y, 0.0) * 0.42
@@ -596,8 +629,10 @@ fn shade(world: vec3<f32>, nrm: vec3<f32>, albedo: vec3<f32>, leaf: f32, gloss: 
   let ndv = mix(max(nv, 0.0), abs(nv), sat(leaf));
   let Fs = F0 + (max(vec3<f32>(1.0 - rough), F0) - F0) * 0.6 * pow5(1.0 - ndv);
   var col = alb * (1.0 - Fs) * light;
-  col += F.sunCol * microSpec(n, V, Lw, rough, F0) * sh * mix(2.15, 0.04, leafK);
-  col += skyDim(reflect(-V, n)) * Fs * skyVis * sat(n.y * 1.5 + 0.35) * mix(1.12, 0.03, leafK);
+  let specGain = select(mix(2.15, 0.04, leafK), 1.05, leaf < 0.05);
+  let skyGain = select(mix(1.12, 0.03, leafK), 0.55, leaf < 0.05);
+  col += F.sunCol * microSpec(n, V, Lw, rough, F0) * sh * specGain;
+  col += skyDim(reflect(-V, n)) * Fs * skyVis * sat(n.y * 1.5 + 0.35) * skyGain;
   // Rim and back-face only. The old 0.62 body term was a yellow wax coat.
   let edge = pow(1.0 - ndv, 1.45);
   let thin = mix(0.4, 1.05, clamp(leaf * 0.42, 0.0, 1.0));
@@ -605,9 +640,9 @@ fn shade(world: vec3<f32>, nrm: vec3<f32>, albedo: vec3<f32>, leaf: f32, gloss: 
   col += alb * vec3<f32>(0.38, 1.06, 0.36) * F.sunCol * trans * mix(0.5, 1.12, sh);
   let leak = edge * edge * leafK * max(nl, 0.0) * 0.16;
   col += alb * vec3<f32>(0.48, 1.1, 0.4) * F.sunCol * leak * sh;
-  if (world.y > -0.15 && world.y < 1.1 && leaf < 0.5) {
-    let shoreWet = 1.0 - sat(world.y / 0.7);
-    col += F.sunCol * microSpec(n, V, Lw, 0.22, vec3<f32>(0.05)) * sh * shoreWet * 0.28;
+  if (world.y > -0.08 && world.y < 0.22 && leaf < 0.05) {
+    let shoreWet = smoothstep(0.2, 0.0, world.y);
+    col += F.sunCol * microSpec(n, V, Lw, 0.18, vec3<f32>(0.02)) * sh * shoreWet * 0.22;
   }
   return applyFog(col, world);
 }
@@ -694,9 +729,10 @@ fn terrainAlbedo(xz: vec2<f32>, y: f32, n: vec3<f32>) -> vec3<f32> {
   let wash = sin(dot(xz, vec2<f32>(0.42, 0.07)) + g.x * 4.0);
   sandC *= 0.9 + 0.07 * wash + 0.06 * (g.z - 0.5);
   let damp = 1.0 - smoothstep(-0.04, 0.05, y - dampLine(xz));
-  sandC = mix(sandC, sandC * vec3<f32>(0.46, 0.48, 0.47), damp * (0.55 + 0.45 * g.y));
-  let wet = smoothstep(0.22, -0.02, y) * (0.5 + 0.5 * g.x);
-  sandC = mix(sandC, sandC * vec3<f32>(0.52, 0.6, 0.64), wet * 0.8);
+  // Damp and wet sand darken warm. A cyan shift reads as plastic, not a water film.
+  sandC = mix(sandC, sandC * vec3<f32>(0.58, 0.52, 0.44), damp * (0.62 + 0.28 * g.y));
+  let wet = smoothstep(0.16, -0.02, y) * (0.62 + 0.38 * g.x);
+  sandC = mix(sandC, sandC * vec3<f32>(0.40, 0.36, 0.30), wet * 0.88);
   if (y < 0.05) { sandC = mix(vec3<f32>(0.7, 0.64, 0.5), sandC, sat(-y * 0.4 + 0.3)); }
   var grassC = mix(vec3<f32>(0.055, 0.12, 0.032), vec3<f32>(0.2, 0.23, 0.07), g.x);
   grassC *= 0.72 + 0.4 * g.y;
@@ -724,6 +760,9 @@ fn terrainAlbedo(xz: vec2<f32>, y: f32, n: vec3<f32>) -> vec3<f32> {
   grassC = mix(grassC, grassC * vec3<f32>(1.18, 1.02, 0.78), beachFringe * 0.26);
   var rockC = mix(vec3<f32>(0.4, 0.36, 0.32), vec3<f32>(0.16, 0.15, 0.13), g.x);
   rockC *= (0.76 + 0.24 * sin(y * 2.5 + g.y * 7.0)) * (0.84 + 0.24 * g.z);
+  let pore = n2(xz * 14.0 + vec2<f32>(y * 2.2, 1.7));
+  rockC *= mix(1.0, 0.52, smoothstep(0.46, 0.18, pore) * 0.8);
+  rockC *= 0.84 + 0.32 * n2(xz * 41.0 + vec2<f32>(y * 6.5, 3.1));
   let crack = smoothstep(0.07, 0.0, abs(n2(xz * 2.4 + vec2<f32>(y * 0.75, 0.0)) - 0.5));
   rockC *= mix(1.0, 0.46, crack * 0.9);
   rockC = mix(rockC, rockC * vec3<f32>(1.35, 0.66, 0.4), smoothstep(0.55, 0.82, g.y) * slope * 0.38);
@@ -793,6 +832,9 @@ struct GeoV {
     let rq = in.world.xz * 2.7 + vec2<f32>(in.world.y * 0.9, 0.0);
     let c0 = n2(rq);
     n = normalize(n + vec3<f32>(c0 - n2(rq + vec2<f32>(0.2, 0.0)), 0.0, c0 - n2(rq + vec2<f32>(0.0, 0.2))) * slope * 1.5);
+    let rq2 = rq * 4.6 + vec2<f32>(1.7, in.world.y * 0.4);
+    let p0 = n2(rq2);
+    n = normalize(n + vec3<f32>(p0 - n2(rq2 + vec2<f32>(0.13, 0.0)), 0.0, p0 - n2(rq2 + vec2<f32>(0.0, 0.13))) * slope * 0.85);
   }
   let distG = length(in.world - F.camPos);
   let foot = distG * F.tanHalf * 2.0 / max(F.res.y, 1.0);
@@ -928,7 +970,7 @@ struct GeoV {
     washWet = 0.0;
   }
   let gloss = max(smoothstep(0.26, 0.02, in.world.y) * smoothstep(-0.9, -0.35, in.world.y), washWet * sandy) * (1.0 - slope * 3.0) * step(fld0.x, 0.46);
-  let matGloss = max(gloss, smoothstep(0.55, 0.88, slope) * 0.12 * (1.0 - sandy));
+  let matGloss = max(gloss, smoothstep(0.55, 0.88, slope) * 0.04 * (1.0 - sandy));
   if (in.world.y < 0.12) {
     let sb = uwSeabedShade(in.world, n, slope, foot, alb);
     alb = sb.alb;
@@ -943,14 +985,14 @@ struct GeoV {
     col = mix(col, applyFog(skyReflect(reflect(-Vt, nw)), in.world), sat(fr * gloss * 1.05));
   }
   if (washWet > 0.04 || washFoam > 0.02) {
-    col *= mix(1.0, 0.36, washWet * (1.0 - washFoam * 0.25));
+    col *= mix(1.0, 0.62, washWet * (1.0 - washFoam * 0.25));
     let Vw = normalize(F.camPos - in.world);
-    let nw = normalize(mix(n, vec3<f32>(0.0, 1.0, 0.0), 0.38));
-    let frWet = 0.06 + 0.94 * pow5(1.0 - sat(dot(nw, Vw)));
+    let nw = normalize(mix(n, vec3<f32>(0.0, 1.0, 0.0), 0.55));
+    let frWet = 0.02 + 0.98 * pow5(1.0 - sat(dot(nw, Vw)));
     let H = normalize(F.sunDir + Vw);
-    let spec = pow(sat(dot(n, H)), mix(28.0, 96.0, washWet)) * washWet;
-    col += vec3<f32>(0.28, 0.29, 0.27) * F.sunCol * spec * (1.0 + 0.55 * washWet);
-    col = mix(col, applyFog(skyReflect(reflect(-Vw, nw)), in.world), sat(frWet * washWet * 0.72));
+    let spec = pow(sat(dot(nw, H)), mix(48.0, 160.0, washWet)) * washWet;
+    col += F.sunCol * vec3<f32>(1.0, 0.97, 0.9) * spec * (0.28 + 0.4 * washWet);
+    col = mix(col, applyFog(skyReflect(reflect(-Vw, nw)), in.world), sat(frWet * washWet * 0.9));
     let sun = 0.52 + 0.65 * max(dot(n, F.sunDir), 0.0);
     let foamTint = mix(vec3<f32>(0.74, 0.78, 0.76), vec3<f32>(0.93, 0.95, 0.93), washFoam);
     col = mix(col, foamTint * F.day.rgb * sun, washFoam * 0.24);
@@ -2627,7 +2669,7 @@ const DROP_SPRAY: u32 = 60000u;
     a *= smoothstep(1.0, 0.55, r) * (0.35 + 0.65 * smoothstep(0.15, 0.55, r));
   }
   if (a < 0.003) { discard; }
-  return vec4<f32>(tonemap(in.col.rgb), a);
+  return vec4<f32>(present(in.col.rgb, in.clip.xy), a);
 }
 
 fn sunVis(p: vec3<f32>) -> f32 {
@@ -2893,7 +2935,6 @@ fn airOver(col: vec3<f32>, frag: vec2<f32>) -> vec3<f32> {
 }
 @fragment fn fsBlit(in: SkyV) -> @location(0) vec4<f32> {
   let px = vec2<i32>(in.clip.xy);
-  let uv = in.clip.xy / F.res;
   if (F.uwDebug > 1.5 && F.uwDebug < 2.5) {
     let rayCol = airOver(vec3<f32>(0.0), in.clip.xy);
     return vec4<f32>(tonemap(rayCol * 2.2), 1.0);
@@ -2902,19 +2943,7 @@ fn airOver(col: vec3<f32>, frag: vec2<f32>) -> vec3<f32> {
     let raw = textureLoad(sceneTex, px, 0).rgb;
     return vec4<f32>(clamp(select(raw, tonemap(raw * 1.35), F.uwDebug < 1.5), vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
   }
-  var hdr = airOver(textureLoad(sceneTex, px, 0).rgb, in.clip.xy) * (1.0 + 0.14 * F.under);
-  let hi = max(max(hdr.r, hdr.g), hdr.b);
-  hdr += hdr * sat((hi - 1.15) * 0.55) * 0.18;
-  var col = tonemap(hdr);
-  let r = length(uv - 0.5);
-  col *= 1.0 - smoothstep(0.5, 0.94, r) * 0.14;
-  let midL = dot(col, vec3<f32>(0.2126, 0.7152, 0.0722));
-  col = mix(col, col + (col - vec3<f32>(midL)) * 0.1, smoothstep(0.07, 0.5, midL) * (1.0 - smoothstep(0.62, 0.95, midL)));
-  let ukB = underK();
-  if (ukB > 0.01) {
-    col *= mix(1.0, mix(1.0, 0.68, sat(r * 1.4)), ukB);
-  }
-  return vec4<f32>(clamp(col, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+  return vec4<f32>(present(airOver(textureLoad(sceneTex, px, 0).rgb, in.clip.xy), in.clip.xy), 1.0);
 }
 
 // is not a number is hidden too.
@@ -3060,7 +3089,7 @@ fn hidden(clip: vec4<f32>) -> bool {
       if (F.uwDebug > 1.5 && F.uwDebug < 2.5) {
         return vec4<f32>(tonemap(airOver(vec3<f32>(0.0), in.clip.xy) * 2.2), 1.0);
       }
-      return vec4<f32>(tonemap(airOver(colU, in.clip.xy) * 1.05), 1.0);
+      return vec4<f32>(present(airOver(colU, in.clip.xy), in.clip.xy), 1.0);
     }
   }
 
@@ -3135,7 +3164,11 @@ fn hidden(clip: vec4<f32>) -> bool {
       if (F.uwDebug > 0.5 && F.uwDebug < 1.5) { return vec4<f32>(tonemap(sceneCol * 1.4), 1.0); }
       if (F.uwDebug > 2.5) { return vec4<f32>(clamp(sceneCol, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0); }
       let scatter = mix(shalLit * vec3<f32>(0.90, 1.18, 1.10), deepLit, sat(depth / 5.2));
-      base = sceneCol * trans + scatter * (1.0 - trans);
+      // Knee-deep water on the beach shows the wet sand. Deeper than half a metre stays the old tint.
+      let shoreBed = smoothstep(-0.12, 0.05, sp.y) * smoothstep(0.55, 0.08, depth);
+      let transS = mix(trans, max(trans, vec3<f32>(0.8, 0.82, 0.78)), shoreBed);
+      let scatterS = mix(scatter, sceneCol * vec3<f32>(0.7, 0.66, 0.58), shoreBed * 0.75);
+      base = sceneCol * transS + scatterS * (1.0 - transS);
     }
   }
   base = mix(deepLit, base, sat(F.mat.w));
@@ -3200,15 +3233,15 @@ fn hidden(clip: vec4<f32>) -> bool {
     let onBox = (pu >= -0.6 && pu <= plu + 0.6 && pv >= -0.6 && pv <= plv + 0.6)
       && (min(min(abs(pu), abs(pu - plu)), min(abs(pv), abs(pv - plv))) < 0.75);
     if (onBox) { ov = vec3<f32>(1.0, 0.12, 0.92); }
-    let covT = mix(tonemap(airOver(col, in.clip.xy)), ov, 0.68);
+    let covT = mix(present(airOver(col, in.clip.xy), in.clip.xy), ov, 0.68);
     return vec4<f32>(covT, clear);
   }
   let lineA = smoothstep(0.055, -0.045, gnd);
   let alpha = clear * lineA * (1.0 - fOwn * 0.96);
   if (alpha < 0.006 && !haveU) { discard; }
-  let aboveT = tonemap(airOver(col, in.clip.xy));
+  let aboveT = present(airOver(col, in.clip.xy), in.clip.xy);
   if (haveU) {
-    let underT = tonemap(airOver(colU, in.clip.xy) * 1.05);
+    let underT = present(airOver(colU, in.clip.xy), in.clip.xy);
     return vec4<f32>(mix(aboveT, underT, ukSurf), mix(max(alpha, 0.006), 1.0, ukSurf));
   }
   return vec4<f32>(aboveT, alpha);
@@ -3401,7 +3434,7 @@ fn fluidSample4(tex: texture_2d<f32>, fCoord: vec2<f32>, dim: vec2<i32>) -> vec4
   let lipHeight = smoothstep(0.24, 0.62, W.y);
   let crestFoam = smoothstep(0.42, 0.78, W.y) * smoothstep(0.18, 0.55, 1.0 - abs(N.y));
   let swashThin = smoothstep(0.24, 0.02, aboveBed) * smoothstep(-0.08, 0.22, bedY);
-  let rawFoam = sat(partFoam * 0.98 + steepFace * lipHeight * 0.52 + crestFoam * 0.55 + swashThin * (0.48 + spd * 0.42));
+  let rawFoam = sat(partFoam * 0.98 + steepFace * lipHeight * 0.52 + crestFoam * 0.55 + swashThin * (0.22 + spd * 0.28));
   let foot = max(distS * F.tanHalf * 2.0 / max(F.res.y, 1.0), 0.004);
   let lacy = foamCover(W.xz + vec2<f32>(W.y * 0.35, -W.y * 0.25), rawFoam, foot);
   let foam = sat(mix(lacy, rawFoam, smoothstep(0.50, 0.88, rawFoam) * 0.58));
@@ -3433,8 +3466,11 @@ fn fluidSample4(tex: texture_2d<f32>, fCoord: vec2<f32>, dim: vec2<i32>) -> vec4
     if (rd < zNdc - 0.0002) { look = in.clip.xy; }
     let sceneCol = textureLoad(sceneTex, vec2<i32>(look), 0).rgb;
     let sigma = (W_KD * 10.6 + vec3<f32>(0.14, 0.015, 0.009)) * max(F.deepC.w, 0.12);
-    let trans = exp(-optPath * sigma);
-    let scatter = mix(shalLit * vec3<f32>(0.82, 1.18, 1.10), deepLit, sat(optPath / 2.0));
+    var trans = exp(-optPath * sigma);
+    var scatter = mix(shalLit * vec3<f32>(0.82, 1.18, 1.10), deepLit, sat(optPath / 2.0));
+    let sandSheet = smoothstep(-0.06, 0.16, bedY) * smoothstep(0.62, 0.1, thick);
+    trans = mix(trans, max(trans, vec3<f32>(0.72)), sandSheet);
+    scatter = mix(scatter, sceneCol * vec3<f32>(0.62, 0.58, 0.52), sandSheet);
     base = sceneCol * trans + scatter * (1.0 - trans);
   } else {
     let scatter = mix(shalLit * vec3<f32>(0.82, 1.18, 1.10), deepLit, sat(optPath / 2.2));
@@ -3453,6 +3489,8 @@ fn fluidSample4(tex: texture_2d<f32>, fCoord: vec2<f32>, dim: vec2<i32>) -> vec4
   let reflK = sat(F.mat.y);
   let rough = clamp(0.018 + sat(F.mat.x) * 0.045 + foam * 0.18 + spd * 0.025, 0.016, 0.28);
   let fres = waterFresnel(ndv, rough);
+  let sandSheetF = smoothstep(-0.06, 0.16, bedY) * smoothstep(0.62, 0.1, thick);
+  let fresUse = fres * mix(1.0, 0.62, sandSheetF);
   var Rdir = reflect(-V, N);
   Rdir.y = abs(Rdir.y) * 0.35 + max(Rdir.y, 0.0) * 0.65;
   Rdir = normalize(Rdir);
@@ -3473,7 +3511,7 @@ fn fluidSample4(tex: texture_2d<f32>, fCoord: vec2<f32>, dim: vec2<i32>) -> vec4
   let foamLit = vec3<f32>(0.97, 0.98, 0.96) * F.day.rgb * mix(0.62, 1.14, sunLit);
   let foamCol = mix(foamShadow, foamLit, foamDiff);
 
-  var col = mix(base, reflCol, fres * reflK * (1.0 - foam * 0.78));
+  var col = mix(base, reflCol, fresUse * reflK * (1.0 - foam * 0.78));
   col = mix(col, foamCol, foam * 0.92);
 
   // Crisp GGX sun highlights on wet curving wave face
@@ -3492,7 +3530,7 @@ fn fluidSample4(tex: texture_2d<f32>, fCoord: vec2<f32>, dim: vec2<i32>) -> vec4
   let sandFade = smoothstep(0.40, 0.05, bedY);
   let alpha = sat(sheetAlpha * edgeFade * clear * mix(1.0, sandFade, onDrySand));
   if (alpha < 0.015) { discard; }
-  return vec4<f32>(tonemap(airOver(col, in.clip.xy)), alpha);
+  return vec4<f32>(present(airOver(col, in.clip.xy), in.clip.xy), alpha);
 }
 
 `;
