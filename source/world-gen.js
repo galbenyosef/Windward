@@ -142,7 +142,7 @@ function addLeaflet(m, ox, oy, oz, dirx, diry, dirz, len, wid, col, sway, twist,
   const sl = Math.hypot(sx, sz) || 1;
   sx /= sl; sz /= sl;
   const tw = twist || 0;
-  const tipC = [col[0] * 1.18, col[1] * 0.92, col[2] * 0.55];
+  const tipC = [col[0] * 1.06, col[1] * 1.14, col[2] * 0.62];
   m.leaf();
   if (segs > 2) {
     // A broad blade: a stalk, then a long oval that arches over under its own weight, folded
@@ -318,9 +318,9 @@ function makePalm(seed, lod) {
     const young = sat(1 - age / 0.3), old = sat((age - 0.72) / 0.28);
     const hue = ((seed * 17 + j * 13) % 97) / 97;
     const green = dead ? [0.28, 0.2, 0.1] : [
-      0.05 + young * 0.08 + old * 0.1 + hue * 0.04,
-      0.2 + young * 0.09 + old * 0.02 + (1 - hue) * 0.04,
-      0.035 + young * 0.015 + old * 0.01];
+      0.07 + young * 0.1 + old * 0.08 + hue * 0.045,
+      0.28 + young * 0.12 + old * 0.02 + (1 - hue) * 0.05,
+      0.04 + young * 0.02 + old * 0.012];
     for (let side = -1; side <= 1; side += 2) {
       for (let i = 0; i < per; i++) {
         if (!dead && fr() < crownGap * (0.4 + age * 0.85)) continue;
@@ -452,7 +452,7 @@ function makeFern(seed) {
     const lift = tall ? 0.55 + rnd() * 0.35 : 0.35 + rnd() * 0.4;
     const droop = 0.55 + rnd() * 0.7;
     const steps = tall ? 9 : 8;
-    const col = [0.06 + rnd() * 0.05, 0.26 + rnd() * 0.14, 0.06 + rnd() * 0.03];
+    const col = [0.07 + rnd() * 0.05, 0.32 + rnd() * 0.12, 0.06 + rnd() * 0.03];
     // Rachis as a thin arched stalk.
     let prev = -1;
     for (let s = 0; s <= steps; s++) {
@@ -495,7 +495,7 @@ function makeCanopy(seed, lod) {
     const ang = i * 2.399 + rnd() * 0.55;
     const reach = (form === 1 ? 0.22 : 0.3) + rnd() * (form === 2 ? 0.4 : 0.28);
     const wid = form === 2 ? 0.14 + rnd() * 0.06 : 0.08 + rnd() * 0.05;
-    const col = [0.06 + rnd() * 0.06, 0.22 + rnd() * 0.14, 0.04 + rnd() * 0.04];
+    const col = [0.07 + rnd() * 0.05, 0.3 + rnd() * 0.12, 0.045 + rnd() * 0.035];
     const up = form === 0 ? 0.55 + rnd() * 0.35 : 0.12 + rnd() * 0.4;
     addLeaflet(m, Math.cos(ang) * 0.05, H - 0.02, Math.sin(ang) * 0.05,
       Math.cos(ang), up, Math.sin(ang), reach, wid, col, 0.22 + rnd() * 0.12, (rnd() - 0.5) * 0.5, lod ? 0 : 4);
@@ -516,7 +516,7 @@ function makeBroad(seed, lod) {
     const n = 4 + (seed % 3);
     for (let i = 0; i < n; i++) {
       const ang = i / n * Math.PI * 2 + rnd() * 0.6;
-      const col = [0.1 + rnd() * 0.05, 0.3 + rnd() * 0.1, 0.07];
+      const col = [0.1 + rnd() * 0.04, 0.36 + rnd() * 0.1, 0.07];
       addLeaflet(m, Math.cos(ang) * 0.04, H * 0.7, Math.sin(ang) * 0.04,
         Math.cos(ang) * 0.4, 0.75 + rnd() * 0.4, Math.sin(ang) * 0.4,
         0.42 + rnd() * 0.22, 0.085 + rnd() * 0.04, col, 0.4, (rnd() - 0.5) * 0.35, lod ? 0 : 5);
@@ -530,7 +530,7 @@ function makeBroad(seed, lod) {
       const nLeaf = form === 1 ? 5 : 3 + ((rnd() * 3) | 0);
       for (let k = 0; k < nLeaf; k++) {
         const a = ang + (k - (nLeaf - 1) * 0.5) * (0.22 + rnd() * 0.12);
-        const col = [0.08 + rnd() * 0.07, 0.24 + rnd() * 0.14, 0.05 + rnd() * 0.04];
+        const col = [0.08 + rnd() * 0.06, 0.3 + rnd() * 0.12, 0.05 + rnd() * 0.035];
         addLeaflet(m, x, H * (0.55 + rnd() * 0.3), z, Math.cos(a), 0.25 + rnd() * 0.45, Math.sin(a),
           0.18 + rnd() * 0.16, 0.035 + rnd() * 0.03, col, 0.3 + rnd() * 0.2, (rnd() - 0.5) * 0.45, lod ? 0 : 3);
       }
@@ -591,7 +591,7 @@ function makeClimbingVine(seed) {
     const dead = rnd() < 0.16;
     const col = dead
       ? [0.28 + rnd() * 0.1, 0.2 + rnd() * 0.08, 0.08 + rnd() * 0.04]
-      : [0.05 + rnd() * 0.05, 0.24 + rnd() * 0.14, 0.04 + rnd() * 0.03];
+      : [0.06 + rnd() * 0.045, 0.3 + rnd() * 0.12, 0.045 + rnd() * 0.03];
     const side = rnd() < 0.5 ? -1 : 1;
     addLeaflet(m, px, py, pz,
       Math.cos(a + side) * 0.7, 0.2 - rnd() * 0.4, Math.sin(a + side) * 0.7,
@@ -627,7 +627,7 @@ function makeHangingVine(seed) {
       const dead = rnd() < 0.2;
       const col = dead
         ? [0.32 + rnd() * 0.1, 0.22 + rnd() * 0.08, 0.09]
-        : [0.06 + rnd() * 0.05, 0.26 + rnd() * 0.12, 0.05];
+        : [0.07 + rnd() * 0.045, 0.32 + rnd() * 0.11, 0.05];
       addLeaflet(m, px, py, pz,
         (rnd() - 0.5) * 1.2, -0.15 - rnd() * 0.55, (rnd() - 0.5) * 1.2,
         0.1 + rnd() * 0.14, 0.018 + rnd() * 0.016, col, 0.65 + rnd() * 0.3, (rnd() - 0.5) * 0.8);
@@ -648,7 +648,7 @@ function makeMossClump(seed) {
     const dead = rnd() < 0.08;
     const col = dead
       ? [0.2 + rnd() * 0.06, 0.18 + rnd() * 0.05, 0.07]
-      : [0.03 + rnd() * 0.04, 0.3 + rnd() * 0.12 + form * 0.015, 0.05 + rnd() * 0.04];
+      : [0.045 + rnd() * 0.035, 0.38 + rnd() * 0.1 + form * 0.015, 0.055 + rnd() * 0.035];
     const nLeaf = 4 + ((rnd() * 3) | 0);
     for (let k = 0; k < nLeaf; k++) {
       const a = ang + (k - 1) * 0.35 + rnd() * 0.25;
@@ -891,9 +891,9 @@ function makeTree(seed, lod) {
   const spread = fam.spread * (0.86 + rnd() * 0.28);
   const hue = rnd();
   const green = [
-    0.04 + hue * 0.04 + (form === 4 ? 0.02 : 0),
-    0.15 + hue * 0.05 + (form === 2 ? 0.045 : 0),
-    0.02 + (1 - hue) * 0.02
+    0.055 + hue * 0.05 + (form === 4 ? 0.025 : 0),
+    0.22 + hue * 0.07 + (form === 2 ? 0.05 : 0),
+    0.03 + (1 - hue) * 0.025
   ];
   const dens = form === 2 ? 1.06 : form === 4 ? 0.86 : 1;
   const tone = [green[0] * dens, green[1] * dens, green[2] * dens];

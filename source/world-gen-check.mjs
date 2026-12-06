@@ -47,15 +47,17 @@ vm.createContext(ctx);
 vm.runInContext(readFileSync(new URL('./island.js', root), 'utf8'), ctx, { filename: 'island.js' });
 vm.runInContext(readFileSync(new URL('./world-gen.js', root), 'utf8'), ctx, { filename: 'world-gen.js' });
 
+// Counts are the geometry lock. The hash includes albedo, so it moved with the
+// tropical leaf colours. Rocks, grass, and the skiff stay on the previous hash.
 const expected = [
-  'palm3-0|77415|70158|cf8cd7d7f2415867',
-  'palm3-1|21915|16872|e06b33ff5466f61d',
-  'palm3-2|5265|3375|fe53992be7f4aa82',
-  'palm8-0|55110|51453|6313a6542aa615cb',
-  'tree31-0|11289|9396|6761f241a0479b79',
-  'tree31-1|8484|5688|ae365658b9372011',
-  'tree31-2|996|1260|b86eb8e2ba160d83',
-  'fern7|2403|1590|82d1d5925fd602dc',
+  'palm3-0|77415|70158|82aae6ad9753878d',
+  'palm3-1|21915|16872|f5bbe96a05508781',
+  'palm3-2|5265|3375|53e0bc32ce951321',
+  'palm8-0|55110|51453|66126db48bb56b26',
+  'tree31-0|11289|9396|4541fd476b49cb18',
+  'tree31-1|8484|5688|7b73834acd75b132',
+  'tree31-2|996|1260|a7881b8ec1350423',
+  'fern7|2403|1590|bbab2506c6db758c',
   'rock4-0|1926|3840|f577020842128bdc',
   'rock4-1|486|960|8126821e5fa95c51',
   'grass|243|168|208c2c842975dbfc',
@@ -119,7 +121,7 @@ for (let i = 0; i < bytes.length; i++) ph = ((ph ^ BigInt(bytes[i])) * prime) & 
 for (let i = 0; i < sc.packed.idx.length; i++) {
   ph = ((ph ^ BigInt(sc.packed.idx[i] & 255) ^ BigInt(sc.packed.idx[i] >>> 8)) * prime) & mask64;
 }
-check('packed palm bytes match', ph.toString(16).padStart(16, '0') === 'b7031763bef57f97', ph.toString(16));
+check('packed palm bytes match', ph.toString(16).padStart(16, '0') === '13ccb3f00415893e', ph.toString(16));
 
 if (failed) {
   console.error('world-gen-check FAIL (' + failed + ')');

@@ -441,7 +441,7 @@ struct UwVegV {
   w.y = min(w.y, -0.14);
   o.world = w;
   // Tilt normal subtly with sway direction for organic catching of sunlight & caustics
-  let tiltN = normalize(nBase + vec3<f32>(sw.x * 0.32, 0.18, sw.z * 0.32));
+  let tiltN = normalize(nBase + vec3<f32>(sw.x * 0.14, 0.06, sw.z * 0.14));
   o.nrm = tiltN;
   o.col = in.c.rgb * in.i2.rgb;
   o.uv = in.uv;
@@ -470,54 +470,54 @@ struct UwVegV {
   let cellN = n2(vec2<f32>(u * 6.5 + seed * 11.0, v * 14.0 + seed * 7.0));
   let vein = 0.5 + 0.5 * sin(v * 34.0 - edge * 8.0 + cellN * 2.2);
 
-  // Per-species base opacity, edge translucency, and backlit subsurface glow color
-  var baseAlpha = 0.68;
-  var sssTint = vec3<f32>(0.55, 1.15, 0.42);
+  // Per-species base opacity, edge translucency, and backlit subsurface glow color.
+  // Greens transmit as chlorophyll, not as an amber coat.
+  var baseAlpha = 0.42;
+  var sssTint = vec3<f32>(0.42, 1.08, 0.4);
   var alb = in.col;
   if (sp == 0) {
-    // Giant Ribbon Kelp: honey-olive stipe/midrib, translucent amber-emerald ruffled edges
-    baseAlpha = 0.68;
-    sssTint = vec3<f32>(0.92, 0.96, 0.28);
-    alb = mix(alb * 0.85, alb * vec3<f32>(1.18, 1.12, 0.72), edge * 0.55 + v * 0.35);
-    alb *= 0.86 + 0.22 * vein;
+    // Giant Ribbon Kelp: honey-olive stipe, thin chartreuse margins.
+    baseAlpha = 0.44;
+    sssTint = vec3<f32>(0.52, 1.08, 0.32);
+    alb = mix(alb * 0.9, alb * vec3<f32>(1.12, 1.18, 0.62), edge * 0.5 + v * 0.32);
+    alb *= 0.9 + 0.16 * vein;
   } else if (sp == 1) {
-    // Gossamer Sea Lettuce (Ulva): very thin, bright luminous translucent emerald sheets
-    baseAlpha = 0.46;
-    sssTint = vec3<f32>(0.52, 1.35, 0.48);
-    alb = mix(alb, alb * vec3<f32>(1.15, 1.25, 0.82), edge * 0.6 + cellN * 0.25);
+    // Gossamer Sea Lettuce (Ulva): a thin luminous sheet.
+    baseAlpha = 0.28;
+    sssTint = vec3<f32>(0.4, 1.22, 0.46);
+    alb = mix(alb, alb * vec3<f32>(1.08, 1.28, 0.78), edge * 0.55 + cellN * 0.2);
   } else if (sp == 2) {
-    // Feathery Red Algae (Rhodophyta): delicate translucent burgundy-rose-ruby fronds
-    baseAlpha = 0.56;
-    sssTint = vec3<f32>(1.30, 0.34, 0.48);
-    alb = mix(alb * 0.82, alb * vec3<f32>(1.28, 0.76, 0.88), v * 0.55 + edge * 0.35);
-    // Feathery notched edge cutout via soft alpha feathering
-    let feather = 0.55 + 0.45 * sin(v * 28.0 + seed * 13.0);
-    baseAlpha *= mix(1.0, feather, smoothstep(0.35, 0.95, edge));
+    // Feathery Red Algae (Rhodophyta): delicate translucent burgundy-rose fronds.
+    baseAlpha = 0.36;
+    sssTint = vec3<f32>(1.15, 0.32, 0.42);
+    alb = mix(alb * 0.86, alb * vec3<f32>(1.22, 0.72, 0.82), v * 0.5 + edge * 0.32);
+    let feather = 0.45 + 0.55 * sin(v * 28.0 + seed * 13.0);
+    baseAlpha *= mix(1.0, feather, smoothstep(0.28, 0.92, edge));
   } else if (sp == 3) {
-    // Bushy Rockweed / Sargassum: denser olive-amber fronds with buoyant golden tips
-    baseAlpha = 0.78;
-    sssTint = vec3<f32>(1.05, 0.88, 0.26);
-    alb = mix(alb * 0.82, alb * vec3<f32>(1.22, 1.05, 0.55), v * 0.5 + cellN * 0.25);
+    // Bushy Rockweed / Sargassum: olive fronds, gold only at the tip.
+    baseAlpha = 0.5;
+    sssTint = vec3<f32>(0.7, 1.02, 0.3);
+    alb = mix(alb * 0.88, alb * vec3<f32>(1.12, 1.1, 0.5), v * 0.42 + cellN * 0.18);
   } else if (sp == 4) {
-    // Long Flowing Seagrass / Eelgrass: lush semi-translucent emerald blades with bright tips
-    baseAlpha = 0.72;
-    sssTint = vec3<f32>(0.58, 1.22, 0.46);
-    alb = mix(alb * 0.76, alb * vec3<f32>(1.16, 1.24, 0.78), v * 0.62);
-    alb *= 0.88 + 0.18 * rib;
+    // Long seagrass: semi-translucent emerald, brighter at the tip.
+    baseAlpha = 0.42;
+    sssTint = vec3<f32>(0.42, 1.16, 0.4);
+    alb = mix(alb * 0.82, alb * vec3<f32>(1.08, 1.26, 0.7), v * 0.58);
+    alb *= 0.92 + 0.12 * rib;
   } else {
-    // Benthic Sea Moss: velvety translucent olive-emerald tufts
-    baseAlpha = 0.60;
-    sssTint = vec3<f32>(0.64, 1.18, 0.38);
-    alb *= 0.82 + 0.32 * cellN;
+    // Benthic sea moss: soft olive tufts, not a solid cushion.
+    baseAlpha = 0.36;
+    sssTint = vec3<f32>(0.46, 1.12, 0.36);
+    alb *= 0.88 + 0.24 * cellN;
   }
 
   // Per-instance opacity variability (species + individual + thicker midrib + gossamer edges/tips)
-  let instVar = (fract(seed * 9.73) - 0.5) * 0.22;
-  let edgeThin = mix(1.0, 0.52, smoothstep(0.28, 0.98, edge));
-  let tipThin = mix(1.0, 0.64, smoothstep(0.55, 1.0, v));
-  let ribThick = mix(1.0, 1.18, rib);
+  let instVar = (fract(seed * 9.73) - 0.5) * 0.16;
+  let edgeThin = mix(1.0, 0.32, smoothstep(0.2, 0.96, edge));
+  let tipThin = mix(1.0, 0.46, smoothstep(0.42, 1.0, v));
+  let ribThick = mix(1.0, 1.12, rib);
   let distFade = 1.0 - smoothstep(38.0, 52.0, dist);
-  let alpha = clamp((baseAlpha + instVar) * edgeThin * tipThin * ribThick, 0.22, 0.88) * distFade;
+  let alpha = clamp((baseAlpha + instVar) * edgeThin * tipThin * ribThick, 0.1, 0.68) * distFade;
   if (alpha < 0.02) { discard; }
 
   // Debug modes: caustics or absorption
@@ -536,16 +536,15 @@ struct UwVegV {
   // Underwater lighting: Beer-Lambert attenuated sun + wrap diffuse + backlit SSS + animated caustics
   let sunE = sunEUnder(in.world.y);
   let nl = dot(n, Lw);
-  let diff = sat(nl * 0.65 + 0.35);
-  // Strong translucent backlit glow when sun is behind or grazing the thin blade
-  let backScatter = pow(sat(dot(-V, Lw)), 2.2) * (1.25 - alpha * 0.65);
-  let wrapBack = max(-nl, 0.0) * (1.15 - alpha * 0.55);
-  let sss = (backScatter * 0.95 + wrapBack * 0.72) * (0.55 + 0.45 * (1.0 - rib)) * (0.45 + 0.55 * sh);
-  // Caustics dance across both front and backlit thin blades
+  let diff = sat(nl * 0.82 + 0.18);
+  // Backlit tissue. The glow scales with how thin the pixel is, so a face stays matte.
+  let backScatter = pow(sat(dot(-V, Lw)), 2.4) * (0.85 + (1.0 - alpha) * 0.7);
+  let wrapBack = max(-nl, 0.0) * (0.7 + (1.0 - alpha) * 0.55);
+  let sss = (backScatter * 0.62 + wrapBack * 0.8) * (0.3 + 0.7 * (1.0 - rib)) * (0.5 + 0.5 * sh);
   let causLit = caus * (0.42 + 0.58 * sat(n.y * 0.6 + 0.5)) * (0.45 + 0.55 * sh);
   let amb = waterAmbAG(in.world, n) * 1.12 + waterSideAG(in.world, n) * 0.85;
-  var col = alb * (sunE * (diff * sh * 0.95 + causLit * 1.15) + amb);
-  col += alb * sssTint * sunE * (sss * 1.15 + causLit * (1.0 - alpha) * 0.45);
+  var col = alb * (sunE * (diff * sh * 0.95 + causLit * 1.05) + amb);
+  col += alb * sssTint * sunE * (sss * (0.45 + 0.7 * (1.0 - alpha)) + causLit * (1.0 - alpha) * 0.28);
   // Distance fog & underwater spectral extinction
   col = applyFog(col, in.world);
   return vec4<f32>(col, alpha);
@@ -859,8 +858,8 @@ function makeUwVegMesh(species, seed, lod) {
       const a = (b / blades) * 6.2832 + (rnd() - 0.5) * 0.55;
       const h = hMax * (0.58 + rnd() * 0.44);
       const g = 0.78 + rnd() * 0.34;
-      const c0 = [0.10 * g, 0.24 * g, 0.06 * g];
-      const c1 = [0.34 * g, 0.48 * g, 0.11 * g];
+      const c0 = [0.12 * g, 0.32 * g, 0.07 * g];
+      const c1 = [0.42 * g, 0.58 * g, 0.12 * g];
       addRibbon(Math.cos(a) * 0.07, -0.04, Math.sin(a) * 0.07, a, h, 0.085 + rnd() * 0.045, 0.015, 0.14 + rnd() * 0.24, segs, c0, c1, 0.28, 1.0);
     }
   } else if (species === 1) {
@@ -871,8 +870,8 @@ function makeUwVegMesh(species, seed, lod) {
       const a = (s / sheets) * 6.2832 + rnd() * 0.5;
       const h = 0.36 + rnd() * 0.48;
       const g = 0.8 + rnd() * 0.32;
-      const c0 = [0.06 * g, 0.34 * g, 0.12 * g];
-      const c1 = [0.18 * g, 0.62 * g, 0.22 * g];
+      const c0 = [0.08 * g, 0.4 * g, 0.14 * g];
+      const c1 = [0.2 * g, 0.7 * g, 0.24 * g];
       addRibbon(Math.cos(a) * 0.05, -0.02, Math.sin(a) * 0.05, a, h, 0.13 + rnd() * 0.08, 0.09 + rnd() * 0.05, 0.22 + rnd() * 0.32, segs, c0, c1, 0.42, 0.95);
     }
   } else if (species === 2) {
@@ -896,8 +895,8 @@ function makeUwVegMesh(species, seed, lod) {
       const rOff = 0.04 + rnd() * 0.14;
       const h = 0.65 + rnd() * 1.15;
       const g = 0.78 + rnd() * 0.35;
-      const c0 = [0.16 * g, 0.22 * g, 0.05 * g];
-      const c1 = [0.44 * g, 0.42 * g, 0.10 * g];
+      const c0 = [0.14 * g, 0.28 * g, 0.06 * g];
+      const c1 = [0.38 * g, 0.5 * g, 0.12 * g];
       addRibbon(Math.cos(a) * rOff, -0.03, Math.sin(a) * rOff, a, h, 0.052 + rnd() * 0.032, 0.016, 0.18 + rnd() * 0.34, segs, c0, c1, 0.26, 0.88);
     }
   } else if (species === 4) {
@@ -909,8 +908,8 @@ function makeUwVegMesh(species, seed, lod) {
       const rOff = Math.sqrt(rnd()) * 0.34;
       const h = 0.72 + rnd() * 1.18;
       const g = 0.75 + rnd() * 0.38;
-      const c0 = [0.04 * g, 0.22 * g, 0.09 * g];
-      const c1 = [0.18 * g, 0.50 * g, 0.19 * g];
+      const c0 = [0.06 * g, 0.3 * g, 0.1 * g];
+      const c1 = [0.2 * g, 0.6 * g, 0.18 * g];
       addRibbon(Math.cos(a) * rOff, -0.03, Math.sin(a) * rOff, a, h, 0.024 + rnd() * 0.018, 0.005, 0.16 + rnd() * 0.30, segs, c0, c1, 0.12, 1.0);
     }
   } else {
@@ -922,8 +921,8 @@ function makeUwVegMesh(species, seed, lod) {
       const rOff = Math.sqrt(rnd()) * 0.28;
       const h = 0.16 + rnd() * 0.26;
       const g = 0.76 + rnd() * 0.38;
-      const c0 = [0.06 * g, 0.24 * g, 0.08 * g];
-      const c1 = [0.22 * g, 0.46 * g, 0.14 * g];
+      const c0 = [0.08 * g, 0.32 * g, 0.09 * g];
+      const c1 = [0.24 * g, 0.56 * g, 0.15 * g];
       addRibbon(Math.cos(a) * rOff, -0.02, Math.sin(a) * rOff, a, h, 0.032 + rnd() * 0.024, 0.01, 0.22 + rnd() * 0.26, segs, c0, c1, 0.18, 0.72);
     }
   }

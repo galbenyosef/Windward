@@ -529,9 +529,10 @@ fn shade(world: vec3<f32>, nrm: vec3<f32>, albedo: vec3<f32>, leaf: f32, gloss: 
     * mix(0.86, 1.0, sat(n.y * 0.55 + 0.45)) * (1.0 - crease * 0.18);
   let wet = max(F.wx.y * step(0.05, world.y) * (1.0 - underK()), sat(gloss) * (1.0 - underK()) * 0.85);
   let leafK = sat(leaf);
-  let rough = clamp(mix(0.82, 0.38, sat(gloss)) * mix(1.0, 1.68, leafK) * mix(1.0, mix(0.52, 0.94, leafK), wet), 0.12, 0.98);
-  let F0 = mix(mix(vec3<f32>(0.04), vec3<f32>(0.085), sat(gloss)), vec3<f32>(0.016), leafK);
-  let wrap = mix(0.2, 0.58, leafK);
+  let rough = clamp(mix(0.82, 0.38, sat(gloss)) * mix(1.0, 1.68, leafK) * mix(1.0, mix(0.52, 0.96, leafK), wet), 0.12, 0.98);
+  // Leaves stay matte. A dielectric coat on a thin blade reads as wax.
+  let F0 = mix(mix(vec3<f32>(0.04), vec3<f32>(0.085), sat(gloss)), vec3<f32>(0.007), leafK);
+  let wrap = mix(0.2, 0.66, leafK);
   let sunDiff = sat((nl + wrap) / (1.0 + wrap));
   let gndBounce = vec3<f32>(0.28, 0.22, 0.14) * F.day.rgb * max(-n.y, 0.0) * 0.42
     + vec3<f32>(0.22, 0.2, 0.15) * F.day.rgb * sat(n.y) * 0.12 * (1.0 - roof)
@@ -590,17 +591,20 @@ fn shade(world: vec3<f32>, nrm: vec3<f32>, albedo: vec3<f32>, leaf: f32, gloss: 
       }
     }
   }
-  let alb = albedo * mix(1.0, mix(0.58, 0.84, sat(leaf)), wet);
+  let alb = albedo * mix(1.0, mix(0.58, 0.92, sat(leaf)), wet);
   let nv = dot(n, V);
   let ndv = mix(max(nv, 0.0), abs(nv), sat(leaf));
   let Fs = F0 + (max(vec3<f32>(1.0 - rough), F0) - F0) * 0.6 * pow5(1.0 - ndv);
   var col = alb * (1.0 - Fs) * light;
-  col += F.sunCol * microSpec(n, V, Lw, rough, F0) * sh * mix(2.15, 0.22, leafK);
-  col += skyDim(reflect(-V, n)) * Fs * skyVis * sat(n.y * 1.5 + 0.35) * mix(1.12, 0.14, leafK);
-  let edge = pow(1.0 - ndv, 2.8);
-  let thin = mix(0.55, 1.4, clamp(leaf * 0.55, 0.0, 1.0));
-  let trans = max(-nl, 0.0) * leaf * (0.62 + 0.38 * edge) * thin;
-  col += alb * vec3<f32>(0.72, 1.18, 0.32) * F.sunCol * trans * mix(0.32, 0.92, sh);
+  col += F.sunCol * microSpec(n, V, Lw, rough, F0) * sh * mix(2.15, 0.04, leafK);
+  col += skyDim(reflect(-V, n)) * Fs * skyVis * sat(n.y * 1.5 + 0.35) * mix(1.12, 0.03, leafK);
+  // Rim and back-face only. The old 0.62 body term was a yellow wax coat.
+  let edge = pow(1.0 - ndv, 1.45);
+  let thin = mix(0.4, 1.05, clamp(leaf * 0.42, 0.0, 1.0));
+  let trans = max(-nl, 0.0) * leaf * (0.16 + 0.84 * edge) * thin;
+  col += alb * vec3<f32>(0.38, 1.06, 0.36) * F.sunCol * trans * mix(0.5, 1.12, sh);
+  let leak = edge * edge * leafK * max(nl, 0.0) * 0.16;
+  col += alb * vec3<f32>(0.48, 1.1, 0.4) * F.sunCol * leak * sh;
   if (world.y > -0.15 && world.y < 1.1 && leaf < 0.5) {
     let shoreWet = 1.0 - sat(world.y / 0.7);
     col += F.sunCol * microSpec(n, V, Lw, 0.22, vec3<f32>(0.05)) * sh * shoreWet * 0.28;
@@ -1152,8 +1156,8 @@ fn bodyPush(w: vec3<f32>, rad: f32) -> vec3<f32> {
   if (in.n.w > 1.5 && in.n.w < 3.5) {
     let young = sat(1.0 - age * 1.6);
     let old = sat(age * 1.4 - 0.55);
-    tint = mix(tint, tint * vec3<f32>(1.15, 1.08, 0.7), young * 0.35);
-    tint = mix(tint, tint * vec3<f32>(0.95, 0.82, 0.55) + vec3<f32>(0.04, 0.02, 0.0), old * 0.4);
+    tint = mix(tint, tint * vec3<f32>(1.22, 1.24, 0.58), young * 0.4);
+    tint = mix(tint, tint * vec3<f32>(0.92, 0.86, 0.58) + vec3<f32>(0.03, 0.02, 0.0), old * 0.28);
   }
   o.col = in.c.rgb * mix(tint, vec3<f32>(dot(tint, vec3<f32>(0.333))), select(0.0, 0.8, in.n.w > 8.5));
   o.kind = in.n.w;
@@ -1340,55 +1344,69 @@ struct MeshOut {
     if (kB > 0.01) {
       let B = leafCells(pq * 0.85 + 17.0);
       let mB = smoothstep(0.50, 0.40, B.x);
-      alb *= mix(1.0, mix(0.62, 0.82 + 0.42 * B.w, mB), kB);
-      n = normalize(n + (vec3<f32>(B.z, B.y + 0.5, B.w) - 0.5) * (0.7 * kB * mB));
+      alb *= mix(1.0, mix(0.72, 0.9 + 0.28 * B.w, mB), kB);
+      n = normalize(n + (vec3<f32>(B.z, B.y + 0.5, B.w) - 0.5) * (0.32 * kB * mB));
       let kA = sat(1.5 - foot * 14.0);
       if (kA > 0.01) {
         let A = leafCells(pq * 3.3);
         let mA = smoothstep(0.58, 0.48, A.x);
-        alb *= mix(1.0, mix(0.55, 0.85 + 0.45 * A.w, mA), kA);
-        n = normalize(n + (vec3<f32>(A.z, A.y + 0.5, A.w) - 0.5) * (0.95 * kA * mA));
+        alb *= mix(1.0, mix(0.7, 0.92 + 0.28 * A.w, mA), kA);
+        n = normalize(n + (vec3<f32>(A.z, A.y + 0.5, A.w) - 0.5) * (0.4 * kA * mA));
       }
     }
     let kC = sat(foot * 5.0 - 0.3);
     if (kC > 0.01) {
       let C = leafCells(pq * 0.26 + 5.0);
-      alb *= mix(1.0, 0.5 + 0.75 * smoothstep(0.62, 0.32, C.x), kC * 0.85);
-      n = normalize(n + vec3<f32>(C.z - 0.5, 0.9, C.w - 0.5) * (0.75 * kC));
+      alb *= mix(1.0, 0.62 + 0.55 * smoothstep(0.62, 0.32, C.x), kC * 0.85);
+      n = normalize(n + vec3<f32>(C.z - 0.5, 0.45, C.w - 0.5) * (0.32 * kC));
     }
     let cavity = sat(0.46 - n.y);
-    alb *= mix(1.0, 0.5, cavity);
-    if (dot(n, Vv) < 0.0) { n = -n; alb *= 0.5; }
+    alb *= mix(1.0, 0.74, cavity);
+    if (dot(n, Vv) < 0.0) {
+      n = -n;
+      alb = mix(alb, alb * vec3<f32>(0.78, 1.22, 0.72), 0.4) * 0.9;
+    }
     let canopy = n2(in.rest.xz * 0.07);
-    alb *= 0.86 + 0.28 * canopy;
-    alb = mix(alb, alb * vec3<f32>(0.75, 1.15, 0.68), canopy * 0.34);
-    alb = mix(alb, alb * vec3<f32>(1.22, 0.96, 0.58), smoothstep(0.58, 0.82, n2(in.rest.xz * 0.4)) * 0.26);
+    alb *= 0.9 + 0.22 * canopy;
+    alb = mix(alb, alb * vec3<f32>(0.82, 1.24, 0.7), canopy * 0.42);
+    alb = mix(alb, alb * vec3<f32>(1.12, 1.06, 0.52), smoothstep(0.62, 0.88, n2(in.rest.xz * 0.4)) * 0.14);
   } else if (kind == 2) {
     let upper = dot(n, Vv) > 0.0;
     if (!upper) {
       n = -n;
-      alb = mix(alb, vec3<f32>(dot(alb, vec3<f32>(0.28, 0.58, 0.12))), 0.35) * 1.32;
+      // Pale green through the blade, not a bright lacquered back.
+      alb = mix(alb, vec3<f32>(dot(alb, vec3<f32>(0.2, 0.64, 0.16))), 0.16) * 1.12;
     }
     let rib = smoothstep(0.26, 0.0, abs(in.uv.x));
-    alb = mix(alb, alb * 1.18 + vec3<f32>(0.01, 0.016, 0.0), rib * 0.42);
-    // Desaturate mature faces slightly; keep young tips warmer.
-    alb = mix(alb, vec3<f32>(dot(alb, vec3<f32>(0.3, 0.55, 0.15))), 0.3 + 0.14 * (1.0 - in.uv.y));
-    let grit = 0.76 + 0.18 * sin(in.uv.x * 11.0 + in.uv.y * 4.0) + 0.09 * sin(in.uv.y * 29.0);
+    alb = mix(alb, alb * 1.06 + vec3<f32>(0.008, 0.018, 0.002), rib * 0.22);
+    alb = mix(alb, vec3<f32>(dot(alb, vec3<f32>(0.22, 0.62, 0.16))), 0.08 + 0.05 * (1.0 - sat(in.uv.y)));
+    let grit = 0.9 + 0.08 * sin(in.uv.x * 11.0 + in.uv.y * 4.0) + 0.04 * sin(in.uv.y * 29.0);
     alb *= grit;
-    // Vein micro-normals: midrib V-fold + fine lateral ridges.
+    // A soft midrib. Strong lateral ridges caught the sun like plastic.
     let side = sign(in.uv.x + 1e-4);
-    let vein = sin(in.uv.y * 48.0 + in.uv.x * 6.0) * 0.04 * (1.0 - rib);
-    n = normalize(n + side * cross(n, vec3<f32>(0.0, 1.0, 0.0)) * (0.2 + 0.24 * (1.0 - rib) + vein) * select(-0.4, 1.0, upper));
+    let vein = sin(in.uv.y * 48.0 + in.uv.x * 6.0) * 0.015 * (1.0 - rib);
+    n = normalize(n + side * cross(n, vec3<f32>(0.0, 1.0, 0.0)) * (0.07 + 0.08 * (1.0 - rib) + vein) * select(-0.2, 1.0, upper));
     let tip = sat(in.uv.y);
-    let blotch = 0.72 + 0.55 * n2(in.rest.xz * 3.1 + in.uv * 2.4);
+    let blotch = 0.86 + 0.28 * n2(in.rest.xz * 3.1 + in.uv * 2.4);
     let greenish = sat((alb.g * 1.4 - alb.r) * 5.0);
-    alb = mix(alb, alb * vec3<f32>(1.32, 1.05, 0.42), smoothstep(0.66, 0.84, n2(in.uv * vec2<f32>(3.5, 11.0))) * tip * greenish * 0.42);
-    alb = mix(alb, vec3<f32>(0.2, 0.13, 0.05), smoothstep(0.9, 0.98, n2(in.rest.xz * 1.8 + in.uv * 8.0)) * greenish * 0.3);
-    alb *= mix(1.0, 0.86 + 0.28 * n2(in.rest.xz * 0.22), greenish);
-    let thick = mix(1.28, 0.42, tip) * mix(1.18, 0.78, rib) * blotch;
-    leaf = select(1.9, 0.38, upper) * (0.65 + 0.55 * tip) / max(thick, 0.28);
-    gloss = select(0.001, 0.0025 + 0.004 * rib, upper) * (1.0 + 0.7 * F.wx.y) * thick;
-    if (in.world.y < -0.1) { gloss *= 0.1; leaf *= 0.4; }
+    alb = mix(alb, alb * vec3<f32>(1.08, 1.2, 0.55), smoothstep(0.62, 0.9, n2(in.uv * vec2<f32>(3.5, 11.0))) * tip * greenish * 0.32);
+    alb = mix(alb, vec3<f32>(0.22, 0.16, 0.06), smoothstep(0.93, 0.995, n2(in.rest.xz * 1.8 + in.uv * 8.0)) * greenish * 0.14);
+    alb *= mix(1.0, 0.94 + 0.16 * n2(in.rest.xz * 0.22), greenish);
+    let thick = mix(0.95, 0.22, tip) * mix(1.02, 0.58, rib) * blotch;
+    leaf = select(1.25, 0.78, upper) * (0.8 + 0.65 * tip) / max(thick, 0.2);
+    gloss = 0.0;
+    if (in.world.y < -0.1) {
+      gloss = 0.0;
+      leaf *= 1.45;
+      alb *= vec3<f32>(0.9, 1.14, 0.86);
+    }
+    let margin = smoothstep(0.42, 1.0, abs(in.uv.x));
+    let tipA = smoothstep(0.68, 1.0, tip);
+    var cover = clamp(1.0 - margin * 0.4 - tipA * 0.3, 0.52, 1.0);
+    if (in.world.y < -0.1) { cover = clamp(cover * 0.64, 0.3, 0.78); }
+    // Rest pose, not the swayed point: a world hash swims as the leaf moves.
+    let hsh = fract(sin(dot(in.uv + in.rest.xz * 0.37, vec2<f32>(19.2, 47.7))) * 43758.5);
+    if (hsh > cover) { discard; }
   } else {
     if (dot(n, Vv) < 0.0) { n = -n; }
     if (kind == 1) {
@@ -1508,15 +1526,16 @@ struct MeshOut {
     if (anC.x > anC.y && anC.x > anC.z) { pqC = in.rest.zy; } else if (anC.z > anC.y) { pqC = in.rest.xy; }
     let cells = leafCells(pqC * 0.9 + 11.0);
     let thinEdge = smoothstep(0.28, 0.58, cells.x);
-    crownLeaf = mix(0.32, 1.05, thinEdge) * (0.7 + 0.4 * cells.w);
-    crownGloss = 0.002 * (1.0 + 0.7 * F.wx.y) * mix(1.05, 0.45, thinEdge);
+    crownLeaf = mix(0.28, 1.35, thinEdge) * (0.55 + 0.5 * cells.w);
+    crownGloss = 0.0;
   }
   var col = shade(in.world, n, alb, select(leaf, crownLeaf, kind == 3), select(gloss, crownGloss, kind == 3));
   if (kind == 3) {
-    let canopyTx = 0.26 + 0.22 * crownLeaf;
-    col += alb * vec3<f32>(0.72, 1.3, 0.3) * F.sunCol * (canopyTx * sat(0.65 - dot(n, F.sunDir) * 0.7) * sat(0.55 - n.y) * cloudShade(in.world.xz, in.world.y));
-    let graz = pow(sat(1.0 - abs(dot(n, Vv))), 4.2);
-    col += alb * vec3<f32>(0.9, 1.0, 0.72) * graz * 0.035 * F.day.rgb;
+    // Backlit crown only. A side-wide yellow add made the shell look coated.
+    let back = sat(-dot(n, F.sunDir));
+    col += alb * vec3<f32>(0.42, 1.12, 0.36) * F.sunCol * (crownLeaf * 0.28 * back * cloudShade(in.world.xz, in.world.y));
+    let graz = pow(sat(1.0 - abs(dot(n, Vv))), 5.5);
+    col += alb * vec3<f32>(0.7, 1.05, 0.52) * graz * 0.01 * F.day.rgb;
   }
   let above = in.world.y - sampleField(in.world.xz).x;
   if (in.world.y > -0.05 && above < 1.1) {
@@ -1595,7 +1614,9 @@ struct GrassV {
     w.y -= dot(d, d) * 0.5 / max(lp.y, 0.05);
   }
   o.world = w;
-  o.nrm = normalize(vec3<f32>(ph * 0.3, 1.0, 0.1));
+  // Face of the blade, with enough skyward bias that a side-on tuft still reads.
+  let face = vec3<f32>(-s, 0.58, c);
+  o.nrm = normalize(face + vec3<f32>(dir.x * ph, 0.1, dir.y * ph));
   o.uv = uv;
   o.kind = weed;
   o.clip = F.viewProj * vec4<f32>(w, 1.0);
@@ -1605,33 +1626,45 @@ struct GrassV {
   if (in.uv.y < 0.0) { discard; }
   let ground = sampleField(in.world.xz).x;
   let mott = n2(in.world.xz * 0.35);
-  var col = mix(vec3<f32>(0.07, 0.22, 0.05), vec3<f32>(0.32, 0.48, 0.12), in.uv.y);
-  col = mix(col, mix(vec3<f32>(0.12, 0.28, 0.06), vec3<f32>(0.45, 0.52, 0.16), in.uv.y), mott * 0.5);
+  var col = mix(vec3<f32>(0.1, 0.32, 0.07), vec3<f32>(0.46, 0.62, 0.16), in.uv.y);
+  col = mix(col, mix(vec3<f32>(0.16, 0.4, 0.08), vec3<f32>(0.58, 0.66, 0.18), in.uv.y), mott * 0.42);
   if (ground > 4.0) {
-    col = mix(col, col * vec3<f32>(0.7, 0.9, 0.72), 0.4 * smoothstep(4.0, 10.0, ground));
+    col = mix(col, col * vec3<f32>(0.78, 0.96, 0.74), 0.28 * smoothstep(4.0, 10.0, ground));
   }
   if (in.kind > 0.5) {
-    col = mix(vec3<f32>(0.035, 0.15, 0.085), vec3<f32>(0.16, 0.36, 0.15), in.uv.y);
-    col = mix(col, vec3<f32>(0.05, 0.22, 0.12), mott * 0.35);
-    col = mix(col, col * vec3<f32>(0.72, 1.16, 0.82), n2(in.world.xz * 0.2) * 0.4);
-    col *= 0.88 + 0.24 * n2(in.world.xz * 3.6 + vec2<f32>(in.uv.y, 0.0));
+    // Shelf kelp and lagoon weed: honey-olive, luminous at the tip.
+    col = mix(vec3<f32>(0.07, 0.26, 0.1), vec3<f32>(0.36, 0.56, 0.16), in.uv.y);
+    col = mix(col, vec3<f32>(0.14, 0.4, 0.14), mott * 0.24);
+    col = mix(col, col * vec3<f32>(1.02, 1.26, 0.7), n2(in.world.xz * 0.2) * 0.4);
+    col *= 0.94 + 0.16 * n2(in.world.xz * 3.6 + vec2<f32>(in.uv.y, 0.0));
   } else {
     let sp = floor(in.tone * 4.0);
-    var tipc = vec3<f32>(0.08, 0.34, 0.12);
-    if (sp > 0.5) { tipc = vec3<f32>(0.52, 0.68, 0.1); }
-    if (sp > 1.5) { tipc = vec3<f32>(0.7, 0.5, 0.12); }
-    if (sp > 2.5) { tipc = vec3<f32>(0.46, 0.18, 0.05); }
-    col = mix(col * (0.72 + 0.12 * sp), tipc, in.uv.y * 0.75);
+    var tipc = vec3<f32>(0.12, 0.42, 0.12);
+    if (sp > 0.5) { tipc = vec3<f32>(0.58, 0.72, 0.14); }
+    if (sp > 1.5) { tipc = vec3<f32>(0.72, 0.58, 0.16); }
+    if (sp > 2.5) { tipc = vec3<f32>(0.46, 0.22, 0.07); }
+    col = mix(col * (0.82 + 0.08 * sp), tipc, in.uv.y * 0.62);
     let dune = smoothstep(1.7, 0.35, ground) * smoothstep(0.05, 0.55, ground);
-    col = mix(col, mix(vec3<f32>(0.34, 0.32, 0.13), vec3<f32>(0.6, 0.48, 0.18), in.uv.y), dune);
+    col = mix(col, mix(vec3<f32>(0.38, 0.36, 0.14), vec3<f32>(0.62, 0.52, 0.18), in.uv.y), dune * 0.85);
   }
   let rib = smoothstep(0.1, 0.0, abs(in.uv.x - 0.5));
-  col *= 0.44 + 0.16 * n2(in.world.xz * 1.6 + vec2<f32>(in.uv.y, 0.3)) + 0.08 * n2(in.uv * vec2<f32>(18.0, 7.0)) - rib * 0.14;
-  col *= mix(0.3, 1.0, smoothstep(0.0, 0.5, in.uv.y));
+  col *= 0.72 + 0.14 * n2(in.world.xz * 1.6 + vec2<f32>(in.uv.y, 0.3)) + 0.06 * n2(in.uv * vec2<f32>(18.0, 7.0)) - rib * 0.06;
+  col *= mix(0.58, 1.0, smoothstep(0.0, 0.32, in.uv.y));
   if (in.kind < 0.5) {
-    col *= mix(0.26, 1.0, smoothstep(0.0, 0.8, max(in.world.y - ground, 0.0)));
+    col *= mix(0.62, 1.0, smoothstep(0.0, 0.5, max(in.world.y - ground, 0.0)));
   }
-  return vec4<f32>(shade(in.world, in.nrm, col, 1.15, 0.0), 1.0);
+  // Stable coverage, not a screen dither: tips and margins thin out, the midrib stays.
+  let edge = smoothstep(0.08, 0.48, abs(in.uv.x - 0.5));
+  let tipA = smoothstep(0.55, 1.0, in.uv.y);
+  var cover = clamp(1.0 - edge * 0.4 - tipA * 0.32, 0.5, 1.0);
+  var leafAmt = 0.82 + 0.5 * in.uv.y;
+  if (in.kind > 0.5) {
+    cover = clamp(cover * 0.6, 0.28, 0.74);
+    leafAmt = 1.15 + 0.5 * in.uv.y;
+  }
+  let hsh = fract(sin(dot(in.uv, vec2<f32>(23.1, 51.7)) + in.tone * 19.0) * 43758.5);
+  if (hsh > cover) { discard; }
+  return vec4<f32>(shade(in.world, in.nrm, col, leafAmt, 0.0), 1.0);
 }
 
 ${typeof UNDERWATER_WGSL === 'string' ? UNDERWATER_WGSL : ''}

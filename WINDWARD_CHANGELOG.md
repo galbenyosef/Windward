@@ -4,6 +4,41 @@
 
 The 16-hex `buildId` printed by `source/build.mjs` is an FNV-1a fingerprint of the page bytes. It is not SHA-256. The page digest is the 64-hex SHA-256 of `index.html`.
 
+## Unreleased — tropical foliage (thinner, less wax)
+
+Not a visual sign-off. Stills are headless Chrome on SwiftShader, 360×131, `q=low`. Jordan's discrete GPU has not seen this page. This did not merge and did not push Pages. Open-sea η is unchanged. The underwater fog integral is unchanged (no 25 m `floor()` tiles).
+
+### What changed
+- `shade()` leaf path: specular multiplier `0.22` → `0.04`, F0 `0.016` → `0.007`, sky Fresnel `0.14` → `0.03`. Transmission is the rim and the back face (`0.16 + 0.84 * edge`) in chlorophyll green, not the old yellow body term (`0.62` of `vec3(0.72, 1.18, 0.32)`).
+- Land leaves (`fsMesh` kind 2): softer midrib normals, less grey desaturation, chartreuse tips, no gloss. Edge and tip coverage is a hash of uv and the rest pose. Submerged leaves transmit more instead of `leaf *= 0.4`.
+- Crown hulls (kind 3): still closed, no discard. Darker back-face and the side-wide yellow add are gone. Backlight only.
+- Grass and shelf weed: blade-facing normals, brighter tropical greens, tip and margin coverage. Weed is thinner than land grass.
+- Underwater kelp, lettuce, rockweed, seagrass, and sea moss (`fsUwVeg`): lower alpha, chlorophyll transmission instead of an amber coat, brighter olive and emerald albedos.
+- Palm, crown, fern, broadleaf, moss, and vine greens lifted in `world-gen.js`. Leaflet tips are yellow-green rather than orange. `world-gen-check` vertex counts are unchanged. The color fingerprint moved; rocks, grass geometry, and the skiff did not.
+
+### This run
+
+Page SHA-256 `75b952a33b87bf245bb3d43fd25ef83241766d096e2e212bea02b45408084da6`. Build id `711f31ab54bb6271`. `criticalGzip` **232.1 KiB** (warn at 220, target 250, cap 1024). Caps were not raised.
+
+| Gate | Result |
+| --- | --- |
+| `node source/build.mjs` | exit 0, id `711f31ab54bb6271` |
+| `node source/wgsl-gate.mjs` | STATIC OK, LOAD OK `playing:true`. Ready about **5.2 s** |
+| `node source/health-gate.mjs` | **20/20** |
+| `node source/underwater-check.mjs` | passed. Fog tiles stay out. η check in `light-check` passed |
+| `node source/ocean-check.mjs` | passed. Travel correlation **0.861** |
+
+SwiftShader stills, 360×131, `q=low`, `?read`. One frame's readback took about four minutes. Mean absolute channel difference, and the same on pixels that were already green:
+
+| View | Mean | Share above 8/255 | Green pixels |
+| --- | --- | --- | --- |
+| Palm beach | 5.47 | 19.0% | 10.31 |
+| Headland trees | 3.71 | 11.7% | 4.04 |
+| Reef | 6.93 | 32.4% | 13.26 |
+| Wreck | 0.75 | 2.7% | 14.30 on the few stalks the threshold called green |
+
+The wreck frame is mostly water column, so the page mean stays small. These are software frames, not a sign-off.
+
 ## Unreleased — mid-ground plates (2026-12-05)
 
 Not a visual sign-off. This machine did not produce a page frame. Headless Chrome on SwiftShader reached `playing` on the live page, then sat on `copyTextureToBuffer` with `__stage=copy` and no `__png`. The before/after images are CPU shades of the shader formulas, 640×360. They are not a rendered page and not a Mac frame. Jordan's M1 Pro has not seen this page. This did not merge and did not push Pages.

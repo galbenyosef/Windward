@@ -147,7 +147,7 @@ Compact working notes. Update, do not grow.
 
 ## Visual polish (foliage, grounding, water LOD, shore rocks)
 
-- Leaf shade (Jordan veg P0): dry leaves rougher (`*1.68`) with near-matte specular (`0.22` vs `1.85`); lower F0; leaf self-shadow in `shade()`; backlit chlorophyll transmission (muted). Leaflet grit/desat/gloss dialed matte. Crown hulls derive leaf/gloss from `leafCells` (thinner edges filter more light, near-zero gloss).
+- Leaf shade: dry leaves stay rough (`*1.68`). Leaf specular in `shade()` is `0.04` and F0 is `0.007` (a coat read as wax). Transmission is rim and back-face chlorophyll, not a yellow body term. Leaflet normals are a soft midrib. Leaf and grass edges thin with a stable uv hash (not the swayed world point, which swam). Crown hulls stay closed: no discard. Submerged leaflets and `fsUwVeg` are thinner (uw alpha about `0.10`–`0.68`). Ocean η and the fog integral are untouched.
 - Wind: leaflet/frond/moss authoring floors sway; tip flutter + bark lean boosted in `meshPlace`.
 - Grass/flowers cast near+island shadows (`shadowGrass` ~3.4× fat + foot plates; collect r>0.12); stronger `plantAO` + contact disks + blade-foot AO.
 - Water: `seaBands` fine fade widened 28→260 m; chop fades on its own distance/footprint with band.x only softening; capillary and chopField keep ranges widened.
