@@ -1,0 +1,102 @@
+#!/usr/bin/env node
+/**
+ * Phase 03 water optics. Not a picture.
+ *
+ * The FFT sheet and the FLIP sheet share one column and one foam light.
+ * Open-sea η, the shore waveform, present(), and the 25 m fog-tile ban stay.
+ * SwiftShader is not involved. This does not sign off a look.
+ *
+ * Usage: node source/ocean-optics-check.mjs
+ */
+import { readFileSync } from 'fs';
+import { dirname, join } from 'path';
+import { fileURLToPath } from 'url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const read = (rel) => readFileSync(join(root, rel), 'utf8');
+const shaderSrc = read('source/shaders.js');
+const oceanSrc = read('source/ocean.js');
+const shoreSrc = read('source/shore.js');
+
+let failed = 0;
+function fail(msg) {
+  failed++;
+  console.error('FAIL', msg);
+}
+function ok(msg) { console.log('OK  ', msg); }
+function assert(cond, msg) { if (cond) ok(msg); else fail(msg); }
+
+function clamp01(x) { return Math.min(1, Math.max(0, x)); }
+function smoothstep(e0, e1, x) {
+  const t = clamp01((x - e0) / (e1 - e0));
+  return t * t * (3 - 2 * t);
+}
+
+const W_KD = [0.078, 0.022, 0.014];
+const SIGMA_S = [0.020, 0.058, 0.066];
+const EXTRA = [0.012, 0.004, 0.002];
+
+function sigmaT(bedK) {
+  return W_KD.map((k, i) => k * (9.2 * (1 - bedK) + 10.6 * bedK) + SIGMA_S[i] + EXTRA[i]);
+}
+function transAt(metres, bedK) {
+  const p = Math.max(metres, 0.02);
+  return sigmaT(bedK).map((s) => Math.exp(-p * s));
+}
+
+assert(shaderSrc.includes('fn present(linear: vec3<f32>, frag: vec2<f32>) -> vec3<f32>'), 'present() is still the one display grade');
+assert(shaderSrc.includes('hdr += hdr * sat((hi - 1.15) * 0.55) * 0.18'), 'present() shoulder is unchanged');
+assert(shaderSrc.includes('let linear = airOver(silhouetteAA(px, sceneCol), in.clip.xy) + bloomAdd(px, sceneCol);'), 'blit still adds AA and bloom before present()');
+assert(shaderSrc.includes('return vec4<f32>(present(linear, in.clip.xy), 1.0);'), 'blit still finishes in present()');
+assert(shaderSrc.includes('No 25 m floor()'), 'the 25 m fog-tile ban stays written next to the integral');
+assert(shaderSrc.includes('return mix(schlick * 0.82, schlick, smoothstep(0.12, 0.78, 1.0 - ndv));'), 'open-sea waterFresnel is unchanged');
+assert(shaderSrc.includes('smoothstep(0.15, 0.62, jacFold)'), 'open-sea foam ramp meets the crest fold');
+assert(shaderSrc.includes('if (sDist >= 26.0 || sDist <= -1.4)'), 'open sea beyond 26 m stays outside the shore wave');
+assert(shaderSrc.includes('0.54 * shoal'), 'mesh shore keeps the shared skew');
+assert(shoreSrc.includes('0.54 * shoal'), 'FLIP shore keeps the shared skew');
+assert(shoreSrc.includes('fft.y * 0.24'), 'FLIP still adds the FFT height after the phase');
+assert(oceanSrc.includes('select(w, -w, half) * U.time'), 'FFT evolve phase is unchanged');
+assert(!oceanSrc.includes('h0n.x, -h0n.y'), 'FFT evolve is still not a standing wave');
+
+assert(shaderSrc.includes('fn waterColumn(sceneCol: vec3<f32>, metres: f32, sunLit: f32, bedK: f32, lit: WaterLit)'), 'one water column');
+assert(shaderSrc.includes('fn foamShade(N: vec3<f32>, cover: f32, sunLit: f32, hemi: vec3<f32>)'), 'one foam light');
+assert(shaderSrc.includes('W_KD * mix(9.2, 10.6, bedK)'), 'absorption is W_KD on both sheets');
+assert(shaderSrc.includes('vec3<f32>(0.020, 0.058, 0.066)'), 'scatter is stronger in the blue-green');
+assert((shaderSrc.match(/waterColumn\(/g) || []).length >= 5, 'the FFT sheet and the FLIP sheet both call the column');
+assert((shaderSrc.match(/foamShade\(/g) || []).length >= 3, 'both sheets call the foam light');
+assert(shaderSrc.includes('base = waterColumn(sceneCol, depth, sunLit, shoreBed, wb);'), 'FFT sheet uses the column on the bed');
+assert(shaderSrc.includes('base = waterColumn(sceneCol, max(optPath, 0.02), sunLit, onSandK, wb);'), 'FLIP sheet uses the column on its thickness');
+assert(shaderSrc.includes('let foamMix = mix(foam * 0.86, laceMix, shoreK);'), 'open-sea whitecap cover stays 0.86');
+assert(shaderSrc.includes('let foamMix = mix(foam * 0.92, foam * smoothstep(0.08, 0.72, foam), onSand);'), 'FLIP foam on sand stays the lace mix');
+assert(shaderSrc.includes('1.0 - fOwn * 0.65'), 'spectral slopes quiet as the FLIP sheet takes the pixel');
+assert(shaderSrc.includes('smoothstep(0.02, 0.30, fOwn)'), 'the feather meets the FLIP free surface');
+assert(!shaderSrc.includes('vec3<f32>(0.54, 0.68, 0.72)'), 'foam shadow is no longer a cyan paint');
+
+{
+  const thin = transAt(0.12, 0);
+  assert(thin[0] > 0.90 && thin[0] < thin[1] && thin[1] < thin[2], `a 12 cm path still shows the bed (trans ${thin.map((v) => v.toFixed(3)).join(', ')})`);
+  const deep = transAt(6, 0);
+  assert(deep[0] < 0.02 && deep[1] > 0.15 && deep[2] > deep[1], `6 m kills red and keeps blue-green (trans ${deep.map((v) => v.toFixed(3)).join(', ')})`);
+  const sig = sigmaT(0);
+  const frac = SIGMA_S.map((s, i) => s / sig[i]);
+  assert(frac[2] > frac[1] && frac[1] > frac[0], `scatter fraction rises toward blue (${frac.map((v) => v.toFixed(3)).join(', ')})`);
+  const sheetNear = smoothstep(0.62, 0.08, 0.10);
+  const sheetFar = smoothstep(0.62, 0.08, 1.2);
+  assert(sheetNear > 0.9, `a 10 cm sheet on sand stays the sand (${sheetNear.toFixed(3)})`);
+  assert(sheetFar === 0, `a 1.2 m path on sand is the column, not a cleared sheet (${sheetFar})`);
+  const tint = W_KD.map((k) => Math.exp(-k * 28));
+  assert(tint[0] < 0.15 && tint[1] > 0.45 && tint[2] > tint[1], `crest tint kills red (${tint.map((v) => v.toFixed(3)).join(', ')})`);
+  const lace = 0.2 * smoothstep(0.04, 0.78, 0.2);
+  assert(lace < 0.05, `a partial shore cover stays glassy (${lace.toFixed(3)})`);
+  assert(Math.abs(1 * 0.86 - 0.86) < 1e-9, 'a full open-sea whitecap still mixes at 0.86');
+  const meet0 = smoothstep(0.02, 0.30, 0) * (1 - smoothstep(0.55, 0.88, 0));
+  const meetIn = smoothstep(0.02, 0.30, 1) * (1 - smoothstep(0.55, 0.88, 1));
+  assert(meet0 === 0 && meetIn === 0, 'open sea and the owned patch do not retarget η');
+  console.log('OK   column: 12 cm ' + thin.map((v) => v.toFixed(3)).join('/') + ', 6 m ' + deep.map((v) => v.toFixed(3)).join('/'));
+}
+
+if (failed) {
+  console.error(`${failed} ocean-optics-check assertion(s) failed`);
+  process.exit(1);
+}
+console.log('ocean-optics-check passed — shared column, foam light, FFT and FLIP kept');

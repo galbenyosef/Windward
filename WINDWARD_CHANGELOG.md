@@ -1,3 +1,30 @@
+## Unreleased — one water column, one foam light (2026-12-05)
+
+Not a visual sign-off. Jordan's M1 Pro has not seen this page. Stills are headless Chrome on SwiftShader (`?read` `__png`, `q=low`, about 460×259). They are not a discrete-GPU accept. `present()` is unchanged and is still the only display grade. The blit still softens the silhouette and adds the linear bloom, then calls `present()` once. Leaf F0 stays **0.007**. The underwater fog integral, including the removed 25 m tiles, is unchanged. Open-sea η is unchanged. The FFT evolve and the FLIP shoreline solver are unchanged. This did not merge and did not push Pages. Rebased on Origin `eb5c365` (shore wash plus the lighting pass).
+
+### What changed
+- The FFT sheet and the FLIP sheet share `waterColumn`. Absorption is `W_KD` (about **9.2** on the open bed, **10.6** on sand) plus a blue-green scatter. A 12 cm path still transmits the bed (**0.914 / 0.969 / 0.977**). At 6 m red is gone and blue-green remains (**0.011 / 0.205 / 0.307**). A sheet thinner than about **0.6 m** on sand stays the sand (transmission floor **0.78, 0.80, 0.76**). A 1.2 m path on sand is the column.
+- Foam on both sheets is `foamShade`: sun on the lit side, sky in shadow, albedo **0.94, 0.95, 0.92**. The old cyan shadow **0.54, 0.68, 0.72** is gone. Cover is unchanged: open-sea whitecaps stay `foam * 0.86`, and FLIP foam on sand stays the lace mix at **0.92**.
+- Crest glow is `exp(-W_KD * 28)` so the same absorption tints the crest (**0.113 / 0.540 / 0.676**). The FLIP glow still only hits an elevated face over open water.
+- In the ownership feather the spectral height meets the FLIP free surface. Open sea and the owned interior do not retarget η. Spectral slopes quiet by `1 - fOwn * 0.65`. Solver foam is taken into the FFT sheet only inside that feather. Far-ocean foam uses the same albedo.
+
+### This run (2026-12-05, evening, America/New_York)
+
+Page SHA-256 `cc7ecad8feddc54467962c80651ea51348d1b17144264e9d4aedef8354ad57b6`. Build id `1edb0433dbb4a37c`. `criticalGzip` **234.1 KiB** (warn at 220, target 250, cap 1024). Caps were not raised. Status `warn`. `pageGzip` **262.3 KiB**. `pageBrotli` **220.7 KiB**.
+
+| Gate | Result |
+| --- | --- |
+| `node source/ocean-optics-check.mjs` | passed. Column, sheet, crest tint, lace, and the feather locks above |
+| `node source/ocean-check.mjs` | passed. Travel corr **0.861**, whitecap **1.60%**, shore RMSE **0.127 → 0**. Open-sea η at t=0 unchanged |
+| `node source/light-check.mjs` | passed. Fresnel, penumbra, bloom, `present()`, leaf F0, 25 m fog ban |
+| `node source/underwater-check.mjs` | passed. Look-up fog is not 25 m cells |
+| `node source/wgsl-gate.mjs` | STATIC OK, LOAD OK `playing:true`. Ready **5,062 ms**. Pipelines **5,033 ms**. Device-loss `attempts: 1`. SwiftShader |
+| `node source/health-gate.mjs` | **21/21** (adds `ocean-optics-check.mjs`) |
+| `node source/budget-gate.mjs` | passed, `status=warn`. Caps not raised |
+| `node source/security-gate.mjs` | passed |
+
+Headless Chrome on SwiftShader returned three `__png` frames at 460×259 (`q=low`, `?read`, frame 8): Palm Beach, offshore, and the lagoon shallows. Each sat on `copyTextureToBuffer` for a few minutes before `mapAsync` finished. That is not a look accept.
+
 ## Unreleased — ?perf drain bound and pass timestamps (2026-12-05)
 
 Not a visual sign-off. No shader, ocean, terrain, or foliage edit. `present()` is untouched. Leaf F0 and the underwater fog integral, including the removed 25 m tiles, are untouched. No Pages push. SwiftShader is a software renderer. The 752 ms figure below is the drain cap, not a frame time and not a GPU time.
