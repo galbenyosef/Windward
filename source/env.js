@@ -445,23 +445,42 @@ function envWindAt(x, z) {
   const g = _n2(_f(px * _f(0.018)), _f(pz * _f(0.018))) * 0.6 + _n2(_f(_f(px * _f(0.07)) + 7), _f(_f(pz * _f(0.07)) + 3)) * 0.4;
   return env.speed * (1 + (g * g * 2.6 - 0.7) * env.gust);
 }
-// Metres a crown moves. plantLeanFromV + plantShift, so a perched animal rides that branch.
-function envCrownShift(x, z, scale, expo, soft, sway, time, ph) {
-  const v = envWindAt(x, z) * expo;
+// Same travelling gust as WGSL windPhase. Swell, then the shorter crest.
+function envWindPhase(x, z, time) {
+  const px = _f(_f(x) - _f(env.gustOff[0])), pz = _f(_f(z) - _f(env.gustOff[1]));
+  const dirx = env.wx0, dirz = env.wz0;
+  const along = _f(_f(px * dirx) + _f(pz * dirz));
+  const across = _f(_f(px * -dirz) + _f(pz * dirx));
+  const travel = _f(time * (0.42 + 0.045 * env.speed));
+  return [
+    _f(_f(_f(along * 0.034) - _f(travel * 0.28)) + _f(across * 0.004)),
+    _f(_f(_f(along * 0.16) + _f(across * 0.035)) - travel)
+  ];
+}
+// plantLeanFromV at a full crest (frontK 1). The shader eases the short crest
+// out with distance; a perched animal is beside the branch, so it rides the full gust.
+function envGustLean(x, z, scale, soft, v, ph, time, frontK) {
   const id = _fr(_f(_f(_f(x) * _f(0.137)) + _f(_f(z) * _f(0.291))));
   const sat = soft < 0 ? 0 : soft > 1 ? 1 : soft;
+  const fk = frontK < 0 ? 0 : frontK > 1 ? 1 : frontK;
   const stiff = 0.55 + 0.8 * sat;
   const vv = v * v;
   const push = vv * 0.011 / (1 + vv * 0.012) * stiff;
-  const rate = (1.35 + 0.9 * id) / (Math.sqrt(Math.max(scale, 0.3)) * (0.75 + 0.5 * sat));
-  const rock = Math.sin(time * rate + id * 40) * 0.45 + Math.sin(time * rate * 0.37 + id * 11) * 0.25;
-  const rb = rate * 2.6 + 0.5;
-  const bough = Math.sin(time * rb + ph + id * 17) * 0.3 + Math.sin(time * rb * 1.71 + ph * 1.9 + id * 29) * 0.16;
-  const side = Math.sin(time * rb * 0.83 + ph * 1.4 + id * 7) * 0.26;
-  const along = push * (0.75 + rock + bough);
-  const across = push * (0.3 * Math.sin(time * rate * 0.61 + id * 23) + side);
+  const phs = envWindPhase(x, z, time);
+  const lag = Math.sqrt(Math.max(scale, 0.3)) * 0.42;
+  const crest = Math.sin(phs[0] - lag);
+  const gust = Math.sin(phs[1] - lag * 1.65);
+  const nick = Math.sin(phs[1] * 0.5 + id * 1.8);
+  const along = push * (0.78 + crest * 0.46 + gust * 0.26 * fk + nick * 0.07 * fk);
+  const side = Math.cos(phs[0] * 0.81 - lag + ph) * 0.22 + Math.sin(phs[1] + id * 1.1) * 0.08 * fk;
+  return [along, push * side];
+}
+// Metres a crown moves. plantLeanFromV + plantShift, so a perched animal rides that branch.
+function envCrownShift(x, z, scale, expo, soft, sway, time, ph) {
+  const v = envWindAt(x, z) * expo;
+  const L = envGustLean(x, z, scale, soft, v, ph, time, 1);
   const wx = env.wx0, wz = env.wz0;
-  const dx = wx * along - wz * across, dz = wz * along + wx * across;
+  const dx = wx * L[0] - wz * L[1], dz = wz * L[0] + wx * L[1];
   return [dx * sway * 1.15, -Math.hypot(dx, dz) * sway * sway * 0.28, dz * sway * 1.15];
 }
 function envLabel() {

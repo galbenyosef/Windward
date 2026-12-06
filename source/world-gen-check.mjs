@@ -99,6 +99,10 @@ for (const p of points) {
   masks.push([e.moist, e.shade, e.nearWater, e.beachEdge, e.jungle, e.cluster].map((v) => v.toFixed(12)).join(','));
 }
 check('forest mask and eco prefs match', masks.join(';') === maskExpect.join(';'));
+check('open ground is unsheltered', ctx.windShelter(1, 1.2, 1.2) === 0);
+check('a rise upwind shelters', ctx.windShelter(1, 8, 2) === 1);
+check('shelter saturates', ctx.windShelter(1, 40, 40) === 1);
+check('a lower upwind slope does not shelter', ctx.windShelter(4, 4.5, 4.2) === 0);
 
 const sc = new ctx.Scatter();
 const id = sc.proto([ctx.makePalm(3, 0), ctx.makePalm(3, 1)], 10.5, [95, 240], [70, 210]);

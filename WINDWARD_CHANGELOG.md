@@ -1,3 +1,27 @@
+## Unreleased — one gust through the vegetation (2026-12-05)
+
+Not a visual sign-off. Headless Chrome on SwiftShader is not Jordan's GPU. This did not merge and did not push Pages. Rebased on Origin `eb5c365` (shore wash, then softer shadows and bloom). Leaf F0 stays **0.007**, leaf spec gain stays **0.04**, crown gloss stays **0**. `windAt` speed is the same expression. Ocean η and the underwater fog integral were not edited. `present()` is still the only display grade.
+
+### What changed
+- Grass, crowns, shadows, and a perched animal share one travelling gust (`windPhase` / `envWindPhase`) in the same frame as `windAt`. A row across the trades leans together. The crest arrives downwind later. Taller crowns lag that crest. A plant id only nicks the phase.
+- The short crest fades from 32 m to 96 m. Leaf flutter and tip sway are the close band, 16–58 m, and they ride that same crest. `grassGust` is the bend for both the blade and its shadow.
+- Lee of the placement trades (`windShelter`, heading 0.36) thickens the meadow and adds a seeded fern and shrub pocket. The palm row and the forest RNG are untouched.
+
+### This run (2026-12-05, evening, America/New_York)
+
+Rebased on Origin `eb5c365`. Page SHA-256 `229fdf0082035c6abd68f294fcd12fe8df7ba691a6877d8724d4ce80fb78e5d0`. Build id `18b63d4288bd0da9`. `criticalGzip` **234.5 KiB** (was **233.9** on `eb5c365`; warn at 220, target 250, cap 1024). Caps were not raised. Status `warn`.
+
+| Gate | Result |
+| --- | --- |
+| `node source/wind-check.mjs` | passed. Speed field unchanged. Crosswind crowns agree. Short crest drops with distance. |
+| `node source/world-gen-check.mjs` | passed. Shelter locks hold. Mesh bytes unchanged. |
+| `node source/light-check.mjs` | passed. Leaf F0 0.007. `present()` still the one grade. Penumbra and bloom numbers hold. |
+| `node source/ocean-check.mjs` | passed. Open-sea η unchanged. |
+| `node source/budget-gate.mjs` | passed, `status=warn`. `criticalGzip` **234.5 KiB** |
+| `node source/wgsl-gate.mjs` | STATIC OK, LOAD OK `playing:true`. Ready **4,999 ms**. Pipelines **4,972 ms**. Device-loss `attempts: 1`. SwiftShader |
+
+Beach stills are headless SwiftShader, 345×194, `q=low`, `shot=1&vp=1`, clear, 16.5 h. Before is `eb5c365` (`9d611687…`). After is this page. Mean absolute difference 7.91 / 255, 26.5% of pixels moved by more than 8, green pixels 16.96. The headland frame (`vp=7`) reached `playing` and stayed on `copyTextureToBuffer` until the 420 s read timeout, so that view has no still. These frames are not a discrete-GPU sign-off.
+
 ## Unreleased — one water column, one foam light (2026-12-05)
 
 Not a visual sign-off. Jordan's M1 Pro has not seen this page. Stills are headless Chrome on SwiftShader (`?read` `__png`, `q=low`, about 460×259). They are not a discrete-GPU accept. `present()` is unchanged and is still the only display grade. The blit still softens the silhouette and adds the linear bloom, then calls `present()` once. Leaf F0 stays **0.007**. The underwater fog integral, including the removed 25 m tiles, is unchanged. Open-sea η is unchanged. The FFT evolve and the FLIP shoreline solver are unchanged. This did not merge and did not push Pages. Rebased on Origin `eb5c365` (shore wash plus the lighting pass).

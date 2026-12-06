@@ -1191,6 +1191,22 @@ fn windAt(xz: vec2<f32>) -> f32 {
   let g = n2(p * 0.018) * 0.6 + n2(p * 0.07 + vec2<f32>(7.0, 3.0)) * 0.4;
   return F.wind.z * (1.0 + (g * g * 2.6 - 0.7) * F.wind.w);
 }
+// One gust, in the same advected frame as windAt. x is the long swell the
+// whole grove shares; y is the shorter crest that arrives a moment later.
+// Both travel with the trades, so a row across the wind leans together.
+fn windPhase(xz: vec2<f32>) -> vec2<f32> {
+  let p = xz - F.windOff.zw;
+  let dir = F.wind.xy;
+  let along = dot(p, dir);
+  let across = p.x * -dir.y + p.y * dir.x;
+  let travel = F.time * (0.42 + 0.045 * F.wind.z);
+  return vec2<f32>(along * 0.034 - travel * 0.28 + across * 0.004, along * 0.16 + across * 0.035 - travel);
+}
+// Far crowns keep the swell and drop the short crest, so a distant treeline
+// waves as one shape instead of shimmering.
+fn windFront(dist: f32) -> f32 {
+  return 1.0 - smoothstep(32.0, 96.0, dist);
+}
 fn seaCurrent(xz: vec2<f32>) -> vec2<f32> {
   let trades = F.wind.xy * (0.35 + 0.08 * F.wind.z);
   let swirl = vec2<f32>(
@@ -1217,12 +1233,17 @@ fn plantLeanFromV(at: vec2<f32>, scale: f32, soft: f32, v: f32, ph: f32) -> vec4
   let id = fract(at.x * 0.137 + at.y * 0.291);
   let stiff = mix(0.55, 1.35, sat(soft));
   let push = v * v * 0.011 / (1.0 + v * v * 0.012) * stiff;
-  let rate = (1.35 + 0.9 * id) / (sqrt(max(scale, 0.3)) * mix(0.75, 1.25, sat(soft)));
-  let rock = sin(F.time * rate + id * 40.0) * 0.45 + sin(F.time * rate * 0.37 + id * 11.0) * 0.25;
-  let rb = rate * 2.6 + 0.5;
-  let bough = sin(F.time * rb + ph + id * 17.0) * 0.3 + sin(F.time * rb * 1.71 + ph * 1.9 + id * 29.0) * 0.16;
-  let side = sin(F.time * rb * 0.83 + ph * 1.4 + id * 7.0) * 0.26;
-  return vec4<f32>(push * (0.75 + rock + bough), push * (0.3 * sin(F.time * rate * 0.61 + id * 23.0) + side), v, id);
+  let phs = windPhase(at);
+  let frontK = windFront(length(at - F.camPos.xz));
+  // Taller crowns trail the same crest. A plant id only nicks the phase,
+  // so neighbours stay in the wave instead of each keeping a private clock.
+  let lag = sqrt(max(scale, 0.3)) * 0.42;
+  let crest = sin(phs.x - lag);
+  let gust = sin(phs.y - lag * 1.65);
+  let nick = sin(phs.y * 0.5 + id * 1.8);
+  let along = push * (0.78 + crest * 0.46 + gust * 0.26 * frontK + nick * 0.07 * frontK);
+  let side = cos(phs.x * 0.81 - lag + ph) * 0.22 + sin(phs.y + id * 1.1) * 0.08 * frontK;
+  return vec4<f32>(along, push * side, v, id);
 }
 fn plantLean(at: vec2<f32>, scale: f32, expo: f32, soft: f32, ph: f32) -> vec4<f32> {
   return plantLeanFromV(at, scale, soft, windAt(at) * expo, ph);
@@ -1232,16 +1253,30 @@ fn plantShift(L: vec2<f32>, sway: f32) -> vec3<f32> {
   return vec3<f32>(d.x * sway * 1.15, -length(d) * sway * sway * 0.28, d.y * sway * 1.15);
 }
 fn tipSway(at: vec2<f32>, h: f32) -> vec2<f32> {
-  let ph = dot(at, vec2<f32>(0.031, 0.017));
+  let phs = windPhase(at);
   let hh = min(max(h, 0.0), 4.2);
-  // Equivalent envelopes without three pow() — hh in [0,4.2].
-  let a0 = 0.006 * hh * (0.97 + 0.03 * hh);
-  let a1 = 0.007 * hh * (0.92 + 0.08 * hh);
-  let a2 = 0.0028 * hh * (0.85 + 0.15 * hh);
-  let t = F.time;
-  return a0 * vec2<f32>(sin(t * 0.22 + ph), cos(t * 0.18 + ph * 1.2))
-    + a1 * vec2<f32>(sin(t * 0.55 + ph + hh * 0.09), cos(t * 0.42 + ph * 1.3 + hh * 0.07))
-    + a2 * vec2<f32>(sin(t * 1.35 + ph * 2.8 + hh * 0.28), cos(t * 1.1 + ph * 2.0 + hh * 0.22));
+  let a = 0.012 * hh * (0.9 + 0.08 * hh);
+  let dir = F.wind.xy;
+  let along = sin(phs.y + hh * 0.17);
+  return dir * (a * along) + vec2<f32>(-dir.y, dir.x) * (a * 0.32 * cos(phs.x * 0.8 + hh * 0.05));
+}
+// Grass and its shadow ask this once. Bend is the shared gust; the short
+// shiver is only the near blades, and it is the same crest, not a new clock.
+fn grassGust(at: vec2<f32>, uvY: f32) -> vec3<f32> {
+  let v = windAt(at);
+  let id = fract(at.x * 0.731 + at.y * 0.417);
+  let phs = windPhase(at);
+  let dist = length(at - F.camPos.xz);
+  let frontK = windFront(dist);
+  let near = 1.0 - smoothstep(12.0, 40.0, dist);
+  let roll = sin(phs.x) * 0.62 + sin(phs.y) * 0.38 * frontK;
+  let nick = sin(phs.y * 0.5 + id * 1.6) * 0.1 * frontK;
+  var bend = v * v * 0.02 * (0.9 + 0.5 * roll + nick);
+  bend = bend + sin(phs.y * 2.2 + id * 0.7 + uvY * 1.4) * 0.022 * v * max(uvY, 0.0) * near;
+  bend = bend / (1.0 + 0.6 * abs(bend));
+  let yaw = sin(phs.x) * 0.07 + (id - 0.5) * 0.05 * frontK;
+  let dir = normalize(F.wind.xy + vec2<f32>(-F.wind.y, F.wind.x) * yaw);
+  return vec3<f32>(dir, bend);
 }
 fn meshPlaceLean(in: MeshIn) -> vec3<f32> {
   var w = spinY(in.p * vec3<f32>(in.i1.x, in.i1.x * in.i1.y, in.i1.x), in.i0.w) + in.i0.xyz;
@@ -1280,7 +1315,8 @@ fn meshPlace(in: MeshIn) -> vec3<f32> {
     return w;
   }
   let dist = length(in.i0.xyz - F.camPos);
-  let nearW = 1.0 - smoothstep(35.0, 120.0, dist);
+  // Close-up only. Past this the shared gust in plantLean is the whole motion.
+  let gustNear = 1.0 - smoothstep(16.0, 58.0, dist);
   let off = w.xz - in.i0.xz;
   let L = plantLean(in.i0.xz, in.i1.x, windExpo(in.i1.z), in.i1.w, boughAt(off));
   let v = L.z;
@@ -1288,27 +1324,29 @@ fn meshPlace(in: MeshIn) -> vec3<f32> {
   let k = i32(in.n.w + 0.5);
   var along = L.x;
   var across = L.y;
-  if (k == 2 && nearW > 0.02) {
-    // Without that every leaf of a plant fluttered in step.
+  if (k == 2 && gustNear > 0.02) {
+    // Same crest as the crown, with a tip offset so one leaf is not a copy of the next.
     let tip = sat(in.uv.y);
-    let ph = F.time * (1.65 + 0.5 * v) + id * 19.0 + in.i2.w * 11.0 + in.uv.y * 2.4 + abs(in.uv.x) * 0.15
-      + dot(off, vec2<f32>(2.1, 1.6));
-    let fl = (sin(ph) + 0.35 * sin(ph * 2.15 + 1.1))
-      * (0.0024 + 0.004 * v) * tip * tip * nearW * select(1.0, 0.12, in.uv.y < -0.5);
+    let phs = windPhase(in.i0.xz);
+    let ph = phs.y + id * 0.55 + in.i2.w * 0.35 + in.uv.y * 1.15 + abs(in.uv.x) * 0.12
+      + dot(off, vec2<f32>(1.4, 1.1));
+    let fl = (sin(ph) + 0.35 * sin(ph * 2.05 + 0.7))
+      * (0.0022 + 0.0036 * v) * tip * tip * gustNear * select(1.0, 0.12, in.uv.y < -0.5);
     along += fl;
-    across += fl * 0.48 * cos(ph * 0.68 + 0.5);
-  } else if (k == 3 && nearW > 0.02) {
-    along += sin(F.time * (1.3 + 0.38 * id) + id * 7.0) * 0.005 * v * nearW;
-    across += sin(F.time * (0.8 + 0.32 * id) + id * 5.0) * 0.003 * v * nearW;
+    across += fl * 0.42 * cos(ph * 0.7 + 0.4);
+  } else if (k == 3 && gustNear > 0.02) {
+    let phs = windPhase(in.i0.xz);
+    along += sin(phs.y + id * 2.0) * 0.004 * v * gustNear;
+    across += sin(phs.x + id * 1.3) * 0.0024 * v * gustNear;
   } else if (k == 1) {
     along *= 0.38; across *= 0.38;
   }
   var out = w + plantShift(vec2<f32>(along, across), in.c.w);
-  if ((k == 2 || k == 3 || (k == 0 && in.c.w > 0.05)) && nearW > 0.02) {
+  if ((k == 2 || k == 3 || (k == 0 && in.c.w > 0.05)) && gustNear > 0.02) {
     let tipK = select(sat(in.uv.y) * sat(in.uv.y), 0.65, k != 2);
     let h = min(max(out.y - in.i0.y, 0.0), 4.5) * (0.35 + 0.65 * sat(in.c.w * 6.0));
     let tw = tipSway(in.i0.xz + vec2<f32>(id * 3.1, id * 1.7), h)
-      * mix(0.3, 0.58, sat(v / 7.0)) * tipK * nearW;
+      * mix(0.3, 0.58, sat(v / 7.0)) * tipK * gustNear;
     out.x += tw.x; out.z += tw.y;
     out.y -= (abs(tw.x) + abs(tw.y)) * 0.1;
   }
@@ -1434,12 +1472,9 @@ fn crownBlocks(rest: vec3<f32>, seed: f32) -> bool {
     var ph = 0.0;
     var dir = vec2<f32>(1.0, 0.35);
     if (weed < 0.5) {
-      let v = windAt(inst.xy);
-      let id = fract(inst.x * 0.731 + inst.y * 0.417);
-      let roll = sin(dot(inst.xy, F.wind.xy) * 0.8 - F.time * (1.4 + 0.3 * v) + id * 1.2);
-      ph = v * v * 0.02 * (0.85 + 0.5 * roll);
-      ph = ph / (1.0 + 0.6 * abs(ph));
-      dir = normalize(F.wind.xy + vec2<f32>(-F.wind.y, F.wind.x) * (id - 0.5) * 0.5);
+      let g = grassGust(inst.xy, uv.y);
+      dir = g.xy;
+      ph = g.z;
       let bend = ph * sqrt(max(uv.y, 0.0)) * lp.y;
       w.y -= bend * bend * 0.5 / max(lp.y, 0.02);
       w.x += bend * dir.x;
@@ -1766,20 +1801,13 @@ struct GrassV {
   let ground = sampleField(vec2<f32>(inst.x, inst.y)).x;
   if (weed < 0.5) { lp.y *= 0.3 + 0.7 * smoothstep(0.12, 1.45, ground); }
   var w = vec3<f32>(inst.x + x, ground + lp.y, inst.y + z);
-  var ph = sin(F.time * 0.5 + inst.x * 0.031 + inst.y * 0.017) * 0.7
-    + 0.35 * sin(F.time * 1.3 + inst.x * 0.09 + inst.y * 0.07);
+  var ph = 0.0;
   var dir = vec2<f32>(1.0, 0.35);
-  var bend = ph * pow(max(uv.y, 0.0), 1.25) * 0.78;
+  var bend = 0.0;
   if (weed < 0.5) {
-    let v = windAt(inst.xy);
-    let id = fract(inst.x * 0.731 + inst.y * 0.417);
-    // and every blade shivers on top of it.
-    let roll = sin(dot(inst.xy, F.wind.xy) * 0.8 - F.time * (1.4 + 0.3 * v) + id * 1.2);
-    ph = v * v * 0.02 * (0.85 + 0.5 * roll + 0.25 * sin(F.time * (2.1 + 1.6 * id) + id * 30.0))
-      + sin(F.time * (5.2 + 3.2 * id) + id * 50.0) * 0.035 * v * uv.y
-      + sin(F.time * (9.5 + 4.0 * id) + id * 17.0) * 0.012 * v * uv.y * uv.y;
-    ph = ph / (1.0 + 0.6 * abs(ph));
-    dir = normalize(F.wind.xy + vec2<f32>(-F.wind.y, F.wind.x) * (id - 0.5) * 0.5);
+    let g = grassGust(inst.xy, uv.y);
+    dir = g.xy;
+    ph = g.z;
     bend = ph * sqrt(max(uv.y, 0.0)) * lp.y;
     w.y -= bend * bend * 0.5 / max(lp.y, 0.02);
   } else {

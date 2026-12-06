@@ -785,6 +785,16 @@ function ecoPrefs(x, z, h, sl) {
   const jungle = clusterField(x, z) * smooth01(0.9, 3.5, h) * (1 - smooth01(0.45, 0.9, sl));
   return { moist, shade, nearWater, beachEdge, jungle, cluster: clusterField(x, z) };
 }
+// 0 on open ground, 1 when the ground upwind stands well above this point.
+// upNear / upFar are heights 16 m and 36 m toward the placement trades (heading 0.36).
+function windShelter(h, upNear, upFar) {
+  let lee = (upNear - h - 1.2) / 16;
+  const far = (upFar - h - 1.2) / 36;
+  if (far > lee) lee = far;
+  if (lee < 0) lee = 0;
+  lee *= 3.2;
+  return lee > 1 ? 1 : lee;
+}
 
 // A limb: tapering wood. Cross-section is oval with a spiral flute.
 // flare above ~1.5 climbs as four buttress lobes; below that it is a short root swell.

@@ -2296,6 +2296,33 @@ async function main() {
     const uwVegScatter = new Scatter();
     if (typeof plantUnderwaterWorld === 'function') plantUnderwaterWorld(world, scatter, uwVegScatter, reef, q);
     uwVegScatter.finish();
+    // Lee pockets along the placement trades. Own seed, so the palm row and the forest stay put.
+    {
+      const leeRnd = seeded(91004);
+      const leeN = Math.max(8, (q.broad * 0.22) | 0);
+      let nSh = 0, nFe = 0;
+      for (let i = 0; i < leeN * 48 && (nSh < leeN || nFe < leeN); i++) {
+        const x = (leeRnd() - 0.5) * 420;
+        const z = (leeRnd() - 0.5) * 360;
+        const h = fieldSample(world, x, z);
+        const sl = fieldSlope(world, x, z);
+        if (h < 0.85 || h > 11 || sl > 0.36) continue;
+        if (Math.hypot(x - beach.x, z - beach.z) < clearR) continue;
+        const shelter = windShelter(h, fieldSample(world, x - 0.94 * 16, z - 0.35 * 16), fieldSample(world, x - 0.94 * 36, z - 0.35 * 36));
+        if (shelter < 0.28) continue;
+        const eco = ecoPrefs(x, z, h, sl);
+        const tint = [0.82 + leeRnd() * 0.22, 0.88 + leeRnd() * 0.16, 0.76 + leeRnd() * 0.2];
+        if (nFe < leeN && eco.moist > 0.32 && h > 1.3) {
+          const fsc = 1.05 + leeRnd() * 0.9, fsy = 0.6 + leeRnd() * 0.4;
+          scatter.add(pick(fernIds, x, z), x, stemY(x, z, h, 0.06 * fsc * fsy), z, leeRnd() * 6.28, fsc, tint, fsy, 0.9 + leeRnd() * 0.35, leeRnd());
+          nFe++;
+        } else if (nSh < leeN && h < 5.2) {
+          const ssc = 1.3 + leeRnd() * 1.4, ssy = 0.7 + leeRnd() * 0.45;
+          scatter.add(pick(shrubIds, x, z), x, stemY(x, z, h, 0.1 * ssc * ssy), z, leeRnd() * 6.28, ssc, tint, ssy, 0.85 + shelter * 0.3, leeRnd());
+          nSh++;
+        }
+      }
+    }
     // How open each plant stands to the trade wind: full on the windward shore, less in the
     // lee of high ground, and less again for the small things under the forest.
     for (let o = 0; o < scatter.data.length; o += ISTRIDE) {
@@ -2360,6 +2387,10 @@ async function main() {
       const fine = vnoise(w[0] * 0.09 + 4, w[1] * 0.09);
       const under = forestMask(x, z, h, sl);
       const eco = ecoPrefs(x, z, h, sl);
+      let shelter = 0;
+      if (h > 0.5 && h < 8 && sl < 0.4) {
+        shelter = windShelter(h, fieldSample(world, x - 0.94 * 16, z - 0.35 * 16), fieldSample(world, x - 0.94 * 36, z - 0.35 * 36));
+      }
       let d = 0;
       if (h > 0.12 && h < 1.7 && sl < 0.34) {
         // Dune fringe follows height, so blades thin out onto open sand instead of a ring.
@@ -2375,6 +2406,8 @@ async function main() {
         if (under > 0.5 && eco.cluster < 0.28) meadow *= 0.15 + eco.cluster;
         d = Math.max(d, meadow);
       }
+      // The lee of a rise holds a thicker meadow. The open trades stay the dune fringe above.
+      if (shelter > 0.2) d = Math.max(d, smooth01(0.16, 0.48, patch) * (0.25 + 0.75 * shelter) * (1 - under * 0.4));
       return Math.min(1, d);
     };
     for (let i = 0; i < q.grass * 14 && grassList.length / 4 < q.grass; i++) {
