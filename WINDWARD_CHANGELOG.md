@@ -1,3 +1,25 @@
+## Unreleased — multi-scale terrain materials (2026-12-05)
+
+Not a visual sign-off. Rebased on Origin `eb5c365` after the shore sheet (`a7e60d6`) and the shadow/bloom pass. `present()` is that commit's function and is still the only display grade. The swash sheet (`washFilm`, `washDamp`, the clear-water tongue) is unchanged. Leaf F0 stays **0.007**. The underwater fog integral and the removed 25 m tiles are unchanged. The coast heightfield and its seeds are unchanged. No Pages push.
+
+No page frame from this machine. Headless Chrome on SwiftShader reached `playing:true`. A swapchain present destroys the device. `?read` reaches `__stage=copy`, then `mapAsync` does not resolve. That is the same stall as the lighting pass. Jordan's GPU has not seen this page.
+
+### What changed
+- Sand, soil, moss, and cliff rock are domain-warped value noise: broad provinces, mid crumbs and ripples, fine grain, and a close micro grain. No textures.
+- Dry backshore stays warm. A ragged capillary fringe follows `dampLine`. Saturated sand below that line darkens warm. The moving tongue above the tide line is still the swash sheet.
+- Cliff faces get near-horizontal beds (basalt, a thin iron seam, pale tuff) and two joint sets, in colour and in the slope normal. Softer beds take moss where they still face the sky. Mid slopes pick up talus of the same rock. Forest-floor moss is a cushion, not a flat tint. A second wind ripple and a non-square coarse grain sit on the dry sand.
+
+### This run (2026-12-05, evening, America/New_York)
+
+Page SHA-256 `5555fb71559b1895868073c2bebe538c6cd773557c15c83f3ca3d5504d8b0c61`. Build id `f32d9634098c6d5f` (FNV-1a). `criticalGzip` **234.8 KiB** (was **233.9** on `eb5c365`; warn at 220, target 250, cap 1024). Caps were not raised. Status `warn`. Parent page SHA-256 `9d61168797141e5f8e5345a1ce4edad1bf65f0d7f3fbca762f469b8269f7cb39`.
+
+| Gate | Result |
+| --- | --- |
+| `node source/build.mjs` | exit 0, id `f32d9634098c6d5f` |
+| `node source/terrain-zone-check.mjs` | passed. Open sea, wreck hollows, high ground, and the wet strand unchanged (max abs **4.48e-10**) |
+| `node source/light-check.mjs` | passed. `present()` still the one grade. Blit still finishes in `present()`. Leaf F0 **0.007**. 25 m fog-tile ban stays |
+| `node source/wgsl-gate.mjs` | STATIC OK, LOAD OK `playing:true`. Ready **5,270 ms**. Pipelines **5,243 ms**. Terrain pipe **5,236 ms**. Device-loss `attempts: 1`. SwiftShader |
+
 ## Unreleased — shadows, silhouette AA, linear bloom (2026-12-05)
 
 Not a visual sign-off. `present()` is unchanged and is still the only display grade. This pass does not add an exposure or a tone curve. Leaf F0 stays **0.007**. The underwater fog integral, including the removed 25 m tiles, is unchanged. No Pages push.

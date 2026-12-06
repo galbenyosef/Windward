@@ -748,35 +748,68 @@ fn sandRelief(p: vec2<f32>, foot: f32) -> f32 {
   let warp = n2(p * 0.4) * 3.0 + n2(p * 1.7 + vec2<f32>(7.0, 2.0)) * 0.8;
   let rip = sin(dot(p, vec2<f32>(0.83, 0.56)) * 46.0 + warp * 5.0);
   h += rip * 0.0035 * smoothstep(0.45, 0.7, n2(p * 0.19 + vec2<f32>(3.0, 8.0))) * sat(1.4 - foot * 28.0);
+  // A second wind set, not a harmonic of the first, so the dry sand is not one comb.
+  let rip2 = sin(dot(p, vec2<f32>(-0.37, 0.93)) * 28.0 + n2(p * 0.63 + vec2<f32>(2.0, 9.0)) * 3.4);
+  h += rip2 * 0.0024 * sat(1.35 - foot * 18.0);
   h += (n2(p * 31.0) - 0.5) * 0.006 * sat(1.4 - foot * 70.0);
   return h;
 }
-// Warped macro / mid / fine break-up so sand, turf and rock do not tile.
-fn grain3(p: vec2<f32>) -> vec3<f32> {
-  let w = n2(p * 0.11);
-  let q = p + vec2<f32>(w, n2(p * 0.11 + vec2<f32>(4.7, 1.3))) * 2.8;
-  return vec3<f32>(n2(q * 0.29), n2(q * 1.35), n2(q * 5.6));
+// Domain-warped scales. macro ~12 m, mid ~1.4 m, fine ~18 cm, micro ~5 cm.
+// The second sample is rotated so a cell is not a world-aligned square.
+fn geoScales(xz: vec2<f32>) -> vec4<f32> {
+  let w = n2(xz * 0.07);
+  let q = xz + vec2<f32>(w, n2(xz * 0.07 + vec2<f32>(5.2, 1.9))) * 6.0;
+  let r = vec2<f32>(q.x * 0.78 + q.y * 0.63, -q.x * 0.63 + q.y * 0.78);
+  let broad = n2(q * 0.08) * 0.62 + n2(r * 0.05 + vec2<f32>(3.0, 1.0)) * 0.38;
+  let mid = n2(q * 0.72) * 0.55 + n2(r * 0.41 + vec2<f32>(2.0, 8.0)) * 0.45;
+  let fine = n2(q * 5.5) * 0.6 + n2(r * 3.3 + vec2<f32>(1.4, 6.0)) * 0.4;
+  let micro = n2(q * 18.0) * 0.5 + n2(r * 11.0 + vec2<f32>(7.0, 2.0)) * 0.5;
+  return vec4<f32>(broad, mid, fine, micro);
+}
+// Near-horizontal beds, two joint sets. x = band 0..1, y = joint, z = softer bed.
+fn strataJoint(xz: vec2<f32>, y: f32) -> vec3<f32> {
+  let warp = n2(xz * 0.19);
+  let band = fract(y * 0.85 + warp * 0.55 + n2(xz * 0.07 + vec2<f32>(2.0, 9.0)) * 0.22);
+  let along = xz.x * 0.62 + xz.y * 0.78;
+  let across = -xz.x * 0.48 + xz.y * 0.88;
+  let j1 = abs(fract(along * 0.23 + warp * 1.6) - 0.5);
+  let j2 = abs(fract(across * 0.41 + warp * 0.8) - 0.5);
+  let joint = sat(smoothstep(0.045, 0.012, j1) + smoothstep(0.03, 0.008, j2));
+  let soft = sin(y * 4.8 + warp * 2.2) * 0.5 + 0.5;
+  return vec3<f32>(band, joint, soft);
 }
 fn terrainAlbedo(xz: vec2<f32>, y: f32, n: vec3<f32>) -> vec3<f32> {
   let slope = sat(1.0 - n.y);
-  let rock = smoothstep(0.5, 0.82, slope) * smoothstep(1.2, 5.0, y);
+  // Steep faces are cliff. Mid slopes pick up a talus of the same rock, not a new mesh.
+  let cliff = smoothstep(0.42, 0.72, slope) * smoothstep(0.8, 3.5, y);
+  let g = geoScales(xz);
+  let talus = smoothstep(0.16, 0.32, slope) * (1.0 - smoothstep(0.5, 0.72, slope))
+    * smoothstep(0.38, 0.66, g.y) * smoothstep(0.45, 2.4, y);
+  let rock = sat(cliff + talus * 0.82);
   var sandW = smoothstep(2.5, 0.25, y) * (1.0 - rock);
   // below the waterline the bottom is sand unless it is steep
   if (y < 0.3) { sandW = max(sandW, 1.0 - rock); }
   let grassW = sat(1.0 - rock - sandW);
-  let g = grain3(xz);
   // Cream coral sand, ochre pockets, dark mineral streaks. Same tropical beach.
   var sandC = mix(vec3<f32>(0.78, 0.69, 0.52), vec3<f32>(0.54, 0.46, 0.32), g.x * 0.62 + g.y * 0.24);
   sandC = mix(sandC, vec3<f32>(0.3, 0.27, 0.22), smoothstep(0.58, 0.82, g.x) * smoothstep(0.28, 0.62, g.y) * 0.58);
   sandC = mix(sandC, vec3<f32>(0.88, 0.8, 0.66), smoothstep(0.7, 0.9, g.y) * 0.3);
   sandC = mix(sandC, sandC * vec3<f32>(1.12, 0.9, 0.84), smoothstep(0.74, 0.92, g.z) * 0.26);
-  let wash = sin(dot(xz, vec2<f32>(0.42, 0.07)) + g.x * 4.0);
-  sandC *= 0.9 + 0.07 * wash + 0.06 * (g.z - 0.5);
-  let damp = 1.0 - smoothstep(-0.04, 0.05, y - dampLine(xz));
-  // Damp and wet sand darken warm. A cyan shift reads as plastic, not a water film.
-  sandC = mix(sandC, sandC * vec3<f32>(0.58, 0.52, 0.44), damp * (0.62 + 0.28 * g.y));
-  let wet = smoothstep(0.16, -0.02, y) * (0.62 + 0.38 * g.x);
-  sandC = mix(sandC, sandC * vec3<f32>(0.40, 0.36, 0.30), wet * 0.88);
+  let nearG = sat(1.0 - length(xz - F.camPos.xz) / 36.0);
+  sandC = mix(sandC, sandC * mix(vec3<f32>(0.78, 0.7, 0.58), vec3<f32>(1.12, 1.04, 0.9), g.w), nearG * 0.28);
+  // Two incommensurate wind sets, metre scale, so the colour ripples survive when the normal aliases.
+  let ripA = sin(dot(xz, vec2<f32>(0.71, 0.42)) * 6.2 + g.x * 5.0) * 0.5 + 0.5;
+  let ripB = sin(dot(xz, vec2<f32>(-0.33, 0.94)) * 11.4 + g.y * 4.0) * 0.5 + 0.5;
+  sandC *= 0.93 + 0.08 * ripA + 0.04 * ripB;
+  // Dry backshore, a ragged capillary fringe, then saturated sand. Warm darkening, no cyan film.
+  let edge = dampLine(xz) + (g.y - 0.5) * 0.16 + (g.z - 0.5) * 0.045;
+  let above = y - edge;
+  let dryK = smoothstep(-0.02, 0.16, above);
+  let cap = exp(-above * above * 160.0);
+  let satW = smoothstep(0.05, -0.1, above);
+  sandC = mix(sandC, sandC * vec3<f32>(1.06, 1.0, 0.9), dryK * 0.45);
+  sandC = mix(sandC, sandC * vec3<f32>(0.55, 0.44, 0.32), cap * (0.55 + 0.2 * g.z));
+  sandC = mix(sandC, sandC * vec3<f32>(0.46, 0.4, 0.32), satW * (0.62 + 0.22 * g.x));
   if (y < 0.05) { sandC = mix(vec3<f32>(0.7, 0.64, 0.5), sandC, sat(-y * 0.4 + 0.3)); }
   var grassC = mix(vec3<f32>(0.055, 0.12, 0.032), vec3<f32>(0.2, 0.23, 0.07), g.x);
   grassC *= 0.72 + 0.4 * g.y;
@@ -793,28 +826,39 @@ fn terrainAlbedo(xz: vec2<f32>, y: f32, n: vec3<f32>) -> vec3<f32> {
   let debris = mix(vec3<f32>(0.08, 0.052, 0.026), vec3<f32>(0.16, 0.11, 0.048), g.z);
   let debrisK = forest * smoothstep(0.32, 0.7, clump) * (0.4 + 0.45 * g.y);
   grassC = mix(grassC, mix(soil, debris, g.y), debrisK * 0.9);
-  let mossC = mix(vec3<f32>(0.02, 0.18, 0.03), vec3<f32>(0.08, 0.28, 0.05), g.z);
-  let mossK = sat(moist * 0.4 + forest * 1.05) * smoothstep(0.02, 0.32, clump)
-    * (0.62 + 0.38 * g.x) * (1.0 - smoothstep(0.42, 0.78, slope));
+  // Colonies, cushions, and a yellow-green fleck. Three scales, not one tint.
+  var mossC = mix(vec3<f32>(0.025, 0.14, 0.035), vec3<f32>(0.07, 0.26, 0.055), g.z);
+  mossC = mix(mossC, vec3<f32>(0.18, 0.24, 0.06), smoothstep(0.62, 0.88, g.w) * 0.45);
+  let mossCol = smoothstep(0.4, 0.7, g.x) * (0.4 + 0.6 * smoothstep(0.34, 0.62, g.y)) * (0.65 + 0.35 * g.z);
+  let mossK = sat(moist * 0.45 + forest * 1.05) * smoothstep(0.02, 0.32, clump)
+    * mossCol * (1.0 - smoothstep(0.42, 0.78, slope));
   grassC = mix(grassC, mossC, mossK);
+  // Crumbs: humus pockets and laterite grains at the mid scale, stronger in the wood.
+  let crumb = mix(vec3<f32>(0.04, 0.028, 0.016), vec3<f32>(0.18, 0.1, 0.04), g.y);
+  grassC = mix(grassC, crumb, forest * smoothstep(0.45, 0.75, g.y) * 0.55 * (1.0 - mossK));
   var litter = mix(vec3<f32>(0.038, 0.048, 0.02), vec3<f32>(0.09, 0.068, 0.032), g.y);
   litter = mix(litter, vec3<f32>(0.16, 0.12, 0.05), smoothstep(0.78, 0.94, g.z) * 0.7);
   grassC = mix(grassC, litter, forest * 0.68 * smoothstep(0.14, 0.55, clump));
   let beachFringe = smoothstep(2.6, 0.4, y) * (1.0 - forest) * g.x;
   grassC = mix(grassC, grassC * vec3<f32>(1.18, 1.02, 0.78), beachFringe * 0.26);
-  var rockC = mix(vec3<f32>(0.4, 0.36, 0.32), vec3<f32>(0.16, 0.15, 0.13), g.x);
-  rockC *= (0.76 + 0.24 * sin(y * 2.5 + g.y * 7.0)) * (0.84 + 0.24 * g.z);
-  let pore = n2(xz * 14.0 + vec2<f32>(y * 2.2, 1.7));
-  rockC *= mix(1.0, 0.52, smoothstep(0.46, 0.18, pore) * 0.8);
-  rockC *= 0.84 + 0.32 * n2(xz * 41.0 + vec2<f32>(y * 6.5, 3.1));
-  let crack = smoothstep(0.07, 0.0, abs(n2(xz * 2.4 + vec2<f32>(y * 0.75, 0.0)) - 0.5));
-  rockC *= mix(1.0, 0.46, crack * 0.9);
-  rockC = mix(rockC, rockC * vec3<f32>(1.35, 0.66, 0.4), smoothstep(0.55, 0.82, g.y) * slope * 0.38);
+  // Basalt, a thin iron seam, pale tuff. Beds pinch with the macro warp.
+  let sj = strataJoint(xz, y);
+  let basalt = vec3<f32>(0.2, 0.19, 0.17);
+  let tuff = vec3<f32>(0.5, 0.44, 0.35);
+  let iron = vec3<f32>(0.46, 0.16, 0.05);
+  var rockC = mix(basalt, tuff, smoothstep(0.22, 0.58, sj.x));
+  rockC = mix(rockC, iron, smoothstep(0.7, 0.78, sj.x) * (1.0 - smoothstep(0.9, 0.97, sj.x)));
+  rockC *= 0.78 + 0.28 * g.z;
+  rockC *= mix(1.0, 0.55, smoothstep(0.35, 0.7, g.w) * nearG);
+  rockC *= mix(1.0, 0.38, sj.y * 0.85);
+  rockC = mix(rockC, rockC * vec3<f32>(1.2, 1.08, 0.92), sat(n.y) * sj.z * 0.35);
   let salt = smoothstep(1.5, 0.2, y) * smoothstep(-0.12, 0.18, y) * smoothstep(0.6, 0.88, g.z);
-  rockC = mix(rockC, vec3<f32>(0.7, 0.68, 0.62), salt * 0.48);
-  rockC = mix(rockC, vec3<f32>(0.32, 0.36, 0.2), smoothstep(0.58, 0.84, g.x) * (1.0 - slope) * 0.42);
+  rockC = mix(rockC, vec3<f32>(0.7, 0.68, 0.62), salt * 0.48 * (1.0 - sj.y));
+  // Moss takes the softer beds where a ledge still faces the sky.
+  let ledgeMoss = cliff * smoothstep(0.35, 0.75, sj.z) * smoothstep(0.12, 0.42, n.y) * smoothstep(0.34, 0.62, g.y);
+  rockC = mix(rockC, mossC, ledgeMoss * 0.8);
   let rockMoss = smoothstep(0.2, 0.72, n.y) * smoothstep(0.1, 0.48, moist + clump * 0.55) * (0.45 + 0.55 * g.z);
-  rockC = mix(rockC, mossC, rockMoss * 0.88);
+  rockC = mix(rockC, mossC, rockMoss * (1.0 - cliff) * 0.88);
   return sandC * sandW + grassC * grassW + rockC * rock;
 }
 
@@ -879,6 +923,16 @@ struct GeoV {
     let rq2 = rq * 4.6 + vec2<f32>(1.7, in.world.y * 0.4);
     let p0 = n2(rq2);
     n = normalize(n + vec3<f32>(p0 - n2(rq2 + vec2<f32>(0.13, 0.0)), 0.0, p0 - n2(rq2 + vec2<f32>(0.0, 0.13))) * slope * 0.85);
+    // Bedding and two joint sets. Same phase as strataJoint, so the colour bands catch light.
+    let warpB = n2(in.world.xz * 0.19);
+    let bedS = sin(in.world.y * 4.8 + warpB * 2.2);
+    n = normalize(n + vec3<f32>(0.0, bedS, 0.0) * slope * 0.42);
+    let jdir = vec2<f32>(0.62, 0.78);
+    let jph = dot(in.world.xz, jdir) * 0.23 + warpB * 1.6;
+    n = normalize(n + vec3<f32>(jdir.x, 0.0, jdir.y) * cos(jph * 6.283185) * slope * 0.28);
+    let jdir2 = vec2<f32>(-0.48, 0.88);
+    let jph2 = dot(in.world.xz, jdir2) * 0.41 + warpB * 0.8;
+    n = normalize(n + vec3<f32>(jdir2.x, 0.0, jdir2.y) * cos(jph2 * 6.283185) * slope * 0.18);
   }
   let distG = length(in.world - F.camPos);
   let foot = distG * F.tanHalf * 2.0 / max(F.res.y, 1.0);
@@ -905,6 +959,20 @@ struct GeoV {
     let lull = smoothstep(0.25, 0.6, n2(q * 0.13 + vec2<f32>(2.0, 7.0)));
     n = normalize(n + vec3<f32>(rd.x, 0.0, rd.y) * cos(ph) * 0.2 * bedK * lull);
     trough = (0.5 - 0.5 * sin(ph)) * bedK * lull;
+  }
+  // Moss cushions on the forest floor. A dome, not a grid, and only while the texel can hold it.
+  if (slope < 0.38 && in.world.y > 1.5 && in.world.y < 14.0) {
+    let wood = smoothstep(-0.55, -0.15, forestNoise(in.world.xz));
+    let reach = sat(1.15 - foot * 6.0);
+    if (wood * reach > 0.05) {
+      let q = in.world.xz * 1.55;
+      let c0 = n2(q);
+      let e = 0.16;
+      let hx = n2(q + vec2<f32>(e, 0.0)) - c0;
+      let hz = n2(q + vec2<f32>(0.0, e)) - c0;
+      let dome = smoothstep(0.42, 0.78, c0) * wood * reach;
+      n = normalize(n + vec3<f32>(-hx, 0.08 * dome, -hz) * dome * 1.6);
+    }
   }
   var alb = terrainAlbedo(in.world.xz, in.world.y, n);
   alb *= 1.0 - 0.1 * trough;
@@ -937,6 +1005,10 @@ struct GeoV {
     let gr2 = hash21(cell + vec2<f32>(19.0, 7.0));
     alb *= 1.0 + ((gr - 0.5) * 0.32 - step(0.96, gr) * 0.45 + step(gr, 0.025) * 0.4) * grainK
       + (gr2 - 0.5) * 0.12 * grainK * sat(1.2 - foot * 80.0);
+    // Coarser grains, a few centimetres, on a rectangle that is not a square.
+    let pebble = floor(in.world.xz * vec2<f32>(22.0, 27.0));
+    let pk = hash21(pebble + vec2<f32>(4.0, 13.0));
+    alb *= 1.0 + ((pk - 0.5) * 0.22 - step(0.93, pk) * 0.18) * sandy * sat(1.25 - foot * 10.0);
     alb *= 1.0 - pit * 0.38;
     let off = in.world.y - line - 0.05;
     let band = exp(-off * off * 420.0) + 0.25 * exp(-(off - 0.3) * (off - 0.3) * 150.0);
