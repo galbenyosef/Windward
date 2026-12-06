@@ -858,6 +858,11 @@ function syncPickOpen() {
   if (skyBtn) skyBtn.setAttribute('aria-expanded', document.body.classList.contains('weather-open') ? 'true' : 'false');
   syncPlacesOpen();
 }
+// Close Hour / Weather pick trays and return to the chrome dock.
+function closePickMenus() {
+  document.body.classList.remove('hour-open', 'weather-open');
+  syncPickOpen();
+}
 function pickHour(stopH) {
   releaseSpace();
   envSnapHour(stopH);
@@ -903,10 +908,24 @@ function paintPickMenus() {
     });
   }
 }
+function makePickBack(menu) {
+  const back = document.createElement('button');
+  back.type = 'button';
+  back.className = 'back';
+  back.textContent = 'Back';
+  back.setAttribute('aria-label', 'Back to menu');
+  back.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closePickMenus();
+  });
+  menu.prepend(back);
+  return back;
+}
 function bindPickMenus() {
   const hourMenu = $('hourmenu'), wxMenu = $('weathermenu');
   if (hourMenu && !hourMenu.dataset.ready) {
     hourMenu.dataset.ready = '1';
+    makePickBack(hourMenu);
     DAY_STOPS.forEach(([h, name]) => {
       const b = document.createElement('button');
       b.type = 'button';
@@ -918,6 +937,7 @@ function bindPickMenus() {
   }
   if (wxMenu && !wxMenu.dataset.ready) {
     wxMenu.dataset.ready = '1';
+    makePickBack(wxMenu);
     const auto = document.createElement('button');
     auto.type = 'button';
     auto.dataset.wx = 'auto';
@@ -1425,7 +1445,8 @@ let introT = 0, introFrom = null, introTo = null;
 function openMenu() {
   if (mode === 0) return;
   mode = 0;
-  document.body.classList.remove('playing', 'places-open', 'cinema', 'cinema-peek', 'locked');
+  document.body.classList.remove('playing', 'places-open', 'hour-open', 'weather-open', 'cinema', 'cinema-peek', 'locked');
+  syncPickOpen();
   velX = velY = velZ = 0;
   if (document.pointerLockElement) document.exitPointerLock();
 }

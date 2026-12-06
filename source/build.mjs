@@ -333,8 +333,8 @@ export function buildPage({ dev = false, skipCompression = false } = {}) {
 <details class="more">
 <summary>More keys</summary>
 <div class="keys">
-<b>Hour</b><span>T opens the hours. Shift+T steps back.</span>
-<b>Weather</b><span>R opens the weather. Shift+R steps back.</span>
+<b>Hour</b><span>T opens the hours. Back returns to the bar. Shift+T steps the hour.</span>
+<b>Weather</b><span>R opens the weather. Back returns to the bar. Shift+R steps the weather.</span>
 <b>Sound</b><span>N music. X effects. M mutes.</span>
 <b>Bench</b><span>B times a fly-through. G flies the same path.</span>
 <b>Menu</b><span>Esc releases the mouse, then opens this card.</span>

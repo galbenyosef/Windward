@@ -190,10 +190,27 @@ body.weather-open #weathermenu {
   border-radius: 999px; padding: 7px 12px; font-size: 13px;
   color: var(--ink); cursor: pointer;
   backdrop-filter: blur(10px);
+  -webkit-tap-highlight-color: transparent;
 }
 #hourmenu button.on,
 #weathermenu button.on {
   background: rgba(244, 239, 230, 0.92); color: #142026; border-color: transparent;
+}
+/* Own row at the top of the tray so leaving Hour / Weather is obvious. */
+#hourmenu button.back,
+#weathermenu button.back {
+  flex: 1 0 100%;
+  order: -1;
+  justify-content: center;
+  background: rgba(244, 239, 230, 0.14);
+  border-color: rgba(244, 239, 230, 0.34);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+#hourmenu button.back:hover,
+#weathermenu button.back:hover {
+  background: rgba(244, 239, 230, 0.22);
 }
 body.hour-open #hint,
 body.weather-open #hint { opacity: 0; }
@@ -289,10 +306,18 @@ body.cinema.cinema-peek #weathermenu { pointer-events: auto; }
     bottom: calc(100px + env(safe-area-inset-bottom, 0px));
     width: calc(100% - 20px);
   }
+  #hourmenu button,
+  #weathermenu button {
+    min-height: 44px; padding: 10px 14px; touch-action: manipulation;
+  }
   #caption { bottom: calc(168px + env(safe-area-inset-bottom, 0px)); }
 }
 @media (pointer: coarse) and (min-width: 481px), (max-height: 500px) {
   #chromebar button { min-height: 44px; padding: 10px 14px; touch-action: manipulation; }
+  #hourmenu button,
+  #weathermenu button {
+    min-height: 44px; padding: 10px 14px; touch-action: manipulation;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   #scrim, #hint, #caption, #panel, #menubtn { transition: none; }
