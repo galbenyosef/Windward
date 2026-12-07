@@ -1536,15 +1536,16 @@ struct MeshOut {
       else if (gate < 0.5) { discard; }
     } else {
       if (${samples} > 1) {
+        // MSAA path: coverage via sample mask (ordered, not hashed stipple).
         let px = vec2<u32>(in.clip.xy);
         let jit = (f32(((px.x & 1u) * 2u) ^ ((px.y & 1u) * 3u)) + 0.5) * 0.25;
         mask = sampleSet(u32(share * 4.0 + jit));
         if (coarse) { mask = 15u ^ mask; }
         if (mask == 0u) { discard; }
       } else {
-        // Stable world-space dither for bark/hull when MSAA is off.
-        let h = fract(in.world.x * 0.37 + in.world.z * 0.61 + in.world.y * 0.17);
-        if (keep < h) { discard; }
+        // No MSAA: hard LOD midpoint cut. World-space hash dither here used to
+        // stipple every crown/bark fragment during cross-fade (foliage haze).
+        if (keep < 0.5) { discard; }
       }
     }
   }
@@ -1621,13 +1622,24 @@ struct MeshOut {
       leaf *= 1.45;
       alb *= vec3<f32>(0.9, 1.14, 0.86);
     }
-    let margin = smoothstep(0.42, 1.0, abs(in.uv.x));
-    let tipA = smoothstep(0.68, 1.0, tip);
-    var cover = clamp(1.0 - margin * 0.4 - tipA * 0.3, 0.52, 1.0);
-    if (in.world.y < -0.1) { cover = clamp(cover * 0.64, 0.3, 0.78); }
-    // Rest pose, not the swayed point: a world hash swims as the leaf moves.
-    let hsh = fract(sin(dot(in.uv + in.rest.xz * 0.37, vec2<f32>(19.2, 47.7))) * 43758.5);
-    if (hsh > cover) { discard; }
+    // Geometric leaf coverage — taper only the outer UV rim / tip. A hash discard
+    // here used to stipple every leaflet (haze / dither / soft speckles). Keep the
+    // blade body solid; thin the silhouette with a hard cutout, or A2C when MSAA is on.
+    let ax = abs(in.uv.x);
+    let margin = smoothstep(0.78, 1.0, ax);
+    let tipA = smoothstep(0.86, 1.0, tip);
+    var leafAlpha = clamp(1.0 - max(margin, tipA * 0.92), 0.0, 1.0);
+    // Submerged leaflets: slightly more open tip, still deterministic (no stipple).
+    if (in.world.y < -0.1) {
+      leafAlpha *= mix(1.0, 0.82, tipA);
+    }
+    if (${samples} > 1) {
+      let nCov = u32(leafAlpha * 4.0 + 0.5);
+      mask = mask & sampleSet(min(nCov, 4u));
+      if (mask == 0u) { discard; }
+    } else if (leafAlpha < 0.5) {
+      discard;
+    }
   } else {
     if (dot(n, Vv) < 0.0) { n = -n; }
     if (kind == 1) {
@@ -2043,17 +2055,17 @@ struct GrassV {
   if (in.kind < 0.5) {
     col *= mix(0.62, 1.0, smoothstep(0.0, 0.5, max(in.world.y - ground, 0.0)));
   }
-  // Stable coverage, not a screen dither: tips and margins thin out, the midrib stays.
-  let edge = smoothstep(0.08, 0.48, abs(in.uv.x - 0.5));
-  let tipA = smoothstep(0.55, 1.0, in.uv.y);
-  var cover = clamp(1.0 - edge * 0.4 - tipA * 0.32, 0.5, 1.0);
+  // Geometric blade coverage — solid midrib/body, taper only the outer rim / tip.
+  // Hash discard previously stippled every blade into a haze of soft speckles.
+  let edge = smoothstep(0.38, 0.5, abs(in.uv.x - 0.5));
+  let tipA = smoothstep(0.78, 1.0, in.uv.y);
+  var leafAlpha = clamp(1.0 - max(edge, tipA * 0.9), 0.0, 1.0);
   var leafAmt = 0.82 + 0.5 * in.uv.y;
   if (in.kind > 0.5) {
-    cover = clamp(cover * 0.6, 0.28, 0.74);
+    leafAlpha *= mix(1.0, 0.78, tipA);
     leafAmt = 1.15 + 0.5 * in.uv.y;
   }
-  let hsh = fract(sin(dot(in.uv, vec2<f32>(23.1, 51.7)) + in.tone * 19.0) * 43758.5);
-  if (hsh > cover) { discard; }
+  if (leafAlpha < 0.5) { discard; }
   return vec4<f32>(shade(in.world, in.nrm, col, leafAmt, 0.0), 1.0);
 }
 
@@ -2423,7 +2435,8 @@ fn boltSeen(rd: vec3<f32>) -> vec3<f32> {
       g += boltLine(q - kf, w * 0.7) * 0.4 * smoothstep(y1, y1 + (y0 - y1) * 0.4, y);
     }
   }
-  return BOLT_C * (F.bolt.w * 46.0 * g * smoothstep(top, top - 160.0, y) * exp(-t * hl * F.wx.x * 0.00012));
+  // Channel is a thin guide; volume scatter (boltAt) carries the storm look — keep this modest.
+  return BOLT_C * (F.bolt.w * 22.0 * g * smoothstep(top, top - 160.0, y) * exp(-t * hl * F.wx.x * 0.00012));
 }
 @fragment fn fsSky(in: SkyV) -> @location(0) vec4<f32> {
   let rd = normalize(F.fwd + F.right * in.ndc.x * F.tanHalf * F.aspect + F.upv * in.ndc.y * F.tanHalf);
@@ -2881,9 +2894,10 @@ fn worldAt(frag: vec2<f32>, depth: f32) -> vec3<f32> {
 }
 
 @fragment fn fsBoltVol(in: SkyV) -> @location(0) vec4<f32> {
-  if (F.bolt.w <= 0.0 || underK() > 0.55 || F.cloudOwn > 0.5) { discard; }
+  // Soft halo only: dense-core scatter lives in fsCloudVol via boltAt (cloudOwn is always on).
+  if (F.bolt.w <= 0.0 || underK() > 0.55) { discard; }
   let rd = normalize(F.fwd + F.right * in.ndc.x * F.tanHalf * F.aspect + F.upv * in.ndc.y * F.tanHalf);
-  if (boltMiss(rd) > 3.2) { discard; }
+  if (boltMiss(rd) > 4.8) { discard; }
   let uv = vec2<f32>(in.ndc.x * 0.5 + 0.5, 0.5 - in.ndc.y * 0.5);
   let px = vec2<i32>(clamp(uv * F.res, vec2<f32>(0.0), F.res - 1.0));
   let dep = textureLoad(sceneDepth, px, 0);
@@ -3187,7 +3201,7 @@ fn motes(p: vec3<f32>, fld: vec2<f32>) -> f32 {
     let litC = sunVis(p + rd * (dn * 0.28));
     let lit = (litA + litB + litC) * 0.333 * cloudShade(p.xz, p.y);
     L += T * (a * (F.sunCol * (lit * ph * dayK) + amb) + F.sunCol * (lit * phM * motes(p, fld) * dn));
-    L += BOLT_C * boltNear(p) * 0.00045 * dn;
+    L += BOLT_C * boltNear(p) * 0.00055 * dn;
     T *= 1.0 - a;
   }
   if (far > 56.0) {
@@ -3202,7 +3216,7 @@ fn motes(p: vec3<f32>, fld: vec2<f32>) -> f32 {
       let a = 1.0 - exp(-airTau(p, fld, F.camPos.y + rd.y * t0, F.camPos.y + rd.y * t1, t1 - t0));
       let lit = sunVis(p) * cloudShade(p.xz, p.y);
       L += T * (a * (F.sunCol * (lit * ph * dayK) + amb) + F.sunCol * (lit * phM * motes(p, fld) * (t1 - t0) * 0.5 * exp(-(t0 - 56.0) / 90.0)));
-      L += BOLT_C * boltNear(p) * 0.00045 * (t1 - t0);
+      L += BOLT_C * boltNear(p) * 0.00055 * (t1 - t0);
       T *= 1.0 - a;
     }
   }
@@ -3243,7 +3257,7 @@ fn volStep(rd: vec3<f32>, t: f32, dt: f32, nLight: i32, ld: vec3<f32>, mu: f32, 
   let dC = cirrusDen(pm);
   if (dC > d) { d = dC; }
   if (d <= 0.003) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
-  var tau = d * mix(2.4, 4.8, stormK);
+  var tau = d * mix(2.4, 5.4, stormK);
   if (d >= 0.14) {
     let marched = lightColumn(pm, ld, max(nLight, 2));
     tau = mix(tau, marched * sigK * 0.07, smoothstep(0.14, 0.55, d));
@@ -3257,7 +3271,7 @@ fn volStep(rd: vec3<f32>, t: f32, dt: f32, nLight: i32, ld: vec3<f32>, mu: f32, 
   let fluff = mix(vec3<f32>(1.08, 1.06, 1.04), vec3<f32>(0.9, 0.93, 0.98), stormK);
   let Ls = (lightC * select(sunT(pm.y, F.sunTrue.y), vec3<f32>(1.0), byMoon) * E * mix(0.48, 0.24, stormK)
     + ambC * (0.1 + 0.28 * hr)) * (topLit * belly) * fluff;
-  let al = 1.0 - exp(-d * sigK * max(dt, 0.4) * mix(0.00055, 0.0009, stormK));
+  let al = 1.0 - exp(-d * sigK * max(dt, 0.4) * mix(0.00055, 0.00105, stormK));
   let keep = pathKeep(t * 0.001, hEye, pm.y);
   return vec4<f32>(al * (Ls + boltAt(pm, d)) * keep, 1.0 - al);
 }
@@ -3284,6 +3298,12 @@ fn volMarch(rd: vec3<f32>, tA: f32, tB: f32, nNear: i32, nFar: i32, nLight: i32,
       t += dt * 1.65;
       continue;
     }
+    // Tighten steps near the stroke so scatter through the volume is resolved.
+    if (F.bolt.w > 0.004) {
+      let src = boltSrcKm(pm);
+      let br = length(pm - src);
+      if (br < 3.2) { dt *= mix(0.42, 1.0, sat(br / 3.2)); }
+    }
     let bit = volStep(rd, t + dt * jit, dt, nLight, ld, mu, stormK, sigK, lightC, byMoon, hEye);
     C += Tr * bit.rgb;
     Tr *= bit.a;
@@ -3307,7 +3327,8 @@ fn volMarch(rd: vec3<f32>, tA: f32, tB: f32, nNear: i32, nFar: i32, nLight: i32,
   let nFar = i32(5.0 + 3.0 * cq);
   let nLight = i32(2.0 + cq);
   let stormK = sat(F.mood.y) * (0.45 + 0.55 * sat(F.wx.x));
-  let sigK = C_SIG * mix(1.0, 1.35, stormK);
+  // Storms: denser extinction so towers read thick; boltAt still lights from inside.
+  let sigK = C_SIG * mix(1.0, 1.55, stormK);
   let byMoon = F.sunTrue.y < -0.16;
   let ld = select(F.sunTrue.xyz, F.moon.xyz, byMoon);
   let stormDim = mix(1.0, 0.7, stormK) * mix(1.0, 0.9, sat(F.wx.x));
@@ -3321,9 +3342,11 @@ fn volMarch(rd: vec3<f32>, tA: f32, tB: f32, nNear: i32, nFar: i32, nLight: i32,
   let slab = cloudSlab(F.camPos.y, rd.y, baseM, topM);
   let tA = max(slab.x, 0.0);
   let tB = min(slab.y, max(farM - 1.0, 0.0));
+  // Extra near steps while a stroke is on so boltAt is sampled through the lit volume.
+  let nNearLit = select(nNear, nNear + i32(4.0 + 2.0 * cq), F.bolt.w > 0.004);
   if (slab.y > 0.0 && tB > tA + 3.0) {
     let eyeIn = F.camPos.y > baseM && F.camPos.y < topM;
-    acc = volMarch(rd, tA, tB, nNear, nFar, nLight, jit, ld, mu, stormK, sigK, lightC, byMoon, hEye, eyeIn);
+    acc = volMarch(rd, tA, tB, nNearLit, nFar, nLight, jit, ld, mu, stormK, sigK, lightC, byMoon, hEye, eyeIn);
   }
   if (hEye >= C_HIGH - 0.7) {
     let hi = cloudSlab(F.camPos.y, rd.y, (C_HIGH - 0.2) * 1000.0, (C_HIGH + 0.5) * 1000.0);

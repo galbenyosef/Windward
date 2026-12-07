@@ -19,8 +19,9 @@ const WEATHER = {
   overcast: ['Overcast', 0.8, 0, 0, 0.55, 5, 0.4, 0.35, 0.92, 0.3, 0.1],
   drizzle: ['Light rain', 0.86, 0.3, 0.06, 0.8, 4, 0.35, 0.3, 1, 0.35, 0],
   shower: ['Shower', 0.95, 1, 0.05, 1, 9, 0.9, 0.55, 0.85, 1, 0.2],
-  // Thunderstorm: full deck, heavy rain, strong trades — sea amp boosts from speed + stormK.
-  storm: ['Thunderstorm', 1, 1, 0.04, 1, 15.5, 1, 0.7, 1, 1.15, 0],
+  // Thunderstorm: full deck, heavy rain, strong trades — thick Cb towers + anvil for the volume march.
+  // Sea amp still boosts from speed + stormK. Cumulus/deck/conv drive density; cirrus stays off.
+  storm: ['Thunderstorm', 1, 1, 0.04, 1, 15.5, 1, 0.92, 1, 1.4, 0],
   after: ['After rain', 0.3, 0, 0.12, 0.8, 2.5, 0.25, 0.28, 0.1, 0.85, 0.45],
   mist: ['Mist', 0.08, 0, 1, 0.85, 1.2, 0.1, 0.1, 0.1, 0.1, 0.2]
 };
@@ -404,6 +405,16 @@ function envSky(dt, placeCover) {
   // The floor leaves room for a mid layer on a fair day. Unstable air still
   // pushes the towers well above it; a thunderstorm is the tall case.
   k.top = k.base + Math.max(k.depth * 1.7, smooth01(0.22, 0.32, k.conv) * (4.2 + 9.5 * k.conv), k.deckBase - k.base + k.deckThick, 3.4) + 0.12;
+  // Heavy rain + full cover: deepen the Cb column and thicken the raining deck so the
+  // volume march reads as a solid thundercloud, not a translucent sheet.
+  const stormBody = Math.min(1, Math.max(0, v[0]) * (0.45 + 0.55 * Math.max(0, Math.min(1, v[1]))));
+  if (stormBody > 0.55) {
+    const sk = (stormBody - 0.55) / 0.45;
+    k.depth *= 1 + 0.22 * sk;
+    k.deckThick *= 1 + 0.28 * sk;
+    k.top += 1.6 * sk;
+    k.cum = Math.min(1, k.cum + 0.12 * sk);
+  }
   // Wind grows with height, so cloud leans downwind. The low cloud goes with the trades, the
   // deck a little faster and veered, the towers with the slower steering flow, and the cirrus
   // with the upper wind, which keeps its own heading whatever the trades do.
@@ -522,7 +533,8 @@ function envWrite(arr, o, sunAng, sunK) {
   arr[o + 50] = k.tower[0]; arr[o + 51] = k.tower[1];
   arr.set([k.lean[0], k.lean[1], k.deckThick, k.rise], o + 52);
   // The flash is given in what the eye is opened to, so it dazzles by night and by day alike.
-  arr.set([bolt.pos[0], bolt.pos[1], bolt.pos[2], bolt.now * 2.7 / Math.max(env.expo, 0.05), bolt.seed, bolt.show, 0, 0], o + 56);
+  // Gain feeds boltAt in the cloud volume (always-on) — brighter so scatter through dense Cb reads.
+  arr.set([bolt.pos[0], bolt.pos[1], bolt.pos[2], bolt.now * 3.4 / Math.max(env.expo, 0.05), bolt.seed, bolt.show, 0, 0], o + 56);
   // The night sky. astro: sidereal time, illuminated fraction, angular radius, real-moon flag.
   // astroB: the real sun, turned with the island, and how much moonlight the clouds take.
   // astroC: east and north in the same frame, so a view direction becomes right ascension.

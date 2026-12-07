@@ -357,6 +357,8 @@ fn mapPlace(ndc: vec2<f32>, k: f32) -> vec2<f32> {
   let deck = sat(dk * 1.15 + (dn - 0.42) * (0.35 + dk) - 0.08 * (1.0 - dk));
   // Towers stand on a loose grid of sites. Each grows, spreads an anvil downwind and rains
   // out, on its own clock, and unstable air fills more of the sites.
+  // Storm (rain × instability) fattens cores and shelves so the volume march has thick Cb.
+  let stormWx = sat(F.wx.x) * sat(F.cldA.y * 0.85);
   let gw = g + F.skyD.zw + (cl.ar - 0.5) * 9.0;
   let cell = floor(gw / 36.0);
   var body = 0.0;
@@ -371,19 +373,19 @@ fn mapPlace(ndc: vec2<f32>, k: f32) -> vec2<f32> {
       let ctr = (id + 0.15 + 0.7 * h) * 36.0;
       let life = fract(k.x + evo * 4.0);
       let grow = smoothstep(0.0, 0.35, life) * smoothstep(1.0, 0.8, life);
-      let there = sat((F.cldA.y * 1.25 - 0.22 - k.y * 0.65) * 4.0);
+      let there = sat((F.cldA.y * mix(1.25, 1.55, stormWx) - 0.22 - k.y * mix(0.65, 0.4, stormWx)) * 4.0);
       // A gap over the island, narrower than the old one, so towers stand offshore.
       // Rain fills it. The thundercloud pass darkens these towers; it does not add more.
       let clear = mix(smoothstep(3.5, 12.0, length(ctr - F.skyD.zw)), 1.0, sat(F.wx.x * 2.0));
       let s = grow * there * clear * (0.62 + 0.38 * h.x);
-      let R = mix(5.0, 10.0, h.y);
+      let R = mix(5.0, 10.0, h.y) * mix(1.0, 1.45, stormWx);
       let dr = length(gw - ctr) / R;
-      body = max(body, s * (1.0 - smoothstep(0.12, 1.0, dr)));
+      body = max(body, s * (1.0 - smoothstep(mix(0.12, 0.06, stormWx), 1.0, dr)) * mix(1.0, 1.18, stormWx));
       // Air sinks round a tower, and the small cloud there dries out.
-      sink = max(sink, s * (1.0 - smoothstep(1.0, 3.2, dr)));
-      let am = smoothstep(0.7, 0.86, s) * smoothstep(0.4, 0.75, life);
-      let da = length(gw - ctr - vec2<f32>(0.7071) * R * (0.4 + 0.9 * am)) / (R * (0.8 + 1.0 * am));
-      anv = max(anv, am * (1.0 - smoothstep(0.35, 1.0, da)));
+      sink = max(sink, s * (1.0 - smoothstep(1.0, 3.2, dr)) * mix(1.0, 0.72, stormWx));
+      let am = smoothstep(mix(0.7, 0.55, stormWx), 0.86, s) * smoothstep(0.4, 0.75, life);
+      let da = length(gw - ctr - vec2<f32>(0.7071) * R * (0.4 + 0.9 * am)) / (R * (0.8 + 1.0 * am) * mix(1.0, 1.35, stormWx));
+      anv = max(anv, am * (1.0 - smoothstep(0.35, 1.0, da)) * mix(1.0, 1.25, stormWx));
     }
   }
   return vec4<f32>(c * (1.0 - 0.5 * sink), body, anv, deck);
@@ -446,18 +448,20 @@ fn cloudDenW(p: vec3<f32>, w: vec4<f32>, fine: f32) -> f32 {
     let cov = w.r * width * (1.05 + 0.12 * n0.a) * puff;
     d = cloudRemap(s, cov * 1.15, 2.35) * base;
   }
+  // Storm mass: cover × rain. Thickens Cb cores and keeps anvil ice denser for volume light.
+  let stormK = sat(F.mood.y) * (0.45 + 0.55 * sat(F.wx.x));
   // Cumulonimbus towers: a column that tapers as it climbs, billows pushing the sides.
   if (w.g > 0.14 && hT > 0.0 && hT < 1.0) {
-    let m = w.g + (s - 0.5) * 0.16 + (n1.a - 0.5) * 0.07;
-    let taper = 0.26 + 0.4 * pow(hT, 0.75);
-    let f = sat((m - taper) * 4.4) * smoothstep(0.0, 0.04, hT) * smoothstep(1.0, 0.94, hT);
-    if (f > d) { d = f; k = 1.28; }
+    let m = w.g + (s - 0.5) * mix(0.16, 0.1, stormK) + (n1.a - 0.5) * 0.07;
+    let taper = mix(0.26, 0.18, stormK) + mix(0.4, 0.32, stormK) * pow(hT, 0.75);
+    let f = sat((m - taper) * mix(4.4, 5.2, stormK)) * smoothstep(0.0, 0.04, hT) * smoothstep(1.0, 0.94, hT);
+    if (f > d) { d = f; k = mix(1.28, 1.72, stormK); cut = mix(1.0, 0.55, stormK); }
   }
   // Anvil: thin ice shelf under the tropopause. Storms build a real shelf; fair weather a sheet.
   if (w.b > 0.02 && hT > 0.68 && hT < 1.0) {
-    let f = cloudRemap(s * 0.55 + n0.a * 0.45, w.b * 0.95 + 0.22, 2.1)
-      * smoothstep(0.68, 0.8, hT) * smoothstep(1.0, 0.92, hT);
-    if (f > d) { d = f; k = mix(0.32, 0.68, sat(F.mood.y * F.wx.x)); cut = 0.18; }
+    let f = cloudRemap(s * 0.55 + n0.a * 0.45, w.b * mix(0.95, 1.15, stormK) + 0.22, mix(2.1, 2.55, stormK))
+      * smoothstep(mix(0.68, 0.62, stormK), 0.8, hT) * smoothstep(1.0, 0.92, hT);
+    if (f > d) { d = f; k = mix(0.32, mix(0.68, 0.95, stormK), sat(F.mood.y * F.wx.x)); cut = mix(0.18, 0.1, stormK); }
   }
   // Altocumulus: a broken band well above the trade cumulus, not a second deck.
   let yA = (p.y - 2.7) / 1.45;
@@ -484,10 +488,11 @@ fn cloudDenW(p: vec3<f32>, w: vec4<f32>, fine: f32) -> f32 {
     let loft = n.a * 0.7 + n.r * 0.3;
     e = mix(0.14, 0.08 + loft * 0.14, fine);
   }
-  let erode = e * cut * (0.16 + 0.14 * sat(hT * 2.0)) * max(1.02 - d, 0.0);
+  let stormKeep = sat(F.mood.y) * (0.45 + 0.55 * sat(F.wx.x));
+  let erode = e * cut * (0.16 + 0.14 * sat(hT * 2.0)) * max(1.02 - d, 0.0) * mix(1.0, 0.48, stormKeep);
   // Fair weather stays translucent fluff; storms keep more body.
   let fair = 1.0 - sat(F.mood.y) * 0.55;
-  return k * max(d - erode, 0.0) * mix(1.0, 0.72, fair * (1.0 - sat(F.wx.x)));
+  return k * max(d - erode, 0.0) * mix(1.0, 0.72, fair * (1.0 - sat(F.wx.x))) * mix(1.0, 1.12, stormKeep);
 }
 fn cloudDen(p: vec3<f32>) -> f32 {
   let w = wxAt(p.xz);
@@ -692,7 +697,7 @@ struct SkyBake { @location(0) c: vec4<f32> }
     if (d > 0.012) {
       // Optical depth toward the light. The cheap grade covers thin cloud.
       // Dense cloud uses the same slant column as the volume pass.
-      var tau = d * mix(2.6, 4.8, stormK);
+      var tau = d * mix(2.6, 5.4, stormK);
       if (d > 0.16) {
         let marched = lightColumn(p, ld, i32(2.0 + cq));
         tau = mix(tau, marched * C_SIG * 0.07, smoothstep(0.16, 0.5, d));
@@ -711,7 +716,7 @@ struct SkyBake { @location(0) c: vec4<f32> }
       let ambFair = F.amb.rgb * (0.14 + 0.48 * hr);
       let ambStorm = vec3<f32>(0.18, 0.21, 0.28) * (0.28 + 0.5 * hr);
       let L = (direct + mix(ambFair, ambStorm, stormK)) * grade;
-      let al = 1.0 - exp(-d * mix(3.4, 5.8, stormK));
+      let al = 1.0 - exp(-d * mix(3.4, 6.4, stormK));
       let keep = pathKeep(t, h0, p.y);
       C += T * al * (L * keep + air * sat3((1.0 - keep) * span));
       T *= 1.0 - al;
@@ -846,15 +851,16 @@ struct SkyBake { @location(0) c: vec4<f32> }
   return vec4<f32>(acc * k + gl * (1.0 - ny) * 0.5, 1.0);
 }
 // Lightning is light from inside the cloud. A bake takes many frames and a flash does
-// not, so the panorama never holds it. fsBoltVol marches it for the frame it is on.
-// A near-field volume pass (F.cloudOwn) should add boltAt on each of its own samples instead.
+// not, so the panorama never holds it. Low cloud is always owned by fsCloudVol, which
+// adds boltAt on each density sample (Beer + multi-scatter through the volume). fsBoltVol
+// remains a soft additive halo for sky pixels the volume left open.
 const BOLT_C = vec3<f32>(0.76, 0.84, 1.0);
 // How much of the flash reaches a point in metres. A ground stroke lights its column;
-// a stroke that stays in the cloud is a point. Nothing past a couple of kilometres.
+// a stroke that stays in the cloud is a point. Soft, wide falloff for rain/air glow.
 fn boltNear(p: vec3<f32>) -> f32 {
   if (F.bolt.w <= 0.0) { return 0.0; }
   let r = select(length(p - F.bolt.xyz), length(p.xz - F.bolt.xz), F.boltB.y > 0.5);
-  return F.bolt.w * exp(-r * r / 2.8e6);
+  return F.bolt.w * exp(-r * r / 5.5e6);
 }
 // What the flash throws on a surface. gain is higher for leaves, which are then
 // multiplied by a dark albedo, than for water, which is added as a finished colour.
@@ -865,31 +871,46 @@ fn boltOnSurf(world: vec3<f32>, n: vec3<f32>, gain: f32) -> vec3<f32> {
   let d = src - world;
   let r = length(d);
   let ndl = sat(dot(n, d / max(r, 1.0)) * 0.55 + 0.45);
-  let fall = 1.0 / (1.0 + r * r / 6.4e6);
+  let fall = 1.0 / (1.0 + r * r / 9.0e6);
   return BOLT_C * (F.bolt.w * fall * ndl * gain);
 }
-// Radiance one cloud sample (kilometres, density d) sends from the flash. Empty air
-// is dark. Cloud between the channel and the sample puts the light out. fsCloudVol
-// adds this per step; fsBoltVol integrates it with boltMarch.
-fn boltAt(p: vec3<f32>, d: f32) -> vec3<f32> {
-  if (F.bolt.w <= 0.0 || d <= 0.003) { return vec3<f32>(0.0); }
+// Channel source in kilometres. Ground strokes light the whole vertical column in the deck.
+fn boltSrcKm(p: vec3<f32>) -> vec3<f32> {
   let bp = F.bolt.xyz * 0.001;
-  var src = bp;
   if (F.boltB.y > 0.5) {
-    src.y = clamp(p.y, min(bp.y, F.cldA.z), max(bp.y, F.cldA.w));
+    return vec3<f32>(bp.x, clamp(p.y, min(bp.y, F.cldA.z), max(bp.y, F.cldA.w)), bp.z);
   }
+  return bp;
+}
+// Radiance one cloud sample (kilometres, density d) sends from the flash.
+// Direct Beer term + isotropic multi-scatter so the facing belly glows, not a flat sheet.
+// fsCloudVol adds this per step; fsBoltVol integrates the same field with boltMarch.
+fn boltAt(p: vec3<f32>, d: f32) -> vec3<f32> {
+  if (F.bolt.w <= 0.0) { return vec3<f32>(0.0); }
+  let dens = max(d, 0.0);
+  let src = boltSrcKm(p);
   let off = p - src;
   let r = length(off);
+  if (r > 8.5 && dens < 0.02) { return vec3<f32>(0.0); }
   let dir = off / max(r, 1e-3);
-  let mid = cloudDen(p - dir * min(r * 0.5, 0.45));
-  let block = exp(-r * (0.28 * d + 0.5 * mid));
-  let reach = exp(-r * 0.42);
-  return BOLT_C * (F.bolt.w * d * block * reach * 0.16);
+  // Two taps between channel and sample — intervening cloud extinguishes the stroke.
+  let mid1 = cloudDen(p - dir * min(r * 0.33, 0.9));
+  let mid2 = cloudDen(p - dir * min(r * 0.66, 1.6));
+  let tau = r * (0.42 * dens + 0.32 * mid1 + 0.22 * mid2);
+  let beer = exp(-tau * 0.62);
+  // Single scatter along the stroke: bright near the channel in dense cloud.
+  let direct = dens * beer * exp(-r * 0.1) * 2.15;
+  // Multi-scatter fill: powder + soft range so whole towers bloom white-blue.
+  let powder = 1.0 - exp(-dens * 2.8);
+  let multi = powder * beer * exp(-r * 0.048) * (0.4 + 0.7 * dens) * 2.85;
+  // Thin-air halo so the flash softens the near cloud edge instead of a hard cut.
+  let halo = exp(-r * r / 9.5) * (0.035 + 0.16 * dens);
+  return BOLT_C * (F.bolt.w * (direct + multi + halo));
 }
 // Kilometres by which the view ray misses the channel. A large value is "not this pixel".
 fn boltMiss(rd: vec3<f32>) -> f32 {
   if (rd.y <= 0.02) { return 1e3; }
-  let h0 = clamp(F.camPos.y, 2.0, 400.0) * 0.001;
+  let h0 = clamp(F.camPos.y, 2.0, 16500.0) * 0.001;
   let org = F.camPos.xz * 0.001;
   let horiz = rd.xz;
   let hl2 = max(dot(horiz, horiz), 1e-6);
@@ -897,11 +918,11 @@ fn boltMiss(rd: vec3<f32>) -> f32 {
   if (tc <= 0.0) { return 1e3; }
   return length(org + horiz * tc - F.bolt.xz * 0.001);
 }
-// Density march of the flash along one view ray. Eye height matches fsSkyBake, so the
-// glow sits in the same cloud the panorama drew. Steps follow the cloud quality.
+// Soft additive halo along one view ray for sky left open by the volume pass.
+// Steps follow cloud quality; window is wider so scatter fills neighbouring towers.
 fn boltMarch(rd: vec3<f32>) -> vec3<f32> {
-  if (F.bolt.w <= 0.0 || boltMiss(rd) > 3.2) { return vec3<f32>(0.0); }
-  let h0 = clamp(F.camPos.y, 2.0, 400.0) * 0.001;
+  if (F.bolt.w <= 0.0 || boltMiss(rd) > 4.8) { return vec3<f32>(0.0); }
+  let h0 = clamp(F.camPos.y, 2.0, 16500.0) * 0.001;
   let org = F.camPos.xz * 0.001;
   let bp = F.bolt.xyz * 0.001;
   let Rc = RE + h0;
@@ -909,29 +930,33 @@ fn boltMarch(rd: vec3<f32>) -> vec3<f32> {
   let base = F.cldA.z;
   let topH = F.cldA.w;
   let tA = shellT(b, Rc, max(base - h0, 0.0));
-  let tB = min(shellT(b, Rc, topH - h0), 70.0);
+  let tB = min(shellT(b, Rc, topH - h0), 90.0);
   if (tB <= tA + 0.02) { return vec3<f32>(0.0); }
   let horiz = rd.xz;
   let hl2 = max(dot(horiz, horiz), 1e-6);
   let tc = clamp(dot(bp.xz - org, horiz) / hl2, tA, tB);
   let cq = clamp(F.cloudOct, 1.0, 3.0);
-  let n = i32(8.0 + 5.0 * cq);
-  let t0 = max(tA, tc - 2.6);
-  let t1 = min(tB, tc + 2.6);
+  let n = i32(10.0 + 6.0 * cq);
+  let t0 = max(tA, tc - 3.8);
+  let t1 = min(tB, tc + 3.8);
   if (t1 <= t0) { return vec3<f32>(0.0); }
   var acc = vec3<f32>(0.0);
   var Tr = 1.0;
   let dt = (t1 - t0) / f32(n);
-  for (var i = 0; i < 24; i++) {
+  for (var i = 0; i < 28; i++) {
     if (i >= n || Tr < 0.03) { break; }
     let t = t0 + (f32(i) + 0.5) * dt;
     let p = vec3<f32>(org.x + rd.x * t, h0 + riseAt(b, Rc, t), org.y + rd.z * t);
     let w = wxAt(p.xz);
     if (!cloudMay(w, p.y)) { continue; }
     let dens = cloudDenW(p, w, 0.7);
-    if (dens <= 0.003) { continue; }
-    let al = 1.0 - exp(-dens * C_SIG * dt);
-    acc += Tr * al * boltAt(p, dens) * pathKeep(t, h0, p.y);
+    if (dens <= 0.001) { continue; }
+    let al = 1.0 - exp(-dens * C_SIG * dt * 0.85);
+    // Halo only — fsCloudVol already carries the dense-core boltAt. Keep this soft.
+    let src = boltSrcKm(p);
+    let rr = length(p - src);
+    let soft = boltAt(p, dens) * mix(0.22, 0.55, sat(1.0 - dens * 1.6)) * exp(-rr * 0.08);
+    acc += Tr * al * soft * pathKeep(t, h0, p.y);
     Tr *= 1.0 - al;
   }
   return acc;
