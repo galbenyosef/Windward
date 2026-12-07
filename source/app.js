@@ -2321,6 +2321,23 @@ async function main() {
     // A skiff, so the beach has a scale.
     scatter.add(scatter.proto([makeSkiff()], 2), beach.x + 3.5, beach.h, beach.z + 1.2, byaw - 0.5 + Math.PI * 0.5, 1.15, null, 1);
     walkHits.push(beach.x + 3.5, beach.z + 1.2, 1.1);
+    // Cast Away “Wilson” volleyball on dry sand near the shoreline (readable on approach).
+    {
+      const ballR = 0.105;
+      const seawardX = shore ? shore.fx : Math.sin(byaw);
+      const seawardZ = shore ? shore.fz : -Math.cos(byaw);
+      // Sit a couple metres inland of the waterline, offset alongshore from the skiff.
+      const alongX = -seawardZ, alongZ = seawardX;
+      const bx = (shore ? shore.x : beach.x) - seawardX * 2.4 + alongX * 1.6;
+      const bz = (shore ? shore.z : beach.z) - seawardZ * 2.4 + alongZ * 1.6;
+      const bh = fieldSample(world, bx, bz);
+      const by = Math.max(bh, 0.02) + ballR * 0.92;
+      // Face (+Z local) toward the opening beach stand so Wilson reads on approach.
+      const faceYaw = Math.atan2(-(standX - bx), (standZ - bz));
+      scatter.add(scatter.proto([makeVolleyball()], 0.35), bx, by, bz, faceYaw, ballR, null, 1, 0.2);
+      walkHits.push(bx, bz, ballR * 1.15);
+      globalThis.__wwVolleyball = { x: bx, y: by, z: bz, r: ballR, yaw: faceYaw };
+    }
     // Overlook cabin: northern headland shell (deferred). Mesh / tube / WOOD from world-gen.js.
     if (!globalThis.__wwOverlookCabin) {
       const ocEl = document.getElementById('ww-deferred-overlook-cabin');

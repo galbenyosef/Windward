@@ -9,7 +9,7 @@ function smooth01(e0, e1, x) {
 }
 
 // Vertex kinds. The shader lights each one differently.
-const SOLID = 0, BARK = 1, LEAF = 2, CROWN = 3, ROCK = 4, WOOD = 9;
+const SOLID = 0, BARK = 1, LEAF = 2, CROWN = 3, ROCK = 4, WOOD = 9, BALL = 10;
 function addPlantContactDisk(m, radius, col) {
   const n = 8, cy = 0.005, r = radius || 0.18;
   const c = col || [0.07, 0.06, 0.04];
@@ -1056,6 +1056,42 @@ function makeTree(seed, lod) {
   // Leaves share the pad's weight so a gust moves the crown as one mass; the shader's
   // own flutter is only the tip.
   for (let i = 0; i < m.sway.length; i++) m.sway[i] *= 14;
+  return m;
+}
+
+// Regulation-scale volleyball (unit radius 1; place at ~0.105 m). UV sphere so
+// fsMesh kind BALL can draw Cast Away “Wilson” handprint face + panel seams.
+function makeVolleyball() {
+  const m = new Mesh();
+  const rings = 32, segs = 48;
+  const white = [0.93, 0.92, 0.90];
+  const rows = [];
+  for (let i = 0; i <= rings; i++) {
+    const v = i / rings;
+    const phi = v * Math.PI;
+    const sy = Math.sin(phi), cy = Math.cos(phi);
+    const row = [];
+    for (let j = 0; j <= segs; j++) {
+      const u = j / segs;
+      const th = u * Math.PI * 2;
+      const x = Math.sin(th) * sy, z = Math.cos(th) * sy, y = cy;
+      // Face lives near u=0.5 (local +Z). Slight panel shading in the vertex tint.
+      const seam = Math.min(
+        Math.abs(((u * 4) % 1) - 0.5),
+        Math.abs(((v * 3) % 1) - 0.5)
+      );
+      const tint = 0.88 + 0.12 * Math.min(1, seam * 4);
+      row.push(m.v(x, y, z, x, y, z, white[0] * tint, white[1] * tint, white[2] * tint, 0, BALL, u, v));
+    }
+    rows.push(row);
+  }
+  for (let i = 0; i < rings; i++) {
+    for (let j = 0; j < segs; j++) {
+      const a = rows[i][j], b = rows[i][j + 1], c = rows[i + 1][j], d = rows[i + 1][j + 1];
+      if (i) { m.tri(a, c, b); }
+      if (i < rings - 1) { m.tri(b, c, d); }
+    }
+  }
   return m;
 }
 

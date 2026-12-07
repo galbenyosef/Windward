@@ -81,6 +81,11 @@ made.forEach((pair, i) => {
   check(pair[0] + ' matches the pre-split mesh', meshKey(pair[0], pair[1]) === expected[i], meshKey(pair[0], pair[1]));
 });
 
+const ball = ctx.makeVolleyball();
+check('volleyball is a UV sphere', ball.pos.length / 3 > 1000 && ball.idx.length > 3000);
+check('volleyball uses BALL kind', ball.kind.every((k) => (k | 0) === 10));
+check('volleyball carries 0..1 UVs', ball.uv.every((t, i) => t >= 0 && t <= 1.0001));
+
 const maskExpect = [
   '0.410432000000',
   '0.599578460794,0.410432000000,0.000000000000,0.042968750000,0.344499967712,0.381388979120',

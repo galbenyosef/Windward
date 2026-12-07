@@ -1680,6 +1680,66 @@ struct MeshOut {
       n = normalize(n + ((fur - 0.5) * 1.4 + (fine - 0.5) * 0.35) * cross(n, vec3<f32>(0.0, 1.0, 0.0)) + vec3<f32>(0.0, (plate - 0.5) * 0.35, 0.0));
       gloss = 0.03 + 0.05 * smoothstep(0.4, 0.7, plate) + 0.04 * F.wx.y;
     }
+    if (kind == 10) {
+      // Beach volleyball + Cast Away “Wilson” face (red handprint, eye holes, jagged mouth, valve nose).
+      let u = fract(in.uv.x);
+      let v = in.uv.y;
+      let leather = vec3<f32>(0.94, 0.93, 0.91);
+      let seamU = abs(fract(u * 4.0) - 0.5);
+      let seamV = abs(fract(v * 3.0 + u * 0.15) - 0.5);
+      let panel = smoothstep(0.02, 0.08, min(seamU, seamV));
+      let grain = 0.92 + 0.1 * n2(vec2<f32>(u * 48.0, v * 36.0));
+      alb = leather * (0.78 + 0.22 * panel) * grain;
+      // Face coords: palm centered near u=0.5, v=0.54 (local +Z).
+      let fu = (u - 0.5) * 2.15;
+      let fv = (v - 0.54) * 2.05;
+      let palm = 1.0 - smoothstep(0.42, 0.72, length(vec2<f32>(fu * 0.92, fv * 1.05 + 0.08)));
+      var fingers = 0.0;
+      // Four upward finger streaks + a short thumb (handprint “hair”).
+      let tips = array<vec3<f32>, 5>(
+        vec3<f32>(-0.55, -0.72, 0.16),
+        vec3<f32>(-0.22, -0.92, 0.15),
+        vec3<f32>(0.08, -0.98, 0.15),
+        vec3<f32>(0.38, -0.88, 0.14),
+        vec3<f32>(0.62, -0.55, 0.12)
+      );
+      for (var i = 0; i < 5; i++) {
+        let tip = tips[i];
+        let base = vec2<f32>(tip.x * 0.55, -0.05);
+        let t = sat(dot(vec2<f32>(fu, fv) - base, tip.xy - base) / max(dot(tip.xy - base, tip.xy - base), 1e-3));
+        let along = mix(base, tip.xy, t);
+        let d = length(vec2<f32>(fu, fv) - along);
+        let w = tip.z * mix(1.15, 0.55, t);
+        fingers = max(fingers, 1.0 - smoothstep(w * 0.55, w, d));
+      }
+      let blot = 0.78 + 0.35 * n2(vec2<f32>(fu * 7.0, fv * 6.0));
+      let edgeNoise = n2(vec2<f32>(fu * 11.0 + 2.0, fv * 9.0)) * 0.12;
+      var hand = sat(max(palm, fingers) * blot + edgeNoise);
+      hand *= smoothstep(0.95, 0.55, abs(fu)) * smoothstep(1.05, 0.35, abs(fv + 0.05));
+      // Eye holes cut through to leather.
+      let e0 = length(vec2<f32>(fu + 0.18, fv + 0.12) / vec2<f32>(0.13, 0.11));
+      let e1 = length(vec2<f32>(fu - 0.22, fv + 0.18) / vec2<f32>(0.14, 0.12));
+      let eyes = (1.0 - smoothstep(0.72, 1.05, e0)) + (1.0 - smoothstep(0.72, 1.05, e1));
+      // Jagged mouth: scraped white zigzag under the valve.
+      let mx = fu;
+      let my = fv - 0.28;
+      let zig = abs(fract(mx * 7.0 + 0.15) - 0.5);
+      let mouthBand = 1.0 - smoothstep(0.035, 0.09, abs(my + zig * 0.07));
+      let mouthWidth = 1.0 - smoothstep(0.34, 0.48, abs(mx));
+      let mouth = mouthBand * mouthWidth * sat(hand);
+      // Inflation valve as nose (black) with a small leather halo.
+      let nose = length(vec2<f32>(fu - 0.02, fv - 0.06));
+      let valve = 1.0 - smoothstep(0.028, 0.045, nose);
+      let valveHalo = (1.0 - smoothstep(0.045, 0.09, nose)) * (1.0 - valve);
+      let wilson = vec3<f32>(0.72, 0.07, 0.10);
+      let mottled = wilson * (0.82 + 0.28 * n2(vec2<f32>(fu * 13.0, fv * 11.0)));
+      alb = mix(alb, mottled, sat(hand - eyes - mouth - valveHalo * 0.85));
+      alb = mix(alb, leather * 1.02, sat(eyes + mouth));
+      alb = mix(alb, leather, sat(valveHalo));
+      alb = mix(alb, vec3<f32>(0.06, 0.06, 0.07), sat(valve));
+      n = normalize(n + vec3<f32>((seamU - 0.25) * 0.35, (panel - 0.7) * 0.2, (seamV - 0.25) * 0.35) * 0.4);
+      gloss = 0.08 + 0.06 * panel + 0.12 * valve;
+    }
     if (kind == 8) {
       let p = in.world;
       let sub = i32(in.uv.x + 0.5);
