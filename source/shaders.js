@@ -1759,7 +1759,8 @@ struct MeshOut {
     col += alb * vec3<f32>(0.7, 1.05, 0.52) * graz * 0.01 * F.day.rgb;
   }
   // Overlook cabin interior tags: floor uv.x = tag + fract(u). Tags 30..39 (lanterns stay ≥50).
-  // Reuses n2/n3 procedural beds — rustic boards / stone / linen, matte not plastic.
+  // Reuses n2 procedural beds — rustic boards / stone / linen, matte not plastic.
+  // Warm lamp + open-window daylight fill keeps rooms readable (no black cave).
   {
     let tag = i32(floor(in.uv.x + 1e-3));
     if (tag >= 30 && tag <= 39) {
@@ -1767,14 +1768,14 @@ struct MeshOut {
       let v = in.uv.y;
       let p = in.world;
       if (tag == 30) {
-        // Floor planks: long boards with gaps and wear.
+        // Floor planks: long boards with gaps and wear (kept bright enough to read).
         let board = floor(u * 6.0);
         let across = fract(u * 6.0);
         let gap = smoothstep(0.0, 0.04, across) * smoothstep(1.0, 0.96, across);
         let grain = n2(vec2<f32>(board * 1.7 + v * 18.0, across * 3.0));
         let wear = n2(vec2<f32>(p.x * 1.3, p.z * 1.1));
-        alb *= (0.55 + 0.45 * gap) * (0.78 + 0.34 * grain) * (0.88 + 0.2 * wear);
-        alb = mix(alb, alb * vec3<f32>(0.72, 0.55, 0.38), smoothstep(0.62, 0.9, wear) * 0.22);
+        alb *= (0.72 + 0.28 * gap) * (0.88 + 0.22 * grain) * (0.92 + 0.14 * wear);
+        alb = mix(alb, alb * vec3<f32>(0.82, 0.65, 0.45), smoothstep(0.62, 0.9, wear) * 0.16);
         n = normalize(n + vec3<f32>((across - 0.5) * 0.35, 0.0, (grain - 0.5) * 0.2));
         gloss = 0.015;
       } else if (tag == 31) {
@@ -1784,51 +1785,94 @@ struct MeshOut {
         let gap = smoothstep(0.0, 0.05, across) * smoothstep(1.0, 0.95, across);
         let grain = n2(vec2<f32>(v * 22.0 + board, across * 4.0));
         let knot = n2(vec2<f32>(u * 9.0, v * 7.0));
-        alb *= (0.62 + 0.38 * gap) * (0.8 + 0.32 * grain);
-        alb = mix(alb, alb * vec3<f32>(0.55, 0.38, 0.22), smoothstep(0.72, 0.92, knot) * 0.35);
+        alb *= (0.78 + 0.22 * gap) * (0.9 + 0.22 * grain);
+        alb = mix(alb, alb * vec3<f32>(0.7, 0.52, 0.34), smoothstep(0.72, 0.92, knot) * 0.22);
         n = normalize(n + ((across - 0.5) * 0.55) * cross(n, vec3<f32>(0.0, 1.0, 0.0)) + vec3<f32>(0.0, (grain - 0.5) * 0.15, 0.0));
         gloss = 0.02;
       } else if (tag == 32) {
-        // Ceiling boards: lighter, softer joints.
+        // Ceiling boards: light wash so lamps bounce.
         let across = fract(u * 4.0);
         let gap = smoothstep(0.0, 0.05, across) * smoothstep(1.0, 0.95, across);
         let grain = n2(vec2<f32>(v * 14.0, across * 5.0));
-        alb *= (0.7 + 0.3 * gap) * (0.86 + 0.22 * grain);
-        alb = mix(alb, alb * vec3<f32>(1.05, 0.95, 0.82), 0.12);
+        alb *= (0.82 + 0.18 * gap) * (0.92 + 0.16 * grain);
+        alb = mix(alb, alb * vec3<f32>(1.08, 0.98, 0.86), 0.18);
         gloss = 0.01;
-      } else if (tag == 33 || tag == 37) {
-        // Furniture / door timber.
+      } else if (tag == 33) {
+        // Furniture timber.
         let fur = n2(vec2<f32>(u * 36.0, v * 14.0));
         let plate = n2(vec2<f32>(u * 11.0, v * 5.0));
         let blotch = n2(vec2<f32>(u * 4.5 + 2.0, v * 3.2));
-        alb *= (0.42 + 0.58 * smoothstep(0.25, 0.55, fur)) * (0.75 + 0.4 * plate);
-        alb = mix(alb, alb * vec3<f32>(0.7, 0.55, 0.4), smoothstep(0.65, 0.88, blotch) * 0.3);
+        alb *= (0.55 + 0.45 * smoothstep(0.25, 0.55, fur)) * (0.82 + 0.3 * plate);
+        alb = mix(alb, alb * vec3<f32>(0.78, 0.62, 0.45), smoothstep(0.65, 0.88, blotch) * 0.22);
         n = normalize(n + ((fur - 0.5) * 0.9) * cross(n, vec3<f32>(0.0, 1.0, 0.0)));
-        gloss = select(0.025, 0.035, tag == 37);
+        gloss = 0.025;
       } else if (tag == 34) {
         // Stone / ceramic counters and bath fixtures.
         let mott = n2(p.xz * 7.0 + vec2<f32>(p.y * 3.0, 1.2));
         let fine = n2(p.xy * 22.0 + vec2<f32>(p.z, 0.0));
-        alb *= 0.72 + 0.4 * mott;
-        alb = mix(alb, alb * vec3<f32>(0.85, 0.88, 0.9), smoothstep(0.55, 0.85, fine) * 0.25);
+        alb *= 0.82 + 0.32 * mott;
+        alb = mix(alb, alb * vec3<f32>(0.9, 0.92, 0.94), smoothstep(0.55, 0.85, fine) * 0.22);
         n = normalize(n + vec3<f32>(mott - 0.5, (fine - 0.5) * 0.35, mott - 0.5) * 0.45);
         gloss = 0.06 + 0.05 * fine;
       } else if (tag == 35) {
         // Linen / soft goods: woven noise, very matte.
         let weave = n2(vec2<f32>(u * 48.0, v * 48.0));
         let soft = n2(vec2<f32>(u * 6.0, v * 5.0));
-        alb *= 0.82 + 0.22 * weave;
-        alb = mix(alb, alb * vec3<f32>(0.92, 0.9, 0.84), soft * 0.2);
+        alb *= 0.9 + 0.18 * weave;
+        alb = mix(alb, alb * vec3<f32>(0.95, 0.92, 0.86), soft * 0.18);
         gloss = 0.008;
       }
-      // Re-shade with the updated matte albedo / gloss for tagged cabin surfaces.
       col = shade(in.world, n, alb, 0.0, gloss);
+      // Local cabin frame matches overlook-cabin.js (CX/CZ/yaw + lamp locals).
+      let yawC = 5.497787143782138;
+      let csC = cos(yawC); let snC = sin(yawC);
+      let dxC = p.x + 20.0; let dzC = p.z - 102.0;
+      let lx = dxC * csC + dzC * snC;
+      let lz = -dxC * snC + dzC * csC;
+      let ly = p.y - sampleField(vec2<f32>(-20.0, 102.0)).x;
+      let inside = sat(1.0 - max(abs(lx) - 3.35, 0.0) * 2.0)
+        * sat(1.0 - max(abs(lz) - 4.15, 0.0) * 2.0)
+        * sat(ly + 0.2) * sat(3.1 - ly);
+      if (inside > 0.01) {
+        let warm = vec3<f32>(1.0, 0.72, 0.42);
+        let dayTint = F.day.rgb * mix(vec3<f32>(1.0, 0.95, 0.88), F.sunCol, 0.35);
+        // Soft inverse-square lamps (living / kitchen / bedroom / bath / porch).
+        var lamp = vec3<f32>(0.0);
+        let lamps = array<vec4<f32>, 8>(
+          vec4<f32>(-0.15, 2.12, 1.85, 7.5),
+          vec4<f32>(0.95, 2.12, 2.55, 5.8),
+          vec4<f32>(2.6, 2.12, 1.55, 6.6),
+          vec4<f32>(2.7, 1.05, 0.85, 3.4),
+          vec4<f32>(1.55, 2.05, -2.8, 5.5),
+          vec4<f32>(-2.6, 2.05, -3.1, 4.6),
+          vec4<f32>(-1.05, 1.9, -4.47, 3.2),
+          vec4<f32>(1.05, 1.9, -4.47, 3.2)
+        );
+        for (var i = 0; i < 8; i++) {
+          let lp = lamps[i];
+          let toL = vec3<f32>(lp.x - lx, lp.y - ly, lp.z - lz);
+          let d2 = max(dot(toL, toL), 0.35);
+          let Ldir = toL * inverseSqrt(d2);
+          let wrap = sat(dot(n, Ldir)) * 0.55 + 0.45;
+          lamp += warm * (lp.w * wrap / d2);
+        }
+        // Daylight through open ocean (+Z) and side (±X) windows + open doorway (−Z).
+        let winY = sat(1.0 - abs(ly - 1.55) / 1.15);
+        let oceanWin = (sat(1.0 - abs(lx + 1.85) / 1.05) + sat(1.0 - abs(lx - 1.85) / 1.05))
+          * winY * sat((lz - 2.2) * 0.55 + 0.35);
+        let sideWin = sat(1.0 - abs(lz - 1.0) / 1.0) * winY
+          * (sat((abs(lx) - 2.6) * 1.4) );
+        let doorDay = sat(1.0 - abs(lx) / 0.95) * sat(1.35 - ly) * sat((-lz - 3.2) * 0.7 + 0.25);
+        let dayFill = dayTint * (0.22 + 0.85 * oceanWin + 0.55 * sideWin + 0.4 * doorDay);
+        let bounce = warm * (0.18 + 0.12 * sat(n.y) + 0.08 * sat(-n.y));
+        col += alb * (lamp * 0.55 + dayFill + bounce) * inside;
+      }
     }
   }
   // Cabin lanterns: SOLID verts with uv.x >= 50 mark warm emissive bulbs (not foliage).
   if (kind == 0 && in.uv.x > 49.5) {
     let glow = clamp(in.uv.y, 0.15, 1.0);
-    col += alb * vec3<f32>(1.15, 0.78, 0.38) * (0.45 + 1.1 * glow);
+    col += alb * vec3<f32>(1.35, 0.9, 0.42) * (1.1 + 2.4 * glow);
   }
   let above = in.world.y - sampleField(in.world.xz).x;
   if (in.world.y > -0.05 && above < 1.1) {
@@ -1838,31 +1882,6 @@ struct MeshOut {
     col *= mix(1.0, floorK * bladeFoot, select(1.0, 0.9, leaf > 0.4));
   }
   return MeshOut(vec4<f32>(col, 1.0), mask);
-}
-
-// Semi-transparent cabin curtains (and similar tagged fabrics). Real alpha blend; depth-tested, no depth write.
-@fragment fn fsMeshAlpha(in: MeshV) -> @location(0) vec4<f32> {
-  if (F.clipBelow > 0.5 && in.world.y < -0.2) { discard; }
-  var n = normalize(in.nrm);
-  let Vv = normalize(F.camPos - in.world);
-  if (dot(n, Vv) < 0.0) { n = -n; }
-  var alb = in.col;
-  let u = fract(in.uv.x);
-  let v = in.uv.y;
-  // Soft linen weave + vertical folds from curtain strip U.
-  let weave = n2(vec2<f32>(u * 70.0, v * 28.0));
-  let fold = 0.72 + 0.28 * cos(u * 6.2832 * 3.5);
-  let hem = smoothstep(0.0, 0.08, v) * smoothstep(1.0, 0.9, v);
-  alb *= (0.85 + 0.2 * weave) * fold;
-  alb = mix(alb, alb * vec3<f32>(0.95, 0.9, 0.78), 0.18);
-  var col = shade(in.world, n, alb, 0.0, 0.012);
-  // Daylight bleed through the cloth (translucency), stronger toward the sky/windows.
-  let back = sat(-dot(n, F.sunDir));
-  col += alb * F.sunCol * (0.18 + 0.55 * back) * cloudShade(in.world.xz, in.world.y);
-  col += alb * F.day.rgb * 0.12;
-  let alpha = clamp((0.28 + 0.34 * fold + 0.12 * weave) * hem, 0.16, 0.72);
-  if (alpha < 0.02) { discard; }
-  return vec4<f32>(col, alpha);
 }
 
 struct GrassV {

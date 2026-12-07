@@ -4,7 +4,7 @@
 var wxRow = (id) => WEATHER[id].slice(1);
 var PLACES = [
   { title: 'Palm Beach', line: 'Sand, palms, and the wash.', swatch: 'linear-gradient(#bfe0ea, #37a9a0 48%, #efe3c4 52%)' },
-  { title: 'Cliff Overlook', line: 'The cabin door, ocean beyond.', swatch: 'linear-gradient(#c9d8e2, #4f9f9c 46%, #2f5a3c 78%)' },
+  { title: 'Cliff Overlook', line: 'Open doorway, ocean beyond.', swatch: 'linear-gradient(#c9d8e2, #4f9f9c 46%, #2f5a3c 78%)' },
   { title: 'Island From Above', line: 'The island and the reef ring.', swatch: 'radial-gradient(circle at 50% 55%, #2f6b3a 0 22%, #e4d6ae 23% 30%, #46bfae 31% 56%, #1d6a94)' },
   { title: 'Lagoon Shallows', line: 'Knee-deep, palms on the shore.', swatch: 'linear-gradient(#d3ecee, #58c6b6 50%, #cfe3c4)' },
   { title: 'Offshore', line: 'Swell, with the island ahead.', swatch: 'linear-gradient(#b7cbe4 40%, #2c7a50 41% 47%, #1d6f98 48%, #0f4a70)' },
