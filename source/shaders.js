@@ -2722,6 +2722,7 @@ fn islandShoreWave(xz: vec2<f32>, coast: vec4<f32>) -> CoastWave {
 // Smooth ownership mask for the active camera-following 3D FLIP/PIC shoreline fluid patch:
 // Keeps Tier B whole-island surf solid underneath the seaward & lateral coupling margins so
 // Tier A 3D breaking waves transition into Tier B with zero visible seam or exposed gap.
+// Wide feathers: ownership never snaps when the patch remaps or the eye approaches from height.
 fn fluidZoneOwn(xz: vec2<f32>) -> f32 {
   if (SH.pad < 0.5) { return 0.0; }
   let d = xz - SH.origin;
@@ -2729,10 +2730,10 @@ fn fluidZoneOwn(xz: vec2<f32>) -> f32 {
   let v = dot(d, SH.sea);
   let lu = SH.nx * SH.dx;
   let lv = SH.nz * SH.dx;
-  let uIn = smoothstep(1.0, 6.5, u) * smoothstep(lu - 1.0, lu - 6.5, u);
-  let vIn = smoothstep(lv - 3.5, lv - 10.5, v) * smoothstep(-1.5, 2.0, v);
+  let uIn = smoothstep(0.2, 8.5, u) * smoothstep(lu - 0.2, lu - 8.5, u);
+  let vIn = smoothstep(lv - 2.0, lv - 12.5, v) * smoothstep(-2.4, 2.8, v);
   let bed = sampleCoast(xz).x;
-  let shallowIn = smoothstep(-1.15, -0.16, bed);
+  let shallowIn = smoothstep(-1.45, -0.05, bed);
   return uIn * vIn * shallowIn;
 }
 
@@ -2742,11 +2743,13 @@ fn waveWeights(dist: f32, foot: f32, footLong: f32, scale: f32) -> vec4<f32> {
   let band = seaBands(dist, foot);
   let swell = seaFade(dist);
   let elev = max(abs(F.camPos.y), 0.5);
-  let shape = smoothstep(mix(1200.0, 2600.0, sat(elev / 180.0)), 32.0, dist)
+  let elevK = sat(elev / 180.0);
+  // Wider near band so shape/chop morph with altitude instead of popping at a fixed radius.
+  let shape = smoothstep(mix(1400.0, 3000.0, elevK), mix(80.0, 220.0, elevK), dist)
     * (1.0 - smoothstep(4.5, 85.0, footLong))
     * open * mix(1.0, 0.55, band.z);
   let chopCut = mix(3.4, 1.45, sat(elev / 120.0));
-  let chop = (1.0 - smoothstep(0.12, chopCut, foot)) * smoothstep(980.0, 28.0, dist)
+  let chop = (1.0 - smoothstep(0.12, chopCut, foot)) * smoothstep(1100.0, mix(48.0, 120.0, elevK), dist)
     * open * (0.28 + 0.72 * band.x);
   let cap = mix(0.02, 0.30, band.x) * (1.0 - smoothstep(0.05, 1.7, foot)) * open;
   return vec4<f32>(swell, shape, chop, cap);
@@ -2775,12 +2778,13 @@ fn seaCell(dist: f32) -> f32 {
 // smoothstep, so a grid snap cannot pop a ring.
 fn seaLod(dist: f32, depth: f32) -> vec2<f32> {
   let elev = max(abs(F.camPos.y), 0.5);
-  let graze = sat(elev / max(dist * 0.35, 1.0));
+  // Wider graze morph so chop does not pop when diving from altitude or skimming.
+  let graze = sat(elev / max(dist * 0.42, 1.0));
   let cell = seaCell(dist);
   let shallow = 1.0 - smoothstep(0.4, 3.5, depth);
-  let swell = 1.0 - smoothstep(mix(4.2, 6.5, shallow), mix(18.0, 26.0, shallow), cell);
-  let chopL = (1.0 - smoothstep(mix(0.95, 1.8, shallow), mix(5.2, 8.5, shallow), cell))
-            * smoothstep(0.01, 0.14, graze);
+  let swell = 1.0 - smoothstep(mix(4.2, 6.5, shallow), mix(20.0, 30.0, shallow), cell);
+  let chopL = (1.0 - smoothstep(mix(0.95, 1.8, shallow), mix(5.8, 9.5, shallow), cell))
+            * smoothstep(0.005, 0.22, graze);
   return vec2<f32>(swell, chopL);
 }
 
@@ -2792,7 +2796,11 @@ fn spectralSurf(xz: vec2<f32>, coast: vec4<f32>, depth: f32) -> vec3<f32> {
   let elev = max(abs(F.camPos.y), 0.15);
   let cell = seaCell(dist);
   let lod = seaLod(dist, depth);
-  let geom = smoothstep(mix(1200.0, 2800.0, sat(elev / 200.0)), 140.0, dist);
+  // Continuous geom LOD from any eye height — widen near edge so displacement never pops in.
+  let elevK = sat(elev / 200.0);
+  let geomFar = mix(1400.0, 3200.0, elevK);
+  let geomNear = mix(220.0, 420.0, elevK);
+  let geom = smoothstep(geomFar, geomNear, dist);
   let open = mix(0.26, 1.0, scale);
   let dFade = smoothstep(0.02, 1.6, depth);
   let horizK = smoothstep(1.8, 5.5, depth) * smoothstep(260.0, 35.0, dist) * open;
@@ -3425,7 +3433,7 @@ fn hidden(clip: vec4<f32>) -> bool {
     return vec4<f32>(0.0);
   }
   let fOwn = fluidZoneOwn(in.xz0);
-  if (fOwn > 0.985 && SH.pad < 3.5) { discard; }
+  // No hard ownership discard — alpha feathers FFT under FLIP so geometry never pops out.
   let gnd = sampleField(in.world.xz).x;
   if (gnd > 0.08 || gnd > in.world.y + 0.18) { discard; }
 
@@ -3688,7 +3696,9 @@ fn hidden(clip: vec4<f32>) -> bool {
     return vec4<f32>(covT, clear);
   }
   let lineA = smoothstep(0.055, -0.045, gnd);
-  let alpha = clear * lineA * (1.0 - fOwn * 0.96);
+  // Soft FLIP ownership fade (was hard discard at fOwn>0.985 — that popped the sheet).
+  let ownFade = 1.0 - smoothstep(0.45, 0.98, fOwn);
+  let alpha = clear * lineA * ownFade;
   if (alpha < 0.006 && !haveU) { discard; }
   let aboveT = present(airOver(col, in.clip.xy), in.clip.xy);
   if (haveU) {
@@ -3748,7 +3758,8 @@ fn fluidSample4(tex: texture_2d<f32>, fCoord: vec2<f32>, dim: vec2<i32>) -> vec4
 }
 
 @fragment fn fsFluidShade(in: SkyV) -> @location(0) vec4<f32> {
-  if (SH.pad < 0.5 || F.under > 0.65) { discard; }
+  // Soft under fade — hard F.under>0.65 discard popped the shore sheet at the waterline.
+  if (SH.pad < 0.5 || F.under > 0.88) { discard; }
   let dim = vec2<i32>(textureDimensions(fluidZTex));
   let dimF = vec2<f32>(dim);
   let uv = in.clip.xy / F.res;
@@ -3955,7 +3966,8 @@ fn fluidSample4(tex: texture_2d<f32>, fCoord: vec2<f32>, dim: vec2<i32>) -> vec4
   let thickCeil = mix(0.32, 0.52, onDrySand);
   let sheetAlpha = smoothstep(thickFloor, thickCeil, thick + edgeOrg + foam * 0.07 * (1.0 - onDrySand * 0.72));
   let sandFade = smoothstep(0.40, 0.05, bedY);
-  let alpha = sat(sheetAlpha * edgeFade * clear * mix(1.0, sandFade, onDrySand));
+  let underFade = 1.0 - smoothstep(0.48, 0.85, F.under);
+  let alpha = sat(sheetAlpha * edgeFade * clear * mix(1.0, sandFade, onDrySand) * underFade);
   if (alpha < 0.015) { discard; }
   return vec4<f32>(present(airOver(col, in.clip.xy), in.clip.xy), alpha);
 }

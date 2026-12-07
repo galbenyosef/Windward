@@ -931,7 +931,8 @@ struct SplatV {
   var o: SplatV;
   o.uv = c;
   let coh = vf.w;
-  if (coh < 0.10 || F.under > 0.7) {
+  // Soft immersion fade (F.under is continuous immersion); avoid a binary under cut.
+  if (coh < 0.10 || F.under > 0.88) {
     o.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
     o.worldC = vec3<f32>(0.0);
     o.info = vec4<f32>(0.0);
@@ -941,7 +942,12 @@ struct SplatV {
   let wxz = S.origin + S.along * pf.x + S.sea * pf.z;
   let worldC = vec3<f32>(wxz.x, pf.y, wxz.y);
   let dist = dot(worldC - F.camPos, F.fwd);
-  if (dist < 1.3 || dist > 230.0) {
+  // Soft near/far LOD bands — hard 1.3 / 230 cuts made the sheet pop when approaching
+  // from altitude or any angle. Cull only past the fade floor/ceiling.
+  let nearFade = smoothstep(0.55, 2.8, dist);
+  let farFade = smoothstep(320.0, 170.0, dist);
+  let rangeFade = nearFade * farFade;
+  if (rangeFade < 0.01 || dist < 0.35) {
     o.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
     o.worldC = vec3<f32>(0.0);
     o.info = vec4<f32>(0.0);
@@ -950,7 +956,6 @@ struct SplatV {
   }
   // Fine oblate fluid kernels: wider horizontally & flattened vertically so adjacent particles
   // fuse into a silky continuous liquid sheet rather than protruding marbles/spheres.
-  let nearFade = smoothstep(1.3, 3.0, dist);
   let baseR = min(S.pRad * mix(0.72, 1.0, coh) * (1.0 + clamp(dist * 0.0045, 0.0, 0.42)), dist * 0.026);
   let thinSwash = smoothstep(0.20, 0.02, abs(pf.y));
   let radH = baseR * 1.32;
@@ -960,8 +965,9 @@ struct SplatV {
   o.worldC = worldC;
   let edgeU = smoothstep(0.5, 5.5, pf.x) * smoothstep(S.lu - 0.5, S.lu - 5.5, pf.x);
   let edgeV = smoothstep(S.lv - 0.5, S.lv - 6.0, pf.z);
+  let underFade = 1.0 - smoothstep(0.45, 0.82, F.under);
   let speed = clamp(length(vf.xyz) * 0.22, 0.0, 1.5);
-  o.info = vec4<f32>(radH, pf.w, speed, edgeU * edgeV * coh * nearFade);
+  o.info = vec4<f32>(radH, pf.w, speed, edgeU * edgeV * coh * rangeFade * underFade);
   o.radV = radV;
   return o;
 }
@@ -1006,7 +1012,7 @@ struct SplatOut {
   var o: SplatV;
   o.uv = c;
   let coh = vf.w;
-  if (coh < 0.10 || F.under > 0.7) {
+  if (coh < 0.10 || F.under > 0.88) {
     o.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
     o.worldC = vec3<f32>(0.0);
     o.info = vec4<f32>(0.0);
@@ -1016,14 +1022,16 @@ struct SplatOut {
   let wxz = S.origin + S.along * pf.x + S.sea * pf.z;
   let worldC = vec3<f32>(wxz.x, pf.y, wxz.y);
   let dist = dot(worldC - F.camPos, F.fwd);
-  if (dist < 1.3 || dist > 230.0) {
+  let nearFade = smoothstep(0.55, 2.8, dist);
+  let farFade = smoothstep(320.0, 170.0, dist);
+  let rangeFade = nearFade * farFade;
+  if (rangeFade < 0.01 || dist < 0.35) {
     o.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
     o.worldC = vec3<f32>(0.0);
     o.info = vec4<f32>(0.0);
     o.radV = 0.0;
     return o;
   }
-  let nearFade = smoothstep(1.3, 3.0, dist);
   let baseR = min(S.pRad * 1.18 * mix(0.72, 1.0, coh) * (1.0 + clamp(dist * 0.0045, 0.0, 0.42)), dist * 0.030);
   let thinSwash = smoothstep(0.20, 0.02, abs(pf.y));
   let radH = baseR * 1.36;
@@ -1033,7 +1041,8 @@ struct SplatOut {
   o.worldC = worldC;
   let edgeU = smoothstep(0.5, 5.5, pf.x) * smoothstep(S.lu - 0.5, S.lu - 5.5, pf.x);
   let edgeV = smoothstep(S.lv - 0.5, S.lv - 6.0, pf.z);
-  o.info = vec4<f32>(baseR, pf.w, 0.0, edgeU * edgeV * coh * nearFade);
+  let underFade = 1.0 - smoothstep(0.45, 0.82, F.under);
+  o.info = vec4<f32>(baseR, pf.w, 0.0, edgeU * edgeV * coh * rangeFade * underFade);
   o.radV = radV;
   return o;
 }
@@ -1275,8 +1284,13 @@ async function createShore(device, world, anchor, oceanArrView, rocks, opts) {
   function findBestAnchor(camX, camY, camZ, fwdX, fwdZ) {
     const list = world.shoreAnchors;
     if (!list || !list.length) return curAnchor;
-    // Forward-biased focus point on the shoreline near the camera (puts ~42 m of the 48 m patch ahead of the viewer)
-    const reach = camY > 22 ? Math.min(camY * 1.4, 85) : 18.0;
+    // Continuous elev→reach (no hard height cut). Walking stay ~18 m ahead; altitude
+    // morphs the focus out so the patch does not teleport when camY crosses 22 m.
+    const elev = Math.max(camY, 0.5);
+    const highK = Math.min(1, Math.max(0, (elev - 12) / 28));
+    const highK3 = highK * highK * (3 - 2 * highK);
+    const highReach = Math.min(elev * 1.4, 85);
+    const reach = 18 + (highReach - 18) * highK3;
     const fx = camX + fwdX * reach;
     const fz = camZ + fwdZ * reach;
     let best = curAnchor;
@@ -1285,7 +1299,9 @@ async function createShore(device, world, anchor, oceanArrView, rocks, opts) {
       const a = list[i];
       const dFocus2 = (a.x - fx) * (a.x - fx) + (a.z - fz) * (a.z - fz);
       const dCam2 = (a.x - camX) * (a.x - camX) + (a.z - camZ) * (a.z - camZ);
-      const score = dFocus2 * 0.65 + dCam2 * 0.35;
+      // Prefer staying on the current anchor when scores are close (hysteresis).
+      const stick = (a === curAnchor) ? 0.82 : 1.0;
+      const score = (dFocus2 * 0.65 + dCam2 * 0.35) * stick;
       if (score < bestScore) { bestScore = score; best = a; }
     }
     return best;
@@ -1536,6 +1552,10 @@ async function createShore(device, world, anchor, oceanArrView, rocks, opts) {
     return sizeChanged;
   }
 
+  // Hysteresis state: prefer continuous remap over hard reseed so the sheet never pops.
+  let holdReseed = false;
+  let holdRemap = false;
+
   function syncCamera(camX, camY, camZ, fwdX, fwdZ, immediate) {
     const best = findBestAnchor(camX, camY, camZ, fwdX, fwdZ);
     if (!best) return;
@@ -1543,15 +1563,26 @@ async function createShore(device, world, anchor, oceanArrView, rocks, opts) {
     const cosA = best.fx * curAnchor.fx + best.fz * curAnchor.fz;
     if (immediate) {
       if (dist > 1.0) uploadBedForAnchor(best);
+      holdReseed = false;
+      holdRemap = false;
       return;
     }
-    if (dist > 22.0 || cosA < 0.72) {
+    // Enter reseed only on a large jump / reverse look; exit once settled.
+    // Enter remap on a moderate slide; keep remapping until back inside the deadband.
+    if (dist > 34.0 || cosA < 0.42) holdReseed = true;
+    else if (dist < 14.0 && cosA > 0.78) holdReseed = false;
+    if (dist > 7.0) holdRemap = true;
+    else if (dist < 3.5) holdRemap = false;
+
+    if (holdReseed) {
       uploadBedForAnchor(best);
       needsReseed = true;
       needsClearWet = true;
       needsRemap = false;
       warmSubsteps = 8;
-    } else if (dist > 9.0) {
+      holdReseed = false; // one-shot; remap hysteresis continues from the new anchor
+      holdRemap = false;
+    } else if (holdRemap) {
       oldOriginX = originX; oldOriginZ = originZ;
       oldAlongX = alongX; oldAlongZ = alongZ;
       oldSeaX = seaX; oldSeaZ = seaZ;

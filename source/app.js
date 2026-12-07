@@ -2703,6 +2703,8 @@ async function main() {
     // Waterline latch: hysteresis on local wave height so under/above does not flicker.
     let underLatch = false;
     let immersionSmooth = 0;
+    // Sea-disk centre hysteresis — hard 4 m floor snap made rings jump when approaching.
+    let seaOx = Math.floor(camX / 2) * 2, seaOz = Math.floor(camZ / 2) * 2;
     // AG idea: vegetation wind is GPU-side — only rebuild instance lists when the view cull changes.
     const cullKey = [1e9, 1e9, 1e9, 0, 0, 0, -1, -1, 0];
     let lastInstEnd = 0, cullReady = false;
@@ -3586,15 +3588,18 @@ async function main() {
       const eyeH = Math.max(camY, 0.4);
       const angPx = Math.tan(fov * 0.5) / Math.max(viewH, 64);
       const reach = Math.min(30000, Math.max(8000, eyeH / Math.max(angPx, 1e-5)));
-      const snap = 4;
-      const ox = Math.floor(camX / snap) * snap;
-      const oz = Math.floor(camZ / snap) * snap;
+      // Finer snap + deadband: only re-centre when the eye leaves ~2.7 m of the held origin.
+      const snap = 2;
+      if (Math.hypot(camX - seaOx, camZ - seaOz) > snap * 1.35) {
+        seaOx = Math.floor(camX / snap) * snap;
+        seaOz = Math.floor(camZ / snap) * snap;
+      }
       // Same exponent seaMesh used, so the packed nearshore rings stay on the disk.
       const kSea = seaK(q.water);
 
       stepPresent(dt);
       fillCam(uf, camX, camY, camZ, yaw, pitch, 0, immersion);
-      uf[80] = ox; uf[81] = oz; uf[82] = reach; uf[83] = fieldDamp(world, camX, camZ);
+      uf[80] = seaOx; uf[81] = seaOz; uf[82] = reach; uf[83] = fieldDamp(world, camX, camZ);
       uf[87] = kSea;
       // Geometric grass fades before a cell stops submitting it. 0 keeps every tuft (?stream=0).
       // Float 87 is the sea-disk exponent, so the fade lives in the trailing grassFade field.
@@ -3877,7 +3882,8 @@ async function main() {
       const sp = enc.beginRenderPass(scenePass);
       drawWorld(sp, bgUB, geoNow, true, mainDraws, !!under);
       sp.end();
-      if (!under && !NO.water && !NO.shoresim) {
+      // Continuous immersion gate (not binary underLatch) so SSFR never hard-cuts at the waterline.
+      if (immersion < 0.82 && !NO.water && !NO.shoresim) {
         shoreSim.encodeSSFR(enc, geoNow);
       }
       // The flash is a few frames long. March it into the sky only while it is on.
@@ -3917,7 +3923,7 @@ async function main() {
           pass.setPipeline(pipes.water);
           pass.setVertexBuffer(0, waterVB); pass.setIndexBuffer(waterIB, 'uint32');
           pass.drawIndexed(water.idx.length);
-          if (!under && !NO.shoresim && pipes.fluidShade) {
+          if (immersion < 0.82 && !NO.shoresim && pipes.fluidShade) {
             pass.setPipeline(pipes.fluidShade);
             pass.setBindGroup(0, geoNow); pass.setBindGroup(1, bgWater);
             pass.draw(3);
