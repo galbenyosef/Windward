@@ -138,8 +138,9 @@ function wwFlockStep(a, mates, lo, hi, group, dt, opt) {
   return n;
 }
 
-// How hard weather should push a flyer down, 0..1. `rain` is env.v[1], `gust` is m/s.
-// Sea habitat ignores gust and only eases in heavy rain. Other habitats shelter from either.
+// How hard weather should push a flyer down, 0..1. `rain` is envSim.rain (env.v[1]),
+// `gust` is m/s from envSimWindAt. Sea habitat ignores gust and only eases in heavy rain.
+// Other habitats shelter from either. Callers should pass shared env-sim values.
 function wwWeatherDrop(rain, gust, habitat) {
   const r = Number.isFinite(rain) && rain > 0 ? rain : 0;
   const g = Number.isFinite(gust) && gust > 0 ? gust : 0;

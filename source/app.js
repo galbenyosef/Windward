@@ -3939,7 +3939,7 @@ async function main() {
           // motes by how much the damp air and the low sun have to show.
           pass.setPipeline(pipes.drops); pass.setBindGroup(0, geoNow); pass.setBindGroup(1, bgAir);
           pass.draw(6, 2304, 0, 60000);
-          const rain = Math.round(env.v[1] * q.drops);
+          const rain = Math.round(envSimHooks().rain * q.drops);
           if (rain > 20) { pass.draw(6, rain, 0, 0); pass.draw(6, rain >> 2, 0, 20000); }
           const motes = Math.round(q.drops * 0.2 * Math.min(1, env.humid + env.mist) * (1 - env.night));
           if (motes > 20) pass.draw(6, motes, 0, 40000);
@@ -4101,14 +4101,15 @@ async function main() {
         audio.shoreAmt = nearBreak;
         // Ocean-first continuous foundation (synth noise); beds carry, crashes are accents.
         const uw = audio.underAmt;
-        // Same sea the waves use, same gust that bends the plants, split by place.
-        const gust = envWindAt(camX, camZ);
+        // Shared env-sim: same sea the waves use, same gust that bends the plants, split by place.
+        const sim = envSimHooks();
+        const gust = envSimWindAt(camX, camZ);
         const sy = env.sun[1], dark = smooth01(0.1, -0.08, sy);
         const wood = land > 1.2 ? Math.max(0, Math.min(1, forestMask(camX, camZ, land, fieldSlope(world, camX, camZ)) * 1.5)) : 0;
         const palmZone = Math.max(0, Math.min(1, (1.2 - Math.abs(land - 1.4)) / 1.2)) * (1 - wood * 0.5);
         const mix = wwAudioMix({
           muted: muted, shore: shore, near: nearBreak, wood: wood, under: under, uw: uw,
-          rain: env.v[1], sea: env.sea, gust: gust, alt: alt, land: land, dark: dark
+          rain: sim.rain, sea: sim.sea, gust: gust, alt: alt, land: land, dark: dark
         });
         audio.swell.gain.value = mix.swell;
         audio.surf.gain.value = mix.surf;
@@ -4117,8 +4118,8 @@ async function main() {
         audio.wind.gain.value = mix.wind;
         audio.insects.gain.value = mix.insect;
         audio.air({
-          heat: smooth01(0.15, 0.6, sy) * (1 - 0.7 * env.cover), dark: dark, low: smooth01(0.4, 0.1, sy) * (1 - dark),
-          dawn: smooth01(5, 6, env.hour) * (1 - smooth01(7.5, 9, env.hour)), rain: env.v[1], gust: gust,
+          heat: smooth01(0.15, 0.6, sy) * (1 - 0.7 * sim.cover), dark: dark, low: smooth01(0.4, 0.1, sy) * (1 - dark),
+          dawn: smooth01(5, 6, sim.hour) * (1 - smooth01(7.5, 9, sim.hour)), rain: sim.rain, gust: gust,
           wood: wood, shore: nearBreak, palm: palmZone,
           alt: camY - Math.max(land, 0) - 1.7, under: under, heard: Object.assign({}, bugLife.heard, birdLife.heard),
           mix: mix

@@ -1,7 +1,8 @@
-// Bed levels for the island's own sound. One read of the shared sea, rain, and gust.
-// The picture already scales the Gerstner and the FFT by env.sea and wets the
-// water with env.v[1]. These gains follow that same state, then split by place:
-// open water keeps the rain hiss, a canopy keeps the leaf patter.
+// Bed levels for the island's own sound. One read of the shared sea, rain, and gust
+// via env-sim hooks (same fields as env.sea / env.v[1] / envWindAt). The picture
+// already scales Gerstner/FFT by env.sea and wets water with rain. These gains
+// follow that same state, then split by place: open water keeps the rain hiss,
+// a canopy keeps the leaf patter.
 // wwTradeSea is the daytime fixed point of envStep (nightCalm = 1, place cover 0,
 // opening water amp 1.05). The ear is unity on that clear trade.
 

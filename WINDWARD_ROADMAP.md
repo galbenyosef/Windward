@@ -2,6 +2,8 @@
 
 *Aligned to WINDWARD ∞∞ (`infinity-infinity-directive.md`). Consolidates completed work, active parallel workstreams, bounded execution cycles, Top 10 leverage items ranked by project-wide impact, known regressions, remaining risks, and unverified assumptions (folding in prior `NEXT_ACTIONS`).*
 
+**Living world (primary product objective, 2026-12-07):** see [`docs/LIVING_WORLD_ARCHITECTURE.md`](docs/LIVING_WORLD_ARCHITECTURE.md) and living-world IDs `ER-LW-*` in [`docs/ENGINEERING_ROADMAP.md`](docs/ENGINEERING_ROADMAP.md). Shared `env-sim` hooks before new env content. Foliage haze #152 still blocks new leaf complexity.
+
 ## 1. Foundation (Cycles 1 & 2, landed)
 
 - [x] Full source & subsystem baseline audit on `origin/main` (`185f114`).

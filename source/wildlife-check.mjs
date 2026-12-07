@@ -235,6 +235,8 @@ const bugSrc = readFileSync(new URL('./insects.js', import.meta.url), 'utf8');
 check('birds call wwSimBand', birdsSrc.includes('wwSimBand('));
 check('birds call wwFlockStep', birdsSrc.includes('wwFlockStep('));
 check('birds call wwWeatherDrop', birdsSrc.includes('wwWeatherDrop('));
+check('birds read envSimHooks', birdsSrc.includes('envSimHooks('));
+check('birds use envSimWindAt', birdsSrc.includes('envSimWindAt('));
 check('bird species carry sim distances', birdsSrc.includes('simNear: 72') && birdsSrc.includes('simMid: 58'));
 check('fish calls wwSimBand', fishSrc.includes('wwSimBand('));
 check('fish calls wwSimScale', fishSrc.includes('wwSimScale('));
@@ -261,6 +263,13 @@ ctx.fieldSample = function fieldSample() { return 0.4; };
 ctx.envCrownShift = function envCrownShift() { return [0, 0, 0]; };
 ctx.env = { sun: [0, 0.6, 0], hour: 15, v: [0.08, 0, 0, 0.25, 4.5], speed: 4.5, wx0: 1, wz0: 0, cover: 0.1 };
 ctx.envWindAt = function envWindAt() { return ctx.env.speed; };
+ctx.envSimWindAt = function envSimWindAt(x, z) { return ctx.envWindAt(x, z); };
+ctx.envSimHooks = function envSimHooks() {
+  const e = ctx.env;
+  return {
+    hour: e.hour, rain: e.v[1], speed: e.speed, windX: e.wx0, windZ: e.wz0, cover: e.cover || 0
+  };
+};
 vm.runInContext(readFileSync(new URL('./birds.js', import.meta.url), 'utf8'), ctx);
 
 function meanCy(life, hab) {

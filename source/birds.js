@@ -196,10 +196,11 @@ BirdLife.prototype.wash = function (x, z) {
 };
 
 BirdLife.prototype.levels = function () {
+  const sim = envSimHooks();
   const sy = env.sun[1], day = smooth01(0.0, 0.22, sy), dark = smooth01(0.08, -0.05, sy);
-  const dawn = smooth01(5.5, 7.5, env.hour) * (1 - smooth01(9, 11, env.hour));
-  const dusk = smooth01(16.5, 18, env.hour) * (1 - smooth01(19.5, 21, env.hour));
-  const dry = 1 - Math.min(1, env.v[1] * 2.8), calm = 1 - smooth01(9, 14, env.speed);
+  const dawn = smooth01(5.5, 7.5, sim.hour) * (1 - smooth01(9, 11, sim.hour));
+  const dusk = smooth01(16.5, 18, sim.hour) * (1 - smooth01(19.5, 21, sim.hour));
+  const dry = 1 - Math.min(1, sim.rain * 2.8), calm = 1 - smooth01(9, 14, sim.speed);
   const L = this.lvl;
   L[0] = Math.max(day, dusk * 0.7) * dry; // frigate
   L[1] = day * dry * (0.6 + 0.4 * calm); // pelican
@@ -272,7 +273,9 @@ BirdLife.prototype.carryFlock = function (a, dt, B) {
 };
 
 BirdLife.prototype.updateFlocks = function (dt) {
-  const rain = env.v ? env.v[1] : 0;
+  // Shared env-sim: same rain/wind the palms and the audio beds read.
+  const sim = envSimHooks();
+  const rain = sim.rain;
   for (const f of this.flocks) {
     const B = BIRD_SPECIES[f.sp];
     f.hab = B.habitat;
@@ -281,10 +284,10 @@ BirdLife.prototype.updateFlocks = function (dt) {
     // Wide orbit / cruise; wind drift.
     const sp = B.cruise * 0.55;
     f.vx = Math.cos(f.face) * sp; f.vz = Math.sin(f.face) * sp;
-    const gust = envWindAt(f.cx, f.cz);
+    const gust = envSimWindAt(f.cx, f.cz);
     const drift = gust * 0.25;
-    f.cx += (f.vx + env.wx0 * drift) * dt;
-    f.cz += (f.vz + env.wz0 * drift) * dt;
+    f.cx += (f.vx + sim.windX * drift) * dt;
+    f.cz += (f.vz + sim.windZ * drift) * dt;
     let band = 0.38 + 0.42 * Math.sin(this.time * 0.13 + f.cx * 0.02);
     // Coastal flocks drop into the same blow that folds the palms. Frigates stay up and ride it.
     if (gust > 8 && B.habitat !== 'sea') band = Math.min(band, 0.28);
