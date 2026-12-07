@@ -1242,6 +1242,12 @@ function bootKeys() {
       setFlyMode(!fly);
       showModeHint(fly);
     }
+    if (e.code === 'KeyG' && mode === 2 && !orbit && !fly) {
+      if (typeof globalThis.__wwCabinDoorToggle === 'function') {
+        globalThis.__wwCabinDoorToggle();
+        e.preventDefault();
+      }
+    }
     if (e.code === 'Escape') {
       if (document.body.classList.contains('cinema')) {
         document.body.classList.remove('cinema', 'cinema-peek');
@@ -1751,6 +1757,8 @@ async function main() {
     lazyPipe('bird', geoPL, 'vsBird', 'fsBird', { buffers: meshBuffers, depth: sceneZ });
     lazyPipe('fish', geoPL, 'vsFish', 'fsFish', { buffers: meshBuffers, depth: sceneZ });
     lazyPipe('uwVeg', geoPL, 'vsUwVeg', 'fsUwVeg', { buffers: meshBuffers, blend: over, depth: depthOn('depth32float', false, 'less') });
+    // Cabin curtains: same mesh layout as opaque plants, real alpha blend (no depth write).
+    lazyPipe('meshAlpha', geoPL, 'vsMesh', 'fsMeshAlpha', { buffers: meshBuffers, blend: over, depth: depthOn('depth32float', false, 'less') });
     lazyPipe('shadowFish', skyPL, 'vsShadowFish', null, { buffers: meshBuffers, depth: shadowZ });
     // Insects go straight onto the finished frame, after the water, so a clear wing over the
     // lagoon is a film over the lagoon and not a hole in it.
@@ -2397,6 +2405,7 @@ async function main() {
         x: ax, y: fieldSample(world, ax, az) + 1.65, z: az,
         yaw: oc.approach.yaw, pitch: oc.approach.pitch, fly: false, dive: 0
       };
+      oc._playerXZ = () => [camX, camZ];
     }
     // Read-only handle for the view check (tools: source/view-check.mjs).
     window.__scene = {
@@ -2773,6 +2782,22 @@ async function main() {
     const uwVegArr = new Float32Array(uwVegCap * ISTRIDE);
     const uwVegInstB = device.createBuffer({ size: uwVegArr.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
     let uwVegDraws = [];
+    // Overlook cabin curtains: separate packed mesh, alpha-blended after opaque plants.
+    let cabinAlphaVB = null, cabinAlphaIB = null, cabinAlphaInstB = null, cabinAlphaDraws = null;
+    {
+      const oc = globalThis.__overlookCabin;
+      const pack = oc && oc.curtainPacked;
+      if (pack && pack.ranges && pack.ranges[0] && pack.ranges[0].count > 0) {
+        cabinAlphaVB = upload(pack.vert, GPUBufferUsage.VERTEX);
+        cabinAlphaIB = upload(pack.idx, GPUBufferUsage.INDEX);
+        const inst = new Float32Array(ISTRIDE);
+        inst[0] = oc.x; inst[1] = oc.y; inst[2] = oc.z; inst[3] = oc.yaw;
+        inst[4] = 1; inst[5] = 1; inst[7] = 1; inst[8] = 1; inst[9] = 1; inst[10] = 1; inst[11] = 0.5;
+        cabinAlphaInstB = upload(inst, GPUBufferUsage.VERTEX);
+        const r = pack.ranges[0];
+        cabinAlphaDraws = [r.first, r.count, r.base, 0, 1];
+      }
+    }
     const uwDebugMap = { caustics: 1, godrays: 2, absorb: 3, seabed: 4 };
     let uwDebugMode = uwDebugMap[qstr.get('udebug')] || 0;
     window.__setUwDebug = (m) => { uwDebugMode = typeof m === 'number' ? m : (uwDebugMap[m] || 0); return uwDebugMode; };
@@ -2997,6 +3022,10 @@ async function main() {
       if (birds && uwVegVB && uwVegDraws.length && !NO.mesh) {
         drawMeshes(pass, needPipe('uwVeg'), geo, uwVegVB, uwVegIB, uwVegInstB, uwVegDraws);
       }
+      // Cabin curtains after opaque meshes: real src-alpha blend, depth-tested, no depth write.
+      if (birds && cabinAlphaVB && cabinAlphaDraws && !NO.mesh) {
+        drawMeshes(pass, needPipe('meshAlpha'), geo, cabinAlphaVB, cabinAlphaIB, cabinAlphaInstB, cabinAlphaDraws);
+      }
     }
 
     const fov = 60 * Math.PI / 180;
@@ -3031,6 +3060,20 @@ async function main() {
     const ft = new Float32Array(40);
     let ftI = 0, ftN = 0, frames = 0, ready = false;
     let showHint = 0;
+    // Overlook cabin door: G toggles when near (wired here so scatter / walkBuild / hints are live).
+    if (globalThis.__overlookCabin) {
+      const oc = globalThis.__overlookCabin;
+      oc._playerXZ = () => [camX, camZ];
+      globalThis.__wwCabinDoorToggle = () => {
+        if (!oc.nearDoor(camX, camZ)) return;
+        const ok = oc.toggleDoor(scatter.data, walkBuild);
+        hintEl.textContent = ok
+          ? (oc.doorOpen ? 'Door open — walk through. (G)' : 'Door closed. (G)')
+          : 'Step clear of the doorway to close.';
+        hintEl.classList.add('show');
+        showHint = 2.4;
+      };
+    }
     // 0 draws every pass. Above that, each shed pass keeps its own frames so they are not
     // stacked into one stall: clouds on even frames, the mirror on odd, the air march on even.
     let costPace = 0;
@@ -4125,6 +4168,16 @@ async function main() {
         if (audio.pressure) {
           audio.pressure.gain.value = m * (0.035 * deepAmt * deepAmt * uw);
           if (audio.pressureF) audio.pressureF.frequency.value = 55 + deepAmt * 50;
+        }
+      }
+      // Soft prompt when standing by the cabin door (does not fight an active hint).
+      if (showHint <= 0 && mode === 2 && !orbit && !fly && globalThis.__overlookCabin) {
+        const oc = globalThis.__overlookCabin;
+        if (oc.nearDoor && oc.nearDoor(camX, camZ)) {
+          hintEl.textContent = oc.doorOpen ? 'G — close door' : 'G — open door';
+          hintEl.classList.add('show');
+        } else if (hintEl.textContent.indexOf('door') >= 0) {
+          hintEl.classList.remove('show');
         }
       }
       if (showHint > 0) {
